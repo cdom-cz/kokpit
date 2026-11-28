@@ -123,7 +123,7 @@ it('opens the add dialog with the overview type and its title, and lets the titl
 
     incidentPagesHubPage($hub)
         ->mountAction(incidentPagesAdd())
-        ->assertActionDataSet(['type' => 'overview', 'title' => 'Přehled'])
+        ->assertActionDataSet(['type' => IncidentPageType::Overview, 'title' => 'Přehled'])
         ->set('mountedActions.0.data.type', 'runbook')
         ->assertSet('mountedActions.0.data.title', 'Runbook')
         ->set('mountedActions.0.data.title', 'Example restart steps')

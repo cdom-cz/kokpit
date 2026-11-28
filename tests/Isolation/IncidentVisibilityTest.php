@@ -84,10 +84,10 @@ function incidentVisibilitySeed(User $admin): array
     $hub = KnowledgeFixtures::incident(['title' => Canary::canary('incident_hub'), 'client_id' => $clientId, 'project_id' => $project->getKey()]);
     $page = KnowledgeFixtures::incidentPage($hub, IncidentPageType::Runbook, ['title' => Canary::canary('incident_page')]);
 
-    $cause = app(ChangeIncidentCauses::class)->add($admin, $hub, 'hypothesis', Canary::canary('incident_cause'));
-    $timeline = app(ChangeIncidentTimeline::class)->add($admin, $hub, '2026-11-27 13:05', Canary::canary('incident_timeline'));
-    $action = app(ChangeIncidentActions::class)->add($admin, $hub, Canary::canary('incident_action'));
-    $followUp = app(ChangeIncidentFollowUps::class)->add($admin, $hub, Canary::canary('incident_follow_up'), null, null);
+    $cause = app(ChangeIncidentCauses::class)->add($admin, $hub, 'hypothesis', Canary::canary('incident_cause'), true);
+    $timeline = app(ChangeIncidentTimeline::class)->add($admin, $hub, '2026-11-27 13:05', Canary::canary('incident_timeline'), true);
+    $action = app(ChangeIncidentActions::class)->add($admin, $hub, Canary::canary('incident_action'), null, true);
+    $followUp = app(ChangeIncidentFollowUps::class)->add($admin, $hub, Canary::canary('incident_follow_up'), null, null, null, true);
 
     $retrospective = app(CreateRetrospective::class)->handle($admin, $project)->article;
     $overview = incidentVisibilitySystem(static fn (): RetrospectiveTimeOverview => RetrospectiveTimeOverview::query()->where('retrospective_id', $retrospective->getKey())->firstOrFail());

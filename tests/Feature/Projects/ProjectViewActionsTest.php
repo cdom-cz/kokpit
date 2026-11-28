@@ -108,7 +108,7 @@ it('lists the header actions of the project view in order', function (): void {
         ->values()
         ->all();
 
-    expect($visible(projViewPage($project)))->toBe(['board', 'quickCreate', 'changeStatus', 'edit', 'delete']);
+    expect($visible(projViewPage($project)))->toBe(['board', 'quickCreate', 'changeStatus', 'retrospective', 'edit', 'delete']);
 
     $project->delete();
 

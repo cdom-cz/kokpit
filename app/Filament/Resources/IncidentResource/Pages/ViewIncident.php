@@ -295,13 +295,13 @@ final class ViewIncident extends ViewKnowledgeArticle
                     // The title follows the type while it is empty or still the label of the type chosen before; a title
                     // the Admin typed stays (D-09).
                     ->afterStateUpdated(static function (mixed $old, mixed $state, Get $get, Set $set): void {
-                        $next = is_string($state) ? IncidentPageType::tryFrom($state) : null;
+                        $next = $state instanceof IncidentPageType ? $state : (is_string($state) ? IncidentPageType::tryFrom($state) : null);
 
                         if ($next === null) {
                             return;
                         }
 
-                        $previous = is_string($old) ? IncidentPageType::tryFrom($old) : null;
+                        $previous = $old instanceof IncidentPageType ? $old : (is_string($old) ? IncidentPageType::tryFrom($old) : null);
                         $title = $get('title');
 
                         if (! is_string($title) || trim($title) === '' || ($previous !== null && $title === $previous->getLabel())) {

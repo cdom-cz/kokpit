@@ -455,7 +455,7 @@ it('opens the versions list, one version and the compare screen under the retros
     $this->get($version)->assertSee('Example first body');
 });
 
-it('keeps Zobrazit and Verze in the sub-navigation and Verze active on its own screens', function (): void {
+it('keeps Zobrazit, Upravit and Verze in the sub-navigation and Verze active on its own screens', function (): void {
     $retrospective = KnowledgeFixtures::retrospective(retrospectiveScreensProject());
     retrospectiveScreensOverview($retrospective);
 
@@ -466,7 +466,7 @@ it('keeps Zobrazit and Verze in the sub-navigation and Verze active on its own s
             array_filter($items, static fn (mixed $item): bool => $item instanceof NavigationItem),
         ));
 
-        expect($labels)->toBe(['Zobrazit', 'Verze']);
+        expect($labels)->toBe(['Zobrazit', 'Upravit', 'Verze']);
     }
 
     expect(ListRetrospectiveVersions::getNavigationItemActiveRoutePattern())
