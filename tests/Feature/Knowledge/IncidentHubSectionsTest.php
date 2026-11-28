@@ -125,7 +125,12 @@ it('shows the metadata block, the causes section with its rows and then the desc
     app(ChangeIncidentCauses::class)->add($this->admin, $this->hub, 'confirmed', 'Example cause on the hub');
 
     Livewire::test(ViewIncident::class, ['record' => $this->hub->getRouteKey()])
-        ->assertSeeInOrder(['Example system', 'Příčiny', 'Example cause on the hub', 'Popis', 'Example description text'])
+        ->assertSeeInOrder(['Example system', 'Příčiny', 'Popis', 'Example description text'])
+        ->assertSeeLivewire(IncidentCausesRelationManager::class);
+
+    // The embedded manager loads its rows lazily, so the rows are read through the manager itself.
+    incidentHubSectionsManager(IncidentCausesRelationManager::class, $this->hub)
+        ->assertSee('Example cause on the hub')
         ->assertSee('Potvrzená');
 });
 
@@ -276,16 +281,16 @@ it('lists the sections in the order of the hub: metadata, causes, timeline, acti
         ->assertSeeInOrder([
             'Example system',
             'Příčiny',
-            'Example cause row',
             'Časová osa',
-            'Example timeline row',
             'Provedené kroky',
-            'Example action row',
             'Následné úkoly',
-            'Example follow-up row',
             'Popis',
             'Example description text',
-        ]);
+        ])
+        ->assertSeeLivewire(IncidentCausesRelationManager::class)
+        ->assertSeeLivewire(IncidentTimelineRelationManager::class)
+        ->assertSeeLivewire(IncidentActionsRelationManager::class)
+        ->assertSeeLivewire(IncidentFollowUpsRelationManager::class);
 });
 
 it('stores a timeline time entered in the incident zone as UTC, lists it with the zone named and orders by time', function (): void {
