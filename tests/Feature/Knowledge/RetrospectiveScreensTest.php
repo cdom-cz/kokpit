@@ -3,16 +3,27 @@
 declare(strict_types=1);
 
 use App\Domain\Clients\Models\Client;
+use App\Domain\Knowledge\Actions\CreateRetrospective;
 use App\Domain\Knowledge\Enums\ArticleKind;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
+use App\Domain\Knowledge\Models\KnowledgeArticleVersion;
+use App\Domain\Knowledge\Models\RetrospectiveTimeOverview;
 use App\Domain\Projects\Actions\CreateProject;
 use App\Domain\Projects\Models\Project;
 use App\Domain\Shared\Auth\PartnerContext;
+use App\Domain\TimeTracking\Models\TimeEntry;
+use App\Filament\Resources\KnowledgeArticleResource;
 use App\Filament\Resources\ProjectResource\Pages\ViewProject;
 use App\Filament\Resources\RetrospectiveResource;
+use App\Filament\Resources\RetrospectiveResource\Pages\CompareRetrospectiveVersions;
 use App\Filament\Resources\RetrospectiveResource\Pages\ListRetrospectives;
+use App\Filament\Resources\RetrospectiveResource\Pages\ListRetrospectiveVersions;
 use App\Filament\Resources\RetrospectiveResource\Pages\ViewRetrospective;
+use App\Filament\Resources\RetrospectiveResource\Pages\ViewRetrospectiveVersion;
+use Carbon\CarbonImmutable;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
+use Filament\Navigation\NavigationItem;
 use Illuminate\Contracts\Support\Htmlable;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
@@ -101,7 +112,8 @@ function retrospectiveScreensNavigationLabels(): array
 
 beforeEach(function (): void {
     Filament::setCurrentPanel(Filament::getPanel('admin'));
-    $this->actingAs(Canary::admin());
+    $this->admin = Canary::admin();
+    $this->actingAs($this->admin);
 });
 
 it('creates the retrospective from the project detail and lands on it with the four section headings', function (): void {
@@ -237,4 +249,231 @@ it('answers a Partner with 403 on the retrospective URLs and shows nothing of it
 
     expect(mb_strtolower($page))->not->toContain('retrospektiv')
         ->and($page)->not->toContain(Canary::canary('retrospective_screen'));
+});
+
+/**
+ * The stored overview of a retrospective written directly: worked 5:30 (billed 3:30, unbilled 1:15, non-billable 0:45)
+ * against an estimate of 4:00, computed one minute ago. The overrides win; they must keep the sums valid.
+ *
+ * @param  array<string, mixed>  $attributes
+ */
+function retrospectiveScreensOverview(KnowledgeArticle $retrospective, array $attributes = []): RetrospectiveTimeOverview
+{
+    return retrospectiveScreensSystem(static function () use ($retrospective, $attributes): RetrospectiveTimeOverview {
+        $overview = RetrospectiveTimeOverview::query()->where('retrospective_id', $retrospective->getKey())->first() ?? new RetrospectiveTimeOverview;
+
+        $overview->forceFill([
+            'retrospective_id' => $retrospective->getKey(),
+            'retrospective_kind' => 'retrospective',
+            'worked_seconds' => 19800,
+            'billed_seconds' => 12600,
+            'unbilled_seconds' => 4500,
+            'non_billable_seconds' => 2700,
+            'estimate_seconds' => 14400,
+            'computed_at' => CarbonImmutable::now()->subMinute(),
+            ...$attributes,
+        ])->save();
+
+        return $overview;
+    });
+}
+
+/**
+ * The stored overview rows of a retrospective.
+ */
+function retrospectiveScreensOverviewCount(KnowledgeArticle $retrospective): int
+{
+    return retrospectiveScreensSystem(static fn (): int => RetrospectiveTimeOverview::query()->where('retrospective_id', $retrospective->getKey())->count());
+}
+
+/**
+ * The number of stored versions of an article.
+ */
+function retrospectiveScreensVersionCount(KnowledgeArticle $retrospective): int
+{
+    return retrospectiveScreensSystem(static fn (): int => KnowledgeArticleVersion::query()->where('article_id', $retrospective->getKey())->count());
+}
+
+/**
+ * A finished, billable, unbilled entry of the signed-in Admin on the project, from UTC instants.
+ */
+function retrospectiveScreensEntry(Project $project, string $start, string $end): TimeEntry
+{
+    return retrospectiveScreensSystem(static fn (): TimeEntry => TimeEntry::factory()->forProject($project)->create([
+        'user_id' => test()->admin->id,
+        'started_at' => CarbonImmutable::parse($start, 'UTC'),
+        'ended_at' => CarbonImmutable::parse($end, 'UTC'),
+    ])->refresh());
+}
+
+/**
+ * The Refresh action of the overview section.
+ */
+function retrospectiveScreensRefresh(): TestAction
+{
+    return TestAction::make('refreshOverview')->schemaComponent('overview');
+}
+
+it('shows the time overview with the figures, the difference to the estimate, the computation time and its age', function (): void {
+    $this->travelTo(CarbonImmutable::parse('2026-11-28 12:00:00', 'UTC'));
+
+    $retrospective = KnowledgeFixtures::retrospective(retrospectiveScreensProject());
+    retrospectiveScreensOverview($retrospective);
+
+    Livewire::test(ViewRetrospective::class, ['record' => $retrospective->getKey()])
+        ->assertSee('Přehled času')
+        ->assertSee('Odpracováno')
+        ->assertSee('5:30')
+        ->assertSee('Vyfakturováno')
+        ->assertSee('3:30')
+        ->assertSee('Nevyfakturováno')
+        ->assertSee('1:15')
+        ->assertSee('Nefakturovatelné')
+        ->assertSee('0:45')
+        ->assertSee('Odhad')
+        ->assertSee('4:00')
+        ->assertSee('o 1:30 více')
+        ->assertSee('Spočítáno')
+        ->assertSee('před 1 minutou')
+        ->assertSee('Běžící časovač se započítá do okamžiku výpočtu.');
+});
+
+it('says under the estimate and on the estimate in words', function (): void {
+    $retrospective = KnowledgeFixtures::retrospective(retrospectiveScreensProject());
+
+    retrospectiveScreensOverview($retrospective, ['estimate_seconds' => 21600]);
+    Livewire::test(ViewRetrospective::class, ['record' => $retrospective->getKey()])->assertSee('o 0:30 méně');
+
+    retrospectiveScreensOverview($retrospective, ['estimate_seconds' => 19800]);
+    Livewire::test(ViewRetrospective::class, ['record' => $retrospective->getKey()])->assertSee('přesně podle odhadu');
+});
+
+it('shows Bez odhadu and no difference line for a project without an estimate', function (): void {
+    $retrospective = KnowledgeFixtures::retrospective(retrospectiveScreensProject('WEB', null, ['estimate_hours' => null]));
+    retrospectiveScreensOverview($retrospective, ['estimate_seconds' => null]);
+
+    Livewire::test(ViewRetrospective::class, ['record' => $retrospective->getKey()])
+        ->assertSee('Bez odhadu')
+        ->assertDontSee('Proti odhadu');
+});
+
+it('recomputes the overview on Přepočítat without writing a version', function (): void {
+    $project = retrospectiveScreensProject();
+    $retrospective = app(CreateRetrospective::class)->handle($this->admin, $project)->article;
+
+    expect(retrospectiveScreensVersionCount($retrospective))->toBe(1);
+
+    retrospectiveScreensEntry($project, '2026-10-13 08:00:00', '2026-10-13 09:00:00');
+
+    Livewire::test(ViewRetrospective::class, ['record' => $retrospective->getKey()])
+        ->assertActionVisible(retrospectiveScreensRefresh())
+        ->callAction(retrospectiveScreensRefresh())
+        ->assertNotified('Přehled času přepočítán')
+        ->assertSee('1:00');
+
+    $row = retrospectiveScreensSystem(static fn (): RetrospectiveTimeOverview => RetrospectiveTimeOverview::query()->where('retrospective_id', $retrospective->getKey())->sole());
+
+    expect($row->worked_seconds)->toBe(3600)
+        ->and($row->unbilled_seconds)->toBe(3600)
+        ->and(retrospectiveScreensVersionCount($retrospective))->toBe(1)
+        ->and(retrospectiveScreensOverviewCount($retrospective))->toBe(1);
+});
+
+it('hides Přepočítat on an archived retrospective', function (): void {
+    $project = retrospectiveScreensProject();
+    $archived = KnowledgeFixtures::archived([
+        'kind' => ArticleKind::Retrospective,
+        'title' => 'Example archived overview retrospective',
+        'client_id' => $project->client_id,
+        'project_id' => $project->getKey(),
+    ]);
+    retrospectiveScreensOverview($archived);
+
+    Livewire::test(ViewRetrospective::class, ['record' => $archived->getKey()])
+        ->assertSee('Přehled času')
+        ->assertActionHidden(retrospectiveScreensRefresh());
+});
+
+it('shows no money on the overview and keeps every figure out of the body', function (): void {
+    $project = retrospectiveScreensProject();
+    $retrospective = app(CreateRetrospective::class)->handle($this->admin, $project)->article;
+    retrospectiveScreensEntry($project, '2026-10-13 08:00:00', '2026-10-13 09:00:00');
+
+    $html = Livewire::test(ViewRetrospective::class, ['record' => $retrospective->getKey()])
+        ->callAction(retrospectiveScreensRefresh())
+        ->html();
+
+    expect($html)->not->toContain('Kč')
+        ->and($html)->not->toContain('CZK')
+        ->and($html)->not->toContain('EUR')
+        ->and($html)->not->toContain('Sazba');
+
+    $stored = retrospectiveScreensSystem(static fn (): KnowledgeArticle => KnowledgeArticle::query()->findOrFail($retrospective->getKey()));
+
+    foreach (['Popis a výstup', 'Co se povedlo', 'Co jsme se naučili', 'Co udělat lépe'] as $heading) {
+        expect($stored->body_md)->toContain('## '.$heading);
+    }
+
+    expect($stored->body_md)->not->toContain('1:00')
+        ->and($stored->body_md)->not->toContain('Odpracováno');
+});
+
+it('writes the overview once when a retrospective without one is opened', function (): void {
+    $retrospective = KnowledgeFixtures::retrospective(retrospectiveScreensProject());
+
+    expect(retrospectiveScreensOverviewCount($retrospective))->toBe(0);
+
+    Livewire::test(ViewRetrospective::class, ['record' => $retrospective->getKey()])->assertSee('Odpracováno');
+    Livewire::test(ViewRetrospective::class, ['record' => $retrospective->getKey()])->assertSee('Odpracováno');
+
+    expect(retrospectiveScreensOverviewCount($retrospective))->toBe(1);
+});
+
+it('opens the versions list, one version and the compare screen under the retrospective URLs', function (): void {
+    $retrospective = KnowledgeFixtures::retrospective(retrospectiveScreensProject(), ['title' => 'Example history retrospective', 'body_md' => 'Example first body']);
+    retrospectiveScreensOverview($retrospective);
+
+    $versions = RetrospectiveResource::getUrl('versions', ['record' => $retrospective]);
+    $version = RetrospectiveResource::getUrl('version', ['record' => $retrospective, 'version' => 1]);
+    $compare = RetrospectiveResource::getUrl('compare', ['record' => $retrospective]);
+
+    foreach ([$versions, $version, $compare] as $url) {
+        expect($url)->toContain('/retrospectives/');
+        $this->get($url)->assertOk();
+    }
+
+    $this->get($version)->assertSee('Example first body');
+});
+
+it('keeps Zobrazit and Verze in the sub-navigation and Verze active on its own screens', function (): void {
+    $retrospective = KnowledgeFixtures::retrospective(retrospectiveScreensProject());
+    retrospectiveScreensOverview($retrospective);
+
+    foreach ([ViewRetrospective::class, ListRetrospectiveVersions::class] as $page) {
+        $items = Livewire::test($page, ['record' => $retrospective->getKey()])->instance()->getSubNavigation();
+        $labels = array_values(array_map(
+            static fn (NavigationItem $item): string => (string) $item->getLabel(),
+            array_filter($items, static fn (mixed $item): bool => $item instanceof NavigationItem),
+        ));
+
+        expect($labels)->toBe(['Zobrazit', 'Verze']);
+    }
+
+    expect(ListRetrospectiveVersions::getNavigationItemActiveRoutePattern())
+        ->toContain(ListRetrospectiveVersions::getRouteName())
+        ->toContain(ViewRetrospectiveVersion::getRouteName())
+        ->toContain(CompareRetrospectiveVersions::getRouteName())
+        ->and(ListRetrospectiveVersions::getRouteName())->toContain('.resources.retrospectives.');
+});
+
+it('answers 404 for another kind under the retrospective URLs and for a retrospective under the article URLs', function (): void {
+    $retrospective = KnowledgeFixtures::retrospective(retrospectiveScreensProject());
+    $general = KnowledgeFixtures::article(['title' => 'Example kind article']);
+    $incident = KnowledgeFixtures::incident(['title' => 'Example kind incident']);
+
+    foreach (['view', 'versions'] as $name) {
+        $this->get(RetrospectiveResource::getUrl($name, ['record' => $general->getKey()]))->assertNotFound();
+        $this->get(RetrospectiveResource::getUrl($name, ['record' => $incident->getKey()]))->assertNotFound();
+        $this->get(KnowledgeArticleResource::getUrl($name, ['record' => $retrospective->getKey()]))->assertNotFound();
+    }
 });
