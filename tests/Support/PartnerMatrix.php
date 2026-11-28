@@ -127,6 +127,7 @@ use App\Filament\Resources\ProjectResource\RelationManagers\ProjectTasksTimeRela
 use App\Filament\Resources\ProjectResource\RelationManagers\ProjectTimeEntriesRelationManager;
 use App\Filament\Resources\ProjectResource\Widgets\ProjectTimeStats;
 use App\Filament\Resources\ReportExportResource;
+use App\Filament\Resources\RetrospectiveResource;
 use App\Filament\Resources\TaskResource;
 use App\Filament\Resources\TaskResource\RelationManagers\SubtasksRelationManager;
 use App\Filament\Resources\TaskResource\RelationManagers\TaskCommentsRelationManager;
@@ -221,6 +222,7 @@ final class PartnerMatrix
             KnowledgeArticleResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Internal knowledge articles of the Admin; sharing arrives in Phase 23.'],
             ProjectResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Projects carry rates, prices and billing terms.'],
             ReportExportResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Report exports hold measured time and rates.'],
+            RetrospectiveResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Retrospectives and their time overview are internal to the Admin; a Partner never sees one.'],
             TaskResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Admin task screens carry people, billing and internal data.'],
             TimeEntryResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Measured time is closed to Partners.'],
             TransactionCategoryResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Categories of the finance module.'],
