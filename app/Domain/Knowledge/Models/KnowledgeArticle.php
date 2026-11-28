@@ -8,6 +8,7 @@ use App\Domain\Audit\LoggedAttributes;
 use App\Domain\Audit\LogsAllowlistedActivity;
 use App\Domain\Clients\Models\Client;
 use App\Domain\Knowledge\Enums\ArticleKind;
+use App\Domain\Knowledge\Enums\IncidentPageType;
 use App\Domain\Knowledge\Enums\IncidentSeverity;
 use App\Domain\Knowledge\Enums\IncidentStatus;
 use App\Domain\Projects\Models\Project;
@@ -65,6 +66,8 @@ use Spatie\Tags\HasTags;
  * @property IncidentSeverity|null $severity
  * @property IncidentStatus|null $incident_status
  * @property string|null $affected_system
+ * @property IncidentPageType|null $page_type
+ * @property string|null $parent_kind
  * @property CarbonImmutable|null $deleted_at
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
@@ -82,6 +85,7 @@ use Spatie\Tags\HasTags;
     'occurred_timezone',
     'severity',
     'incident_status',
+    'page_type',
 ])]
 final class KnowledgeArticle extends KokpitModel implements PartnerIsolated
 {
@@ -146,6 +150,17 @@ final class KnowledgeArticle extends KokpitModel implements PartnerIsolated
     }
 
     /**
+     * The sub-pages of an incident hub (kind incident_page), archived ones excluded, in no particular order: the hub
+     * orders them by IncidentPageType::sortOrder(). Empty for any other kind.
+     *
+     * @return HasMany<KnowledgeArticle, $this>
+     */
+    public function pages(): HasMany
+    {
+        return $this->hasMany(self::class, 'parent_id')->where('kind', ArticleKind::IncidentPage->value);
+    }
+
+    /**
      * @return BelongsTo<Client, $this>
      */
     public function client(): BelongsTo
@@ -186,6 +201,7 @@ final class KnowledgeArticle extends KokpitModel implements PartnerIsolated
             'occurred_at' => 'immutable_datetime',
             'severity' => IncidentSeverity::class,
             'incident_status' => IncidentStatus::class,
+            'page_type' => IncidentPageType::class,
         ];
     }
 }

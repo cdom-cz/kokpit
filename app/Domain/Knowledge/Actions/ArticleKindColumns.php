@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace App\Domain\Knowledge\Actions;
 
 use App\Domain\Knowledge\Enums\ArticleKind;
+use App\Domain\Knowledge\Enums\IncidentPageType;
+use App\Domain\Knowledge\Models\KnowledgeArticle;
+use App\Domain\Projects\Models\Project;
 use App\Domain\Shared\Sequences\SequenceAllocator;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
@@ -49,6 +52,30 @@ final class ArticleKindColumns
     public static function incident(IncidentDetails $details): self
     {
         return new self(ArticleKind::Incident, $details->columns());
+    }
+
+    /**
+     * @throws InvalidArgumentException when the hub is not an incident
+     */
+    public static function incidentPage(KnowledgeArticle $hub, IncidentPageType $type): self
+    {
+        if ($hub->kind !== ArticleKind::Incident) {
+            throw new InvalidArgumentException('The parent of an incident sub-page must be an incident.');
+        }
+
+        return new self(ArticleKind::IncidentPage, [
+            'parent_id' => $hub->getKey(),
+            'parent_kind' => ArticleKind::Incident->value,
+            'page_type' => $type->value,
+        ]);
+    }
+
+    public static function retrospective(Project $project): self
+    {
+        return new self(ArticleKind::Retrospective, [
+            'client_id' => $project->client_id,
+            'project_id' => $project->getKey(),
+        ]);
     }
 
     /**

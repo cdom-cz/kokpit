@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Domain\Identity\Models\User;
 use App\Domain\Knowledge\Actions\ArticleClassification;
 use App\Domain\Knowledge\Actions\ArticleInput;
 use App\Domain\Knowledge\Actions\ArticleKindColumns;
@@ -9,6 +10,7 @@ use App\Domain\Knowledge\Actions\IncidentDetails;
 use App\Domain\Knowledge\Actions\SaveArticle;
 use App\Domain\Knowledge\Actions\SaveOutcome;
 use App\Domain\Knowledge\Enums\ArticleKind;
+use App\Domain\Knowledge\Enums\IncidentPageType;
 use App\Domain\Knowledge\Enums\IncidentSeverity;
 use App\Domain\Knowledge\Enums\IncidentStatus;
 use App\Domain\Knowledge\Exceptions\SecretGuardRefused;
@@ -204,4 +206,86 @@ it('keeps creating a general article as before, with no incident columns', funct
         ->and($article->incident_status)->toBeNull()
         ->and($article->affected_system)->toBeNull()
         ->and($article->incidentReference())->toBeNull();
+});
+
+/**
+ * An incident hub made through the save path.
+ */
+function saveArticleKindsHub(SaveArticle $save, User $admin): KnowledgeArticle
+{
+    return $save->createOfKind(
+        $admin,
+        ArticleKindColumns::incident(saveArticleKindsDetails()),
+        ArticleInput::from('Example incident', 'Example description line', false),
+    )->article;
+}
+
+it('stores sub-pages of an incident through the same path, many of one type, with no client or project', function (): void {
+    $hub = saveArticleKindsHub($this->save, $this->admin);
+
+    $first = $this->save->createOfKind($this->admin, ArticleKindColumns::incidentPage($hub, IncidentPageType::Report), ArticleInput::from('Example report one', 'Example report line', false))->article;
+    $second = $this->save->createOfKind($this->admin, ArticleKindColumns::incidentPage($hub, IncidentPageType::Report), ArticleInput::from('Example report two', 'Example report line', false))->article;
+
+    $stored = saveArticleKindsRow($first->id);
+    $pages = saveArticleKindsSystem(static fn (): array => KnowledgeArticle::query()->findOrFail($hub->id)->pages()->pluck('id')->all());
+
+    expect($stored->kind)->toBe(ArticleKind::IncidentPage)
+        ->and($stored->parent_id)->toBe($hub->id)
+        ->and($stored->parent_kind)->toBe('incident')
+        ->and($stored->page_type)->toBe(IncidentPageType::Report)
+        ->and($stored->client_id)->toBeNull()
+        ->and($stored->project_id)->toBeNull()
+        ->and($stored->incident_number)->toBeNull()
+        ->and($stored->version_no)->toBe(1)
+        ->and($pages)->toEqualCanonicalizing([$first->id, $second->id]);
+});
+
+it('refuses a sub-page whose hub is not an incident', function (): void {
+    $general = KnowledgeFixtures::article();
+
+    expect(fn () => ArticleKindColumns::incidentPage($general, IncidentPageType::Overview))->toThrow(InvalidArgumentException::class);
+});
+
+it('stores a retrospective with the client and the project of its project', function (): void {
+    $project = saveArticleKindsSystem(static fn (): Project => Project::factory()->create());
+
+    $result = $this->save->createOfKind($this->admin, ArticleKindColumns::retrospective($project), ArticleInput::from('Example retrospective', 'Example line', false));
+    $stored = saveArticleKindsRow($result->article->id);
+
+    expect($stored->kind)->toBe(ArticleKind::Retrospective)
+        ->and($stored->client_id)->toBe($project->client_id)
+        ->and($stored->project_id)->toBe($project->getKey())
+        ->and($stored->folder_id)->toBeNull();
+});
+
+it('refuses a classification for a sub-page and a retrospective on create and on update, and writes nothing', function (): void {
+    $hub = saveArticleKindsHub($this->save, $this->admin);
+    $project = saveArticleKindsSystem(static fn (): Project => Project::factory()->create());
+    $classification = ArticleClassification::from(null, $project->client_id, null, []);
+    $page = $this->save->createOfKind($this->admin, ArticleKindColumns::incidentPage($hub, IncidentPageType::Runbook), ArticleInput::from('Example runbook', 'Example line', false))->article;
+    $before = saveArticleKindsCounts();
+
+    expect(fn () => $this->save->createOfKind($this->admin, ArticleKindColumns::incidentPage($hub, IncidentPageType::Report), ArticleInput::from('Example report', '', false, classification: $classification)))
+        ->toThrow(InvalidArgumentException::class)
+        ->and(fn () => $this->save->createOfKind($this->admin, ArticleKindColumns::retrospective($project), ArticleInput::from('Example retrospective', '', false, classification: $classification)))
+        ->toThrow(InvalidArgumentException::class)
+        ->and(fn () => $this->save->update($this->admin, $page, ArticleInput::from('Example runbook', 'Changed line', false, classification: $classification), 1, 0))
+        ->toThrow(InvalidArgumentException::class);
+
+    $stored = saveArticleKindsRow($page->id);
+
+    expect(saveArticleKindsCounts())->toBe($before)
+        ->and($stored->version_no)->toBe(1)
+        ->and($stored->body_md)->toBe('Example line')
+        ->and($stored->client_id)->toBeNull();
+});
+
+it('lets a sub-page be edited without a classification as a new version', function (): void {
+    $hub = saveArticleKindsHub($this->save, $this->admin);
+    $page = $this->save->createOfKind($this->admin, ArticleKindColumns::incidentPage($hub, IncidentPageType::Changes), ArticleInput::from('Example changes', 'Example line', false))->article;
+
+    $result = $this->save->update($this->admin, $page, ArticleInput::from('Example changes', 'Changed line', false), 1, 0);
+
+    expect($result->outcome)->toBe(SaveOutcome::Updated)
+        ->and(saveArticleKindsRow($page->id)->version_no)->toBe(2);
 });
