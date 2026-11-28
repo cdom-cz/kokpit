@@ -20,12 +20,17 @@ use App\Domain\Invoicing\Models\InvoiceItem;
 use App\Domain\Invoicing\Models\InvoiceItemSource;
 use App\Domain\Invoicing\Models\InvoicePayment;
 use App\Domain\Invoicing\Models\PaymentConfirmation;
+use App\Domain\Knowledge\Models\IncidentAction;
+use App\Domain\Knowledge\Models\IncidentCause;
+use App\Domain\Knowledge\Models\IncidentFollowUp;
+use App\Domain\Knowledge\Models\IncidentTimelineEntry;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Knowledge\Models\KnowledgeArticleImage;
 use App\Domain\Knowledge\Models\KnowledgeArticleVersion;
 use App\Domain\Knowledge\Models\KnowledgeArticleVersionImage;
 use App\Domain\Knowledge\Models\KnowledgeFolder;
 use App\Domain\Knowledge\Models\KnowledgeVersionRedaction;
+use App\Domain\Knowledge\Models\RetrospectiveTimeOverview;
 use App\Domain\Payments\Models\CardPayment;
 use App\Domain\Payments\Models\PaymentLink;
 use App\Domain\Projects\Models\Project;
@@ -526,6 +531,11 @@ final class PartnerMatrix
             KnowledgeVersionRedaction::class => 'Redaction records of the knowledge versions of the Admin: version, actor, scope and the length of the reason, never its text.',
             KnowledgeArticleImage::class => 'Re-encoded images of the knowledge articles of the Admin, pending or bound; the file name is shown only to the Admin.',
             KnowledgeArticleVersionImage::class => 'Which stored knowledge version references which image of the same article.',
+            IncidentCause::class => 'Causes of an incident of the Admin: hypothesis, confirmed or ruled out.',
+            IncidentTimelineEntry::class => 'Timeline entries of an incident of the Admin.',
+            IncidentAction::class => 'Actions taken during an incident of the Admin.',
+            IncidentFollowUp::class => 'Follow-ups of an incident of the Admin with due date, status and an optional task link.',
+            RetrospectiveTimeOverview::class => 'Stored time overview of a retrospective: whole seconds only, no rates or amounts.',
             SignalTask::class => 'Personal planner of the Admin.',
             SignalRecurringTask::class => 'Personal planner of the Admin.',
             SignalSetting::class => 'Personal planner of the Admin.',

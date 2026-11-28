@@ -31,12 +31,17 @@ use App\Domain\Invoicing\Models\InvoiceItemSource;
 use App\Domain\Invoicing\Models\InvoicePayment;
 use App\Domain\Invoicing\Models\PaymentConfirmation;
 use App\Domain\Knowledge\Enums\ArticleKind;
+use App\Domain\Knowledge\Models\IncidentAction;
+use App\Domain\Knowledge\Models\IncidentCause;
+use App\Domain\Knowledge\Models\IncidentFollowUp;
+use App\Domain\Knowledge\Models\IncidentTimelineEntry;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Knowledge\Models\KnowledgeArticleImage;
 use App\Domain\Knowledge\Models\KnowledgeArticleVersion;
 use App\Domain\Knowledge\Models\KnowledgeArticleVersionImage;
 use App\Domain\Knowledge\Models\KnowledgeFolder;
 use App\Domain\Knowledge\Models\KnowledgeVersionRedaction;
+use App\Domain\Knowledge\Models\RetrospectiveTimeOverview;
 use App\Domain\Payments\Enums\CardPaymentReason;
 use App\Domain\Payments\Enums\CardPaymentResolution;
 use App\Domain\Payments\Enums\CardPaymentType;
@@ -57,6 +62,7 @@ use App\Domain\Shared\Models\SettingsProperty;
 use App\Domain\Shared\Models\Tag;
 use App\Domain\Shared\Models\WebhookCall;
 use App\Domain\Shared\Money\Money;
+use App\Domain\Shared\Sequences\SequenceAllocator;
 use App\Domain\Shared\Tags\TagType;
 use App\Domain\Signal\Models\SignalDayOverride;
 use App\Domain\Signal\Models\SignalDeepWorkDay;
@@ -150,12 +156,43 @@ final class CanaryRegistry
     }
 
     /**
+     * The title of the canary article of one kind (Phase 21, D-19). The general article keeps the bare canary, so
+     * every existing lookup by exact title still finds it; every other kind has a title of its own, so no two
+     * kinds share one and a lookup by kind plus title is unambiguous.
+     */
+    public static function articleTitle(ArticleKind $kind, string $canary): string
+    {
+        return match ($kind) {
+            ArticleKind::General => $canary,
+            ArticleKind::Incident => $canary.' incident',
+            ArticleKind::IncidentPage => $canary.' page',
+            ArticleKind::Retrospective => $canary.' retrospective',
+        };
+    }
+
+    /**
+     * The id of the canary article of one kind, found by kind and the title of articleTitle() in a system run (the
+     * article fixture runs before every fixture that needs it).
+     */
+    public static function canaryArticleId(ArticleKind $kind, string $canary): string
+    {
+        return (string) app(PartnerContext::class)->runAsSystem(
+            static fn (): mixed => KnowledgeArticle::query()
+                ->where('kind', $kind->value)
+                ->where('title', self::articleTitle($kind, $canary))
+                ->firstOrFail()
+                ->getKey(),
+        );
+    }
+
+    /**
      * The strings the Admin must find in the visible rows of a model for one canary: the canary itself
      * for every model that stores text; the Monday of the canary for the models that have a date but
      * no text column (the two Signal day models and the exchange rate); the id of the planner owner for the
      * settings (one row per user, no text column); the id of the canary version for the redaction record
      * (it holds the length of the reason, never a text), and the same for the reference row of an image (it holds
-     * ids only). The image row keeps the canary in its file name.
+     * ids only). The image row keeps the canary in its file name. The time overview of a retrospective has no
+     * text column (whole seconds only), so its needle is the id of the canary retrospective.
      *
      * @param  class-string  $model
      * @return list<string>
@@ -168,6 +205,7 @@ final class CanaryRegistry
             CardPayment::class => [self::stripeEventId($canary), $canary],
             SignalSetting::class => [(string) self::plannerOwner()->getKey()],
             KnowledgeVersionRedaction::class, KnowledgeArticleVersionImage::class => [self::canaryVersionId($canary)],
+            RetrospectiveTimeOverview::class => [self::canaryArticleId(ArticleKind::Retrospective, $canary)],
             default => [$canary],
         };
     }
@@ -591,11 +629,60 @@ final class CanaryRegistry
                         'version_no' => 1,
                         'edited_at' => now(),
                     ])->save();
+
+                    // The three other kinds of Phase 21, each with a title of its own (articleTitle()), so the
+                    // lookups of the general canary by exact title keep finding the general article only. The
+                    // incident hub takes its number from the gap-free series inside one transaction, like the
+                    // production create path; its overview sub-page carries no client and no project; the
+                    // retrospective belongs to the canary project of the client (found by client and name).
+                    DB::transaction(static function () use ($clientId, $canary): void {
+                        $hub = (new KnowledgeArticle)->forceFill([
+                            'kind' => ArticleKind::Incident,
+                            'title' => self::articleTitle(ArticleKind::Incident, $canary),
+                            'body_md' => $canary,
+                            'client_id' => $clientId,
+                            'version_no' => 1,
+                            'edited_at' => now(),
+                            'incident_number' => app(SequenceAllocator::class)->next('incident:all'),
+                            'occurred_at' => now(),
+                            'occurred_timezone' => 'Europe/Prague',
+                            'severity' => 'sev3',
+                            'incident_status' => 'open',
+                            'affected_system' => $canary,
+                        ]);
+                        $hub->save();
+
+                        (new KnowledgeArticle)->forceFill([
+                            'kind' => ArticleKind::IncidentPage,
+                            'title' => self::articleTitle(ArticleKind::IncidentPage, $canary),
+                            'body_md' => $canary,
+                            'version_no' => 1,
+                            'edited_at' => now(),
+                            'parent_id' => $hub->getKey(),
+                            'parent_kind' => 'incident',
+                            'page_type' => 'overview',
+                        ])->save();
+                    });
+
+                    $project = Project::query()->where('client_id', $clientId)->where('name', $canary)->firstOrFail();
+
+                    (new KnowledgeArticle)->forceFill([
+                        'kind' => ArticleKind::Retrospective,
+                        'title' => self::articleTitle(ArticleKind::Retrospective, $canary),
+                        'body_md' => $canary,
+                        'client_id' => $clientId,
+                        'project_id' => $project->getKey(),
+                        'version_no' => 1,
+                        'edited_at' => now(),
+                    ])->save();
                 });
             },
 
             // Version 1 of the canary article (found by title; the article fixture runs before this one, like
             // TaskBilling after Task). The author is the one planner owner, so the fixture adds no second Admin.
+            // The incident hub, its sub-page and the retrospective get a version 1 of their own, with the title of
+            // the article (articleTitle()), so canaryVersionId() (title equal to the canary) still finds the
+            // version of the general article only.
             KnowledgeArticleVersion::class => static function (string $clientId, string $canary): void {
                 app(PartnerContext::class)->runAsSystem(static function () use ($canary): void {
                     $article = KnowledgeArticle::query()->where('title', $canary)->firstOrFail();
@@ -607,6 +694,16 @@ final class CanaryRegistry
                         'body_md' => $canary,
                         'author_id' => self::plannerOwner()->getKey(),
                     ])->save();
+
+                    foreach ([ArticleKind::Incident, ArticleKind::IncidentPage, ArticleKind::Retrospective] as $kind) {
+                        (new KnowledgeArticleVersion)->forceFill([
+                            'article_id' => self::canaryArticleId($kind, $canary),
+                            'version_no' => 1,
+                            'title' => self::articleTitle($kind, $canary),
+                            'body_md' => $canary,
+                            'author_id' => self::plannerOwner()->getKey(),
+                        ])->save();
+                    }
                 });
             },
 
@@ -664,6 +761,67 @@ final class CanaryRegistry
                         'version_id' => $version->getKey(),
                         'image_id' => $image->getKey(),
                         'article_id' => $version->article_id,
+                    ])->save();
+                });
+            },
+
+            // The structured parts of the canary incident hub of the client (Phase 21, D-19; found by kind and
+            // title through canaryArticleId(), the article fixture runs before these). The canary sits in the only
+            // free-text column of each row, so a Partner reading any of them would be caught. The kind column of
+            // each table is filled by its database default.
+            IncidentCause::class => static function (string $clientId, string $canary): void {
+                app(PartnerContext::class)->runAsSystem(static function () use ($canary): void {
+                    (new IncidentCause)->forceFill([
+                        'incident_id' => self::canaryArticleId(ArticleKind::Incident, $canary),
+                        'state' => 'hypothesis',
+                        'text' => $canary,
+                    ])->save();
+                });
+            },
+
+            IncidentTimelineEntry::class => static function (string $clientId, string $canary): void {
+                app(PartnerContext::class)->runAsSystem(static function () use ($canary): void {
+                    (new IncidentTimelineEntry)->forceFill([
+                        'incident_id' => self::canaryArticleId(ArticleKind::Incident, $canary),
+                        'occurred_at' => now(),
+                        'text' => $canary,
+                    ])->save();
+                });
+            },
+
+            IncidentAction::class => static function (string $clientId, string $canary): void {
+                app(PartnerContext::class)->runAsSystem(static function () use ($canary): void {
+                    (new IncidentAction)->forceFill([
+                        'incident_id' => self::canaryArticleId(ArticleKind::Incident, $canary),
+                        'text' => $canary,
+                        'taken_at' => null,
+                    ])->save();
+                });
+            },
+
+            IncidentFollowUp::class => static function (string $clientId, string $canary): void {
+                app(PartnerContext::class)->runAsSystem(static function () use ($canary): void {
+                    (new IncidentFollowUp)->forceFill([
+                        'incident_id' => self::canaryArticleId(ArticleKind::Incident, $canary),
+                        'title' => $canary,
+                        'status' => 'open',
+                    ])->save();
+                });
+            },
+
+            // The stored time overview of the canary retrospective: whole seconds only and no text column, so the
+            // needle is the id of the retrospective (see needles()). All seconds are 0, which satisfies the sum
+            // check; the estimate is NULL.
+            RetrospectiveTimeOverview::class => static function (string $clientId, string $canary): void {
+                app(PartnerContext::class)->runAsSystem(static function () use ($canary): void {
+                    (new RetrospectiveTimeOverview)->forceFill([
+                        'retrospective_id' => self::canaryArticleId(ArticleKind::Retrospective, $canary),
+                        'worked_seconds' => 0,
+                        'billed_seconds' => 0,
+                        'unbilled_seconds' => 0,
+                        'non_billable_seconds' => 0,
+                        'estimate_seconds' => null,
+                        'computed_at' => now(),
                     ])->save();
                 });
             },
