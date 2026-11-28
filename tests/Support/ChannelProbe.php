@@ -973,11 +973,12 @@ final class ChannelProbe
                 return KnowledgeAttachmentController::path($this->walkKnowledgeImage($side)->getKey());
             }
 
-            // The version view of a knowledge article, an incident or a retrospective (Phases 19 and 21): a Partner is
+            // The version view of a knowledge article, an incident, an incident sub-page or a retrospective (Phases 19 and 21): a Partner is
             // refused before any lookup, so the number only has to look like a version.
             if ($parameter === 'version' && in_array($route->getName(), [
                 'filament.admin.resources.knowledge-articles.version',
                 'filament.admin.resources.incidents.version',
+                'filament.admin.resources.incident-pages.version',
                 'filament.admin.resources.retrospectives.version',
             ], true)) {
                 $parameters['version'] = '1';
@@ -1146,6 +1147,7 @@ final class ChannelProbe
                 'card' => (string) CardPayment::query()->where('resolution_note', $canary)->firstOrFail()->getKey(),
                 'article' => (string) KnowledgeArticle::query()->where('title', $canary)->firstOrFail()->getKey(),
                 'incident' => CanaryRegistry::canaryArticleId(ArticleKind::Incident, $canary),
+                'incident_page' => CanaryRegistry::canaryArticleId(ArticleKind::IncidentPage, $canary),
                 'retrospective' => CanaryRegistry::canaryArticleId(ArticleKind::Retrospective, $canary),
             ];
         });
@@ -1165,6 +1167,7 @@ final class ChannelProbe
             'card-payments' => $row(false, 'card'),
             'knowledge-articles' => $row(false, 'article'),
             'incidents' => $row(false, 'incident'),
+            'incident-pages' => $row(false, 'incident_page'),
             'retrospectives' => $row(false, 'retrospective'),
             'my-invoices' => $row(true, 'invoice'),
             'my-tasks' => $row(true, 'task'),

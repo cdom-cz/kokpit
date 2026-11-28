@@ -22,11 +22,17 @@ use Carbon\CarbonImmutable;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Filament\Navigation\NavigationItem;
+use Filament\Resources\Pages\PageRegistration;
+use Filament\Resources\Resource;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Support\Facades\Auth;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use Tests\Support\Canary;
+use Tests\Support\CanaryRegistry;
 use Tests\Support\KnowledgeFixtures;
+use Tests\Support\PanelInventory;
+use Tests\Support\PartnerMatrix;
 use Tests\Support\SecretFixtures;
 
 /*
@@ -444,4 +450,106 @@ it('lists a sub-page in no list and gives it no navigation entry, and the resour
         ->and(IncidentPageResource::canCreate())->toBeFalse()
         ->and(IncidentPageResource::getNavigationItems())->toBe([])
         ->and(incidentPagesNavigationLabels())->not->toContain('Podstránky', 'Podstránka incidentu', 'Incident pages');
+});
+
+/**
+ * The URLs of every screen of one sub-page.
+ *
+ * @return array<string, string>
+ */
+function incidentPagesUrls(KnowledgeArticle $page): array
+{
+    $record = ['record' => $page->getKey()];
+
+    return [
+        'view' => IncidentPageResource::getUrl('view', $record),
+        'edit' => IncidentPageResource::getUrl('edit', $record),
+        'versions' => IncidentPageResource::getUrl('versions', $record),
+        'version 1' => IncidentPageResource::getUrl('version', [...$record, 'version' => 1]),
+        'compare' => IncidentPageResource::getUrl('compare', $record),
+    ];
+}
+
+it('answers a Partner, with and without a client, with 403 on every sub-page URL while the Admin opens them and a guest is sent to the login page', function (): void {
+    $hub = KnowledgeFixtures::incident(['title' => Canary::canary('incident_page_hub')]);
+    $page = KnowledgeFixtures::incidentPage($hub, IncidentPageType::Runbook, [
+        'title' => Canary::canary('incident_page_screen'),
+        'body_md' => Canary::canary('incident_page_body'),
+    ]);
+    $urls = incidentPagesUrls($page);
+
+    foreach ($urls as $url) {
+        $this->get($url)->assertOk();
+    }
+
+    foreach ([Canary::partnerFor(Canary::twoClients()[0]), Canary::partnerFor(null)] as $partner) {
+        Auth::forgetGuards();
+        $this->actingAs($partner);
+
+        foreach ($urls as $url) {
+            $content = (string) $this->get($url)->assertForbidden()->getContent();
+
+            expect($content)->not->toContain(Canary::canary('incident_page_screen'))
+                ->and($content)->not->toContain(Canary::canary('incident_page_body'))
+                ->and($content)->not->toContain(Canary::canary('incident_page_hub'));
+        }
+    }
+
+    Auth::forgetGuards();
+
+    foreach ($urls as $url) {
+        $this->get($url)->assertRedirectContains('/login');
+    }
+});
+
+it('refuses a Partner on every sub-page screen when it is mounted and on the hub that holds the add dialog', function (): void {
+    $hub = KnowledgeFixtures::incident(['title' => 'Example guarded hub']);
+    $page = KnowledgeFixtures::incidentPage($hub, IncidentPageType::Runbook, ['title' => 'Example guarded page']);
+
+    $this->actingAs(Canary::partnerFor(Canary::twoClients()[0]));
+
+    foreach ([ViewIncidentPage::class, EditIncidentPage::class, ListIncidentPageVersions::class, CompareIncidentPageVersions::class] as $screen) {
+        Livewire::test($screen, ['record' => $page->getKey()])->assertForbidden();
+    }
+
+    Livewire::test(ViewIncidentPageVersion::class, ['record' => $page->getKey(), 'version' => '1'])->assertForbidden();
+    Livewire::test(ViewIncident::class, ['record' => $hub->getKey()])->assertForbidden();
+
+    expect(incidentPagesOf($hub->getKey()))->toHaveCount(1);
+});
+
+it('declares the sub-page resource closed to a Partner in the matrix and observes that for both roles', function (): void {
+    $row = PartnerMatrix::panelClasses()[IncidentPageResource::class] ?? null;
+
+    expect($row)->not->toBeNull()
+        ->and($row['admin'] ?? null)->toBeTrue()
+        ->and($row['partner'] ?? null)->toBeFalse()
+        ->and(PanelInventory::observedAccess(IncidentPageResource::class))->toBeTrue();
+
+    Auth::forgetGuards();
+    $this->actingAs(Canary::partnerFor(Canary::twoClients()[0]));
+
+    expect(PanelInventory::observedAccess(IncidentPageResource::class))->toBeFalse();
+});
+
+it('opens a resource without an index page on the view page of its canary row in the panel inventory', function (): void {
+    $canary = Canary::canary('incident_page_inventory');
+    $hub = KnowledgeFixtures::incident(['title' => CanaryRegistry::articleTitle(ArticleKind::Incident, $canary)]);
+    $page = KnowledgeFixtures::incidentPage($hub, IncidentPageType::Overview, ['title' => CanaryRegistry::articleTitle(ArticleKind::IncidentPage, $canary)]);
+
+    expect(PanelInventory::requestUrl(IncidentPageResource::class, $canary))->toBe(IncidentPageResource::getUrl('view', ['record' => $page->getKey()]))
+        ->and(PanelInventory::requestUrl(IncidentResource::class, $canary))->toBe(IncidentResource::getUrl('index'));
+
+    $unknown = new class extends Resource
+    {
+        /**
+         * @return array<string, PageRegistration>
+         */
+        public static function getPages(): array
+        {
+            return [];
+        }
+    };
+
+    expect(static fn (): ?string => PanelInventory::requestUrl($unknown::class, $canary))->toThrow(LogicException::class, 'has no index page');
 });
