@@ -33,6 +33,7 @@ final class IncidentEntryText
      * A trimmed text. A blank value is a field error when required and null otherwise.
      *
      * @param  int  $max  the longest text allowed, in characters
+     * @return ($required is true ? string : string|null)
      *
      * @throws ValidationException a non-string, a NUL byte, a blank required value or a value over the limit
      */
@@ -73,6 +74,8 @@ final class IncidentEntryText
     /**
      * An instant in UTC. A Carbon value is converted to UTC; a text is read as `Y-m-d H:i` or `Y-m-d H:i:s` in UTC,
      * because the Filament picker dehydrates into the application zone, which is UTC.
+     *
+     * @return ($required is true ? CarbonImmutable : CarbonImmutable|null)
      *
      * @throws ValidationException a missing value when required, or one that is no real date and time
      */

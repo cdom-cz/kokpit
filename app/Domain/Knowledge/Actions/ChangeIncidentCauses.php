@@ -85,7 +85,7 @@ final class ChangeIncidentCauses
 
         return [
             'state' => $parsed->value,
-            'text' => (string) IncidentEntryText::clean($text, 'text', IncidentCause::MAX_TEXT_LENGTH),
+            'text' => IncidentEntryText::clean($text, 'text', IncidentCause::MAX_TEXT_LENGTH),
         ];
     }
 }
