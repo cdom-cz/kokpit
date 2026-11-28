@@ -279,7 +279,7 @@ final class RetrospectiveSections
             array_pop($lines);
         }
 
-        return array_values($lines);
+        return $lines;
     }
 
     /**

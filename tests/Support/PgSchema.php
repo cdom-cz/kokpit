@@ -44,6 +44,11 @@ final class PgSchema
         'card_payments.stripe_link_id' => 'the text id Stripe assigns to the payment link (plink_...) the payment came through, kept as reported, not an identifier of this database',
         'webhook_calls.event_id' => 'the text event id Stripe assigns (evt_...), unique per config name through a partial unique index, not an identifier of this database',
         'knowledge_articles.parent_kind' => 'the kind of the parent (always incident), a member of the composite key (parent_id, parent_kind) that proves the parent of a sub-page is an incident, not an identifier',
+        'incident_actions.incident_kind' => 'the kind of the bound article, a member of the composite foreign key that proves the entry belongs to an article of the right kind, not an identifier',
+        'incident_causes.incident_kind' => 'the kind of the bound article, a member of the composite foreign key that proves the entry belongs to an article of the right kind, not an identifier',
+        'incident_follow_ups.incident_kind' => 'the kind of the bound article, a member of the composite foreign key that proves the entry belongs to an article of the right kind, not an identifier',
+        'incident_timeline_entries.incident_kind' => 'the kind of the bound article, a member of the composite foreign key that proves the entry belongs to an article of the right kind, not an identifier',
+        'retrospective_time_overviews.retrospective_kind' => 'the kind of the bound article, a member of the composite foreign key that proves the entry belongs to an article of the right kind, not an identifier',
     ];
 
     /**

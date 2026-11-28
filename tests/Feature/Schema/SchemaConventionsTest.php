@@ -155,6 +155,11 @@ it('keeps the exempt map to the four framework columns, the composite-key discri
         'card_payments.stripe_link_id',
         'webhook_calls.event_id',
         'knowledge_articles.parent_kind',
+        'incident_actions.incident_kind',
+        'incident_causes.incident_kind',
+        'incident_follow_ups.incident_kind',
+        'incident_timeline_entries.incident_kind',
+        'retrospective_time_overviews.retrospective_kind',
     ])->and(array_filter(PgSchema::EXEMPT, fn (string $reason): bool => trim($reason) === ''))->toBe([]);
 });
 
