@@ -191,7 +191,7 @@ Plans:
   3. Admin adds overview, report, changes, runbook, monitoring and tasks sub-pages to an incident; they open from the hub but never appear in the article or incident lists
   4. The Create retrospective button on a project opens a new retrospective with the four fixed sections (description and output, what went well, what we learned, what to do better); pressing it again, even from two tabs at once, opens the same live retrospective instead of creating a second one
   5. The retrospective shows a time overview (worked, billed, unbilled, estimate vs actual) built from tracked time with a Refresh action, without rates, prices or amounts and with none of it in the Markdown body; a Partner, even of the project's own client, sees no incident, sub-page, retrospective or time overview anywhere
-**Plans:** 5/16 plans executed (5 waves; every migration, Pest and PHPStan run happens through DDEV after the merge of its wave into the HEAD branch, one process at a time; after the wave 1 merge run `ddev exec php artisan migrate` and `ddev exec php artisan filament:assets` first)
+**Plans:** 10/16 plans executed (5 waves; every migration, Pest and PHPStan run happens through DDEV after the merge of its wave into the HEAD branch, one process at a time; after the wave 1 merge run `ddev exec php artisan migrate` and `ddev exec php artisan filament:assets` first)
 
 Plans:
 **Wave 1**
@@ -202,11 +202,11 @@ Plans:
 - [x] 21-05-PLAN.md — The five new models declared admin-only in every registry (policy, morph map, model declarations, Partner and channel matrix) and canary rows of every new kind and model (wave 1)
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 21-06-PLAN.md — Incidents section: list, zone-aware create screen, hub view with the metadata block, description edit and version screens on the reused pages; Partner matrix and route walks (wave 2)
-- [ ] 21-07-PLAN.md — Process-based proof of gap-free INC numbers; `UpdateIncidentDetails` without a version; `AddIncidentPage` creating empty sub-pages (wave 2)
-- [ ] 21-08-PLAN.md — Row Actions for causes, timeline, actions taken and follow-ups under the hub lock with content-free activity, IDOR guard, archived-hub refusal and the secret guard on row texts (wave 2)
-- [ ] 21-09-PLAN.md — `CreateTaskFromFollowUp`: one task per follow-up, copied once, no incident context, SET NULL recovery, concurrency proof (wave 2)
-- [ ] 21-10-PLAN.md — `CreateRetrospective` get-or-create under an advisory lock, the time-overview snapshot from the unchanged `TimeTotals` with Refresh, and the restore guard for live retrospectives (wave 2)
+- [x] 21-06-PLAN.md — Incidents section: list, zone-aware create screen, hub view with the metadata block, description edit and version screens on the reused pages; Partner matrix and route walks (wave 2)
+- [x] 21-07-PLAN.md — Process-based proof of gap-free INC numbers; `UpdateIncidentDetails` without a version; `AddIncidentPage` creating empty sub-pages (wave 2)
+- [x] 21-08-PLAN.md — Row Actions for causes, timeline, actions taken and follow-ups under the hub lock with content-free activity, IDOR guard, archived-hub refusal and the secret guard on row texts (wave 2)
+- [x] 21-09-PLAN.md — `CreateTaskFromFollowUp`: one task per follow-up, copied once, no incident context, SET NULL recovery, concurrency proof (wave 2)
+- [x] 21-10-PLAN.md — `CreateRetrospective` get-or-create under an advisory lock, the time-overview snapshot from the unchanged `TimeTotals` with Refresh, and the restore guard for live retrospectives (wave 2)
 
 **Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 21-11-PLAN.md — Hub sections: four separate sections, each embedding its own relation manager, in the D-06 order with inline add, edit and delete; the screen side of the entry guard; the metadata dialog (embedded-manager spike; the fallback keeps four sections, never tabs) (wave 3)
@@ -257,7 +257,7 @@ Phases execute in numeric order: 18 → 19 → 20 → 21 → 22 → 23
 | 18. Knowledge Articles and Secret Guard | v1.1 | 14/14 | In Progress | - |
 | 19. Folders, Tags and Version History | v1.1 | 0/12 | Planned | - |
 | 20. Image Attachments | v1.1 | 11/11 | In Progress | - |
-| 21. Incidents and Retrospectives | v1.1 | 5/16 | In Progress | - |
+| 21. Incidents and Retrospectives | v1.1 | 10/16 | In Progress | - |
 | 22. Knowledge Search | v1.1 | 0/TBD | Not started | - |
 | 23. Client Sharing and AI Export | v1.1 | 0/TBD | Not started | - |
 
