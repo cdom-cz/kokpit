@@ -6,9 +6,9 @@ namespace App\Domain\Knowledge\Actions;
 
 use App\Domain\Knowledge\Enums\IncidentSeverity;
 use App\Domain\Knowledge\Enums\IncidentStatus;
+use App\Domain\Knowledge\Support\IncidentTime;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
-use DateTimeZone;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
@@ -45,7 +45,7 @@ final readonly class IncidentDetails
     {
         $instant = self::instant($occurredAt);
 
-        if (! is_string($timezone) || str_contains($timezone, "\0") || ! in_array($timezone, DateTimeZone::listIdentifiers(), true)) {
+        if (! is_string($timezone) || str_contains($timezone, "\0") || ! IncidentTime::isKnownZone($timezone)) {
             throw ValidationException::withMessages(['occurred_timezone' => __('knowledge.incidents.errors.timezone_unknown')]);
         }
 
@@ -112,7 +112,8 @@ final readonly class IncidentDetails
 
         foreach (['Y-m-d H:i:s', 'Y-m-d H:i'] as $format) {
             try {
-                $parsed = CarbonImmutable::createFromFormat($format, $text, 'UTC');
+                // The leading `!` resets every field the format does not name, so no part comes from the clock.
+                $parsed = CarbonImmutable::createFromFormat('!'.$format, $text, 'UTC');
             } catch (Throwable) {
                 continue;
             }
