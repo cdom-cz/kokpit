@@ -191,33 +191,34 @@ Plans:
   3. Admin adds overview, report, changes, runbook, monitoring and tasks sub-pages to an incident; they open from the hub but never appear in the article or incident lists
   4. The Create retrospective button on a project opens a new retrospective with the four fixed sections (description and output, what went well, what we learned, what to do better); pressing it again, even from two tabs at once, opens the same live retrospective instead of creating a second one
   5. The retrospective shows a time overview (worked, billed, unbilled, estimate vs actual) built from tracked time with a Refresh action, without rates, prices or amounts and with none of it in the Markdown body; a Partner, even of the project's own client, sees no incident, sub-page, retrospective or time overview anywhere
-**Plans:** 15 plans (5 waves; every migration, Pest and PHPStan run happens through DDEV after the merge of its wave into the HEAD branch, one process at a time; after the wave 1 merge run `ddev exec php artisan migrate` and `ddev exec php artisan filament:assets` first)
+**Plans:** 16 plans (5 waves; every migration, Pest and PHPStan run happens through DDEV after the merge of its wave into the HEAD branch, one process at a time; after the wave 1 merge run `ddev exec php artisan migrate` and `ddev exec php artisan filament:assets` first)
 
 Plans:
 **Wave 1**
 - [ ] 21-01-PLAN.md — Tracer: incident, sub-page and retrospective columns with kind-guarded CHECKs, composite parent FK and the one-live-retrospective index; `SaveArticle::createOfKind` with the INC number allocated in the creating transaction; enums, `IncidentDetails`, `IncidentTime`, fixtures (wave 1)
 - [ ] 21-02-PLAN.md — Article screens reusable by any knowledge resource: `ArticleScreens` trait, non-final view, edit and version pages resolved through `static::getResource()`, per-editor script state (Wave-1 spike groundwork for page reuse and several editors) (wave 1)
 - [ ] 21-03-PLAN.md — The complete Phase 21 Czech copy pinned by the language test, and `RetrospectiveSections` composing four fixed sections into one body and back (wave 1)
-- [ ] 21-04-PLAN.md — Tracer: causes, timeline, actions taken, follow-ups (task link SET NULL) and the time-overview snapshot tables with composite kind FKs; five Admin-only models declared in every registry; canary rows of every new kind (wave 1)
+- [ ] 21-04-PLAN.md — Tracer: causes, timeline, actions taken, follow-ups (task link SET NULL) and the time-overview snapshot tables with composite kind FKs; enums and five Partner-denying models (wave 1)
+- [ ] 21-05-PLAN.md — The five new models declared admin-only in every registry (policy, morph map, model declarations, Partner and channel matrix) and canary rows of every new kind and model (wave 1)
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 21-05-PLAN.md — Incidents section: list, zone-aware create screen, hub view with the metadata block, description edit and version screens on the reused pages; Partner matrix and route walks (wave 2)
-- [ ] 21-06-PLAN.md — Process-based proof of gap-free INC numbers; `UpdateIncidentDetails` without a version; `AddIncidentPage` creating empty sub-pages (wave 2)
-- [ ] 21-07-PLAN.md — Row Actions for causes, timeline, actions taken and follow-ups under the hub lock with content-free activity, IDOR guard, archived-hub refusal and the secret guard on row texts (wave 2)
-- [ ] 21-08-PLAN.md — `CreateTaskFromFollowUp`: one task per follow-up, copied once, no incident context, SET NULL recovery, concurrency proof (wave 2)
-- [ ] 21-09-PLAN.md — `CreateRetrospective` get-or-create under an advisory lock, the time-overview snapshot from the unchanged `TimeTotals` with Refresh, and the restore guard for live retrospectives (wave 2)
+- [ ] 21-06-PLAN.md — Incidents section: list, zone-aware create screen, hub view with the metadata block, description edit and version screens on the reused pages; Partner matrix and route walks (wave 2)
+- [ ] 21-07-PLAN.md — Process-based proof of gap-free INC numbers; `UpdateIncidentDetails` without a version; `AddIncidentPage` creating empty sub-pages (wave 2)
+- [ ] 21-08-PLAN.md — Row Actions for causes, timeline, actions taken and follow-ups under the hub lock with content-free activity, IDOR guard, archived-hub refusal and the secret guard on row texts (wave 2)
+- [ ] 21-09-PLAN.md — `CreateTaskFromFollowUp`: one task per follow-up, copied once, no incident context, SET NULL recovery, concurrency proof (wave 2)
+- [ ] 21-10-PLAN.md — `CreateRetrospective` get-or-create under an advisory lock, the time-overview snapshot from the unchanged `TimeTotals` with Refresh, and the restore guard for live retrospectives (wave 2)
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 21-10-PLAN.md — Hub sections: four embedded relation managers in the D-06 order with inline add, edit and delete, the screen side of the entry guard, and the metadata dialog (embedded-manager spike with recorded fallback) (wave 3)
+- [ ] 21-11-PLAN.md — Hub sections: four separate sections, each embedding its own relation manager, in the D-06 order with inline add, edit and delete; the screen side of the entry guard; the metadata dialog (embedded-manager spike; the fallback keeps four sections, never tabs) (wave 3)
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 21-11-PLAN.md — Retrospectives section and the project button: create or open the live retrospective, view with the time overview and Přepočítat, version screens, restore refusal on screen; declarations (wave 4)
-- [ ] 21-12-PLAN.md — Follow-up to task dialog on the hub with prefill, client-visibility warning, link, archived and deleted task states (wave 4)
+- [ ] 21-12-PLAN.md — Retrospectives section and the project button: create or open the live retrospective, view with the time overview and Přepočítat, version screens, restore refusal on screen; declarations (wave 4)
+- [ ] 21-13-PLAN.md — Follow-up to task dialog on the hub with prefill, client-visibility warning, link, archived and deleted task states (wave 4)
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 21-13-PLAN.md — Sub-pages: `IncidentPageResource` without an index, hub section grouped by type, add dialog, breadcrumb back to the hub; declarations incl. the panel inventory (wave 5)
-- [ ] 21-14-PLAN.md — Four-field retrospective edit screen over one composed body with section-aware refusals and guard findings; image proof of several editors (wave 5)
-- [ ] 21-15-PLAN.md — NAV-01 menu order, every list against every kind, and the Partner sweep over every incident and retrospective row, Action, URL and component (wave 5)
+- [ ] 21-14-PLAN.md — Sub-pages: `IncidentPageResource` without an index, hub section grouped by type, add dialog, breadcrumb back to the hub; declarations incl. the panel inventory (wave 5)
+- [ ] 21-15-PLAN.md — Four-field retrospective edit screen over one composed body with section-aware refusals and guard findings; image proof of several editors (wave 5)
+- [ ] 21-16-PLAN.md — NAV-01 menu order, every list against every kind, and the Partner sweep over every incident and retrospective row, Action, URL and component (wave 5)
 **UI hint**: yes
 
 ### Phase 22: Knowledge Search
