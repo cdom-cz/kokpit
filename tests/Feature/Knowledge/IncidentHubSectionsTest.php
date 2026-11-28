@@ -11,6 +11,7 @@ use App\Domain\Knowledge\Models\IncidentCause;
 use App\Domain\Knowledge\Models\IncidentFollowUp;
 use App\Domain\Knowledge\Models\IncidentTimelineEntry;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
+use App\Domain\Knowledge\Models\KnowledgeArticleVersion;
 use App\Domain\Shared\Auth\PartnerContext;
 use App\Domain\Shared\Models\Activity;
 use App\Filament\Resources\IncidentResource\Pages\ViewIncident;
@@ -509,4 +510,112 @@ it('refuses a Partner the timeline, actions taken and follow-ups managers', func
 
         incidentHubSectionsManager($manager, $this->hub)->assertForbidden();
     }
+});
+
+/**
+ * The hub page of an incident as the Admin sees it.
+ */
+function incidentHubSectionsPage(KnowledgeArticle $hub): Testable
+{
+    return Livewire::test(ViewIncident::class, ['record' => $hub->getRouteKey()]);
+}
+
+/**
+ * The number of stored versions of the hub.
+ */
+function incidentHubSectionsVersions(KnowledgeArticle $hub): int
+{
+    return incidentHubSectionsSystem(static fn (): int => KnowledgeArticleVersion::query()->where('article_id', $hub->getKey())->count());
+}
+
+/**
+ * The state of a valid details dialog: the stored values of a hub made by the fixture; the overrides win.
+ *
+ * @param  array<string, mixed>  $overrides
+ * @return array<string, mixed>
+ */
+function incidentHubSectionsDetails(array $overrides = []): array
+{
+    return [
+        'occurred_timezone' => 'Europe/Prague',
+        'occurred_at' => '2026-11-27 14:05',
+        'severity' => 'sev3',
+        'incident_status' => 'open',
+        'affected_system' => 'Example system',
+        ...$overrides,
+    ];
+}
+
+it('opens the details dialog filled with the stored values, the time in the zone of the incident', function (): void {
+    $hub = KnowledgeFixtures::incident(['occurred_at' => CarbonImmutable::parse('2026-11-27 13:05', 'UTC'), 'severity' => 'sev2', 'incident_status' => 'resolved', 'affected_system' => 'Example billing']);
+
+    $page = incidentHubSectionsPage($hub)->mountAction('editDetails');
+    $state = data_get($page->instance()->mountedActions, '0.data');
+
+    expect($state['occurred_timezone'])->toBe('Europe/Prague')
+        ->and((string) $state['occurred_at'])->toContain('14:05')
+        ->and($state['severity'])->toBe('sev2')
+        ->and($state['incident_status'])->toBe('resolved')
+        ->and($state['affected_system'])->toBe('Example billing');
+});
+
+it('changes severity and status from the details dialog without a version and without touching the description', function (): void {
+    $hub = KnowledgeFixtures::incident(['occurred_at' => CarbonImmutable::parse('2026-11-27 13:05', 'UTC'), 'title' => 'Example details hub', 'body_md' => 'Example description text']);
+
+    incidentHubSectionsPage($hub)
+        ->callAction('editDetails', incidentHubSectionsDetails(['severity' => 'sev1', 'incident_status' => 'resolved']))
+        ->assertNotified('Údaje incidentu uloženy');
+
+    $stored = incidentHubSectionsHub($hub);
+
+    expect($stored->severity->value)->toBe('sev1')
+        ->and($stored->incident_status->value)->toBe('resolved')
+        ->and($stored->occurred_at->utc()->format('Y-m-d H:i'))->toBe('2026-11-27 13:05')
+        ->and($stored->version_no)->toBe(1)
+        ->and($stored->title)->toBe('Example details hub')
+        ->and($stored->body_md)->toBe('Example description text')
+        ->and(incidentHubSectionsVersions($hub))->toBe(1);
+});
+
+it('says nothing changed when the details dialog is submitted with the stored values', function (): void {
+    $hub = KnowledgeFixtures::incident(['occurred_at' => CarbonImmutable::parse('2026-11-27 13:05', 'UTC')]);
+
+    incidentHubSectionsPage($hub)
+        ->callAction('editDetails', incidentHubSectionsDetails())
+        ->assertNotified('Údaje se nezměnily');
+
+    expect(incidentHubSectionsHub($hub)->severity->value)->toBe('sev3');
+});
+
+it('shows a field error in the details dialog for an unknown zone and for a blank affected system', function (): void {
+    $hub = KnowledgeFixtures::incident(['occurred_at' => CarbonImmutable::parse('2026-11-27 13:05', 'UTC')]);
+
+    incidentHubSectionsPage($hub)
+        ->callAction('editDetails', incidentHubSectionsDetails(['occurred_timezone' => 'Mars/Olympus']))
+        ->assertHasActionErrors(['occurred_timezone']);
+
+    incidentHubSectionsPage($hub)
+        ->callAction('editDetails', incidentHubSectionsDetails(['affected_system' => '']))
+        ->assertHasActionErrors(['affected_system']);
+
+    $stored = incidentHubSectionsHub($hub);
+
+    expect($stored->occurred_timezone)->toBe('Europe/Prague')
+        ->and($stored->affected_system)->toBe('Example system');
+});
+
+it('shows no details action on an archived incident', function (): void {
+    $hub = KnowledgeFixtures::incident();
+
+    incidentHubSectionsPage($hub)->assertActionVisible('editDetails');
+
+    incidentHubSectionsArchive($hub);
+
+    incidentHubSectionsPage(incidentHubSectionsHub($hub))->assertActionHidden('editDetails');
+});
+
+it('refuses a Partner the hub page and with it the details dialog', function (): void {
+    $this->actingAs(Canary::partnerFor(Canary::twoClients()[0]));
+
+    incidentHubSectionsPage($this->hub)->assertForbidden();
 });
