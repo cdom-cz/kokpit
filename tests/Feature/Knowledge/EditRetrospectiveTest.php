@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 use App\Domain\Clients\Models\Client;
 use App\Domain\Knowledge\Enums\ArticleKind;
+use App\Domain\Knowledge\Images\ImagePipeline;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
+use App\Domain\Knowledge\Models\KnowledgeArticleImage;
 use App\Domain\Knowledge\Models\KnowledgeArticleVersion;
+use App\Domain\Knowledge\Models\KnowledgeArticleVersionImage;
 use App\Domain\Knowledge\Support\MarkdownNormaliser;
 use App\Domain\Knowledge\Support\RetrospectiveSections;
 use App\Domain\Projects\Actions\CreateProject;
@@ -18,9 +21,13 @@ use App\Filament\Resources\RetrospectiveResource\Pages\EditRetrospective;
 use App\Filament\Resources\RetrospectiveResource\Pages\ListRetrospectives;
 use App\Filament\Resources\RetrospectiveResource\Pages\ViewRetrospective;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\MarkdownEditor;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use Tests\Support\Canary;
+use Tests\Support\ImageFixtures;
 use Tests\Support\KnowledgeFixtures;
 use Tests\Support\SecretFixtures;
 
@@ -137,6 +144,8 @@ function editRetrospectiveViewUrl(KnowledgeArticle $retrospective): string
 
 beforeEach(function (): void {
     Filament::setCurrentPanel(Filament::getPanel('admin'));
+    Storage::fake();
+
     $this->actingAs(Canary::admin());
 });
 
@@ -484,4 +493,123 @@ it('keeps the finding wording of the general article screen unchanged', function
         ->html();
 
     expect(editRetrospectiveCalloutHtml($html))->not->toContain('sekce');
+});
+
+/**
+ * The text of the secret notice of the images (D-05).
+ */
+function editRetrospectiveImageNotice(): string
+{
+    return 'Obrázek může obsahovat tajné údaje a jeho obsah nejde automaticky zkontrolovat. Pokud ano, označte článek jako citlivý.';
+}
+
+/**
+ * The Markdown editors of the edit screen, in form order.
+ *
+ * @return list<MarkdownEditor>
+ */
+function editRetrospectiveEditors(Testable $page): array
+{
+    return array_values(array_filter(
+        $page->instance()->form->getFlatComponents(),
+        static fn (object $component): bool => $component instanceof MarkdownEditor,
+    ));
+}
+
+/**
+ * Stores a fictional PNG as the upload of the edit screen, the way the editor script does, and returns the answer.
+ *
+ * @return array<string, mixed>
+ */
+function editRetrospectiveUpload(Testable $page): array
+{
+    $answer = null;
+
+    $page
+        ->set('imageUpload', UploadedFile::fake()->createWithContent('screenshot-example.png', ImageFixtures::png()))
+        ->call('storeImageUpload')
+        ->assertReturned(static function (mixed $value) use (&$answer): bool {
+            $answer = $value;
+
+            return true;
+        });
+
+    assert(is_array($answer));
+
+    return $answer;
+}
+
+it('renders four Markdown editors that each carry every attribute of the general editor and no file attachments', function (): void {
+    $page = editRetrospectivePage(editRetrospectiveMake());
+    $editors = editRetrospectiveEditors($page);
+
+    expect(array_map(static fn (MarkdownEditor $editor): string => $editor->getName(), $editors))
+        ->toBe(['section_description', 'section_went_well', 'section_learned', 'section_do_better']);
+
+    foreach ($editors as $editor) {
+        $buttons = array_merge(...array_map(array_values(...), $editor->getToolbarButtons()));
+
+        expect($editor->hasFileAttachments())->toBeFalse()
+            ->and($buttons)->not->toContain('attachFiles')
+            ->and($editor->getExtraAttributes())->toMatchArray(RetrospectiveResource::editorAttributes());
+    }
+
+    $html = $page->html();
+
+    foreach ([
+        'data-kokpit-task-list' => 'Seznam úkolů',
+        'data-kokpit-image' => 'Vložit obrázek',
+        'data-kokpit-image-uploading' => 'Nahrávám obrázek…',
+        'data-kokpit-image-done' => 'Obrázek byl vložen',
+        'data-kokpit-image-accept' => 'image/png,image/jpeg,image/webp,image/gif',
+    ] as $name => $value) {
+        expect(substr_count($html, $name.'="'.$value.'"'))->toBeGreaterThanOrEqual(4);
+    }
+
+    expect(substr_count($html, 'data-kokpit-image-max-bytes="'.ImagePipeline::MAX_UPLOAD_BYTES.'"'))->toBeGreaterThanOrEqual(4);
+});
+
+it('shows the secret notice of the images only after the first stored upload', function (): void {
+    $page = editRetrospectivePage(editRetrospectiveMake())
+        ->assertDontSee(editRetrospectiveImageNotice())
+        ->assertDontSeeHtml('data-kokpit-image-notice');
+
+    editRetrospectiveUpload($page);
+
+    $page->assertSee(editRetrospectiveImageNotice())->assertSeeHtml('data-kokpit-image-notice');
+});
+
+it('stores an image of the screen as pending and binds it to the retrospective with the save that names it in a section', function (): void {
+    $retrospective = editRetrospectiveMake();
+    $page = editRetrospectivePage($retrospective);
+
+    $answer = editRetrospectiveUpload($page);
+
+    expect($answer['ok'])->toBeTrue()
+        ->and($answer['reference'])->toBe('![screenshot-example](kokpit-attachment:'.$answer['id'].')');
+
+    $pending = editRetrospectiveSystem(static fn (): KnowledgeArticleImage => KnowledgeArticleImage::query()->findOrFail($answer['id']));
+
+    expect($pending->article_id)->toBeNull();
+
+    $page->fillForm(['section_do_better' => 'Example text with an image '.$answer['reference']])
+        ->call('save')
+        ->assertHasNoFormErrors()
+        ->assertNotified('Článek byl uložen jako verze 2');
+
+    $bound = editRetrospectiveSystem(static fn (): KnowledgeArticleImage => KnowledgeArticleImage::query()->findOrFail($answer['id']));
+    $references = editRetrospectiveSystem(static fn (): array => KnowledgeArticleVersionImage::query()
+        ->where('article_id', $retrospective->getKey())
+        ->with('version')
+        ->get()
+        ->all());
+
+    expect($bound->article_id)->toBe($retrospective->getKey())
+        ->and($references)->toHaveCount(1)
+        ->and($references[0]->image_id)->toBe($answer['id'])
+        ->and($references[0]->version->version_no)->toBe(2)
+        ->and(RetrospectiveSections::parse((string) editRetrospectiveRow($retrospective->getKey())->body_md)['do_better'])
+        ->toBe('Example text with an image '.$answer['reference']);
+
+    Livewire::test(ViewRetrospective::class, ['record' => $retrospective->getRouteKey()])->assertSee('Co udělat lépe');
 });
