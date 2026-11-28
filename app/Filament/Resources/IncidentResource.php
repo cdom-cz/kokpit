@@ -217,7 +217,7 @@ final class IncidentResource extends Resource
                     ->maxLength(KnowledgeArticle::MAX_TITLE_LENGTH)
                     ->validationMessages(['required' => __('knowledge.errors.title_required')])
                     ->autofocus(static fn (LivewireComponent $livewire): bool => $livewire instanceof CreateRecord),
-                self::editorTabs([self::editorField('body', __('knowledge.incidents.fields.description'))]),
+                self::editorTabs([self::editorField('body', __('knowledge.incidents.sections.description'))]),
                 // Shown while the tab roundtrip runs: an inactive tab renders nothing, so the indicator sits outside it.
                 Html::make(static fn (): HtmlString => self::previewLoadingIndicator()),
                 self::classificationSection(withFolder: false),
