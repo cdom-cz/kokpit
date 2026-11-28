@@ -142,10 +142,10 @@ final class IncidentFollowUpsRelationManager extends RelationManager
                 $task = $record->task;
 
                 if ($record->task_id !== null && $task !== null) {
-                    return __($task->trashed() ? 'knowledge.follow_up_task.task_archived' : 'knowledge.follow_up_task.open_task', ['reference' => $task->reference]);
+                    return trans()->string($task->trashed() ? 'knowledge.follow_up_task.task_archived' : 'knowledge.follow_up_task.open_task', ['reference' => $task->reference]);
                 }
 
-                return $record->task_linked_at !== null ? __('knowledge.follow_up_task.task_missing') : null;
+                return $record->task_linked_at !== null ? trans()->string('knowledge.follow_up_task.task_missing') : null;
             })
             ->color(static function (Model $record): ?string {
                 assert($record instanceof IncidentFollowUp);
@@ -198,7 +198,7 @@ final class IncidentFollowUpsRelationManager extends RelationManager
                     ->native(false)
                     ->required()
                     ->live()
-                    ->helperText(fn (): ?string => $this->incidentProjectMissing() ? __('knowledge.follow_up_task.project_missing') : null),
+                    ->helperText(fn (): ?string => $this->incidentProjectMissing() ? trans()->string('knowledge.follow_up_task.project_missing') : null),
                 Callout::make(__('knowledge.follow_up_task.client_visible_warning'))
                     ->color('warning')
                     ->icon(Heroicon::OutlinedExclamationTriangle)
@@ -278,7 +278,7 @@ final class IncidentFollowUpsRelationManager extends RelationManager
      */
     private function createTaskMountedFor(IncidentFollowUp $record): bool
     {
-        foreach ($this->mountedActions as $mounted) {
+        foreach ($this->mountedActions ?? [] as $mounted) {
             $context = $mounted['context'] ?? [];
 
             if (($mounted['name'] ?? null) === 'createTask' && (string) ($context['recordKey'] ?? '') === (string) $record->getKey()) {

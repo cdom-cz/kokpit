@@ -121,16 +121,22 @@ final class RetrospectiveResource extends Resource
         return $table
             // The body is large and private: the list never loads it. The archived switch is applied here and not in
             // the filter, because a filter callback runs only while the filter is on, and the default is the other way.
-            ->modifyQueryUsing(static function (Builder $query, HasTable $livewire, bool $isResolvingRecord): Builder {
-                $query
-                    ->select(['id', 'kind', 'title', 'edited_at', 'project_id', 'deleted_at'])
-                    // An archived project stays named in the list of its retrospective.
-                    ->with(['project' => static fn ($project) => $project->withTrashed()->select(['id', 'key', 'name'])]);
+            ->modifyQueryUsing(
+                /**
+                 * @param  Builder<KnowledgeArticle>  $query
+                 * @return Builder<KnowledgeArticle>
+                 */
+                static function (Builder $query, HasTable $livewire, bool $isResolvingRecord): Builder {
+                    $query
+                        ->select(['id', 'kind', 'title', 'edited_at', 'project_id', 'deleted_at'])
+                        // An archived project stays named in the list of its retrospective.
+                        ->with(['project' => static fn ($project) => $project->withoutGlobalScope(SoftDeletingScope::class)]);
 
-                $showArchived = (bool) data_get($livewire->getTableFilterState('show_archived'), 'isActive', false);
+                    $showArchived = (bool) data_get($livewire->getTableFilterState('show_archived'), 'isActive', false);
 
-                return $showArchived || $isResolvingRecord ? $query : $query->whereNull('deleted_at');
-            })
+                    return $showArchived || $isResolvingRecord ? $query : $query->whereNull('deleted_at');
+                },
+            )
             ->columns([
                 TextColumn::make('project')
                     ->label(__('knowledge.retrospectives.columns.project'))
@@ -160,10 +166,10 @@ final class RetrospectiveResource extends Resource
                     ->toggle(),
             ])
             ->recordActions([
-                static::archiveAction()->iconButton(),
-                static::restoreAction()->iconButton(),
+                self::archiveAction()->iconButton(),
+                self::restoreAction()->iconButton(),
             ])
-            ->recordUrl(static fn (KnowledgeArticle $record): string => static::getUrl('view', ['record' => $record]))
+            ->recordUrl(static fn (KnowledgeArticle $record): string => self::getUrl('view', ['record' => $record]))
             ->defaultSort('edited_at', 'desc')
             ->emptyStateHeading(static fn (HasTable $livewire): string => data_get($livewire->getTableFilterState('show_archived'), 'isActive', false)
                 ? trans()->string('knowledge.retrospectives.empty.archived_heading')
@@ -187,15 +193,15 @@ final class RetrospectiveResource extends Resource
                     'editedAt' => $record->edited_at->setTimezone('Europe/Prague')->format(LocalisationServiceProvider::DATE_TIME_FORMAT),
                     'sensitive' => $record->sensitive,
                     'archived' => $record->trashed(),
-                    ...static::classificationMeta($record),
+                    ...self::classificationMeta($record),
                 ]),
             Section::make(__('knowledge.overview.heading'))
                 ->key('overview')
                 ->columnSpanFull()
-                ->headerActions([static::refreshOverviewAction()])
+                ->headerActions([self::refreshOverviewAction()])
                 ->schema([
                     View::make('filament.knowledge.retrospective-overview')
-                        ->viewData(static fn (KnowledgeArticle $record): array => static::overviewData($record)),
+                        ->viewData(static fn (KnowledgeArticle $record): array => self::overviewData($record)),
                 ]),
             Section::make()
                 ->columnSpanFull()
@@ -258,7 +264,7 @@ final class RetrospectiveResource extends Resource
             'difference' => $difference,
             'computed' => trans()->string('knowledge.overview.computed_at', [
                 'time' => $computedAt->setTimezone('Europe/Prague')->format(LocalisationServiceProvider::DATE_TIME_FORMAT),
-                'age' => $computedAt->locale('cs')->diffForHumans(),
+                'age' => $computedAt->diffForHumans(),
             ]),
         ];
     }

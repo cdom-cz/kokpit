@@ -22,6 +22,7 @@ use App\Domain\Shared\Models\Activity;
 use App\Domain\Tasks\Models\Task;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Validation\ValidationException;
 use Tests\Support\Canary;
@@ -165,7 +166,7 @@ function incidentEntriesRow(string $model, string $id): mixed
 /**
  * The number of rows of a model of the entry tables that belong to an incident.
  *
- * @param  class-string<\Illuminate\Database\Eloquent\Model>  $model
+ * @param  class-string<Model>  $model
  */
 function incidentEntriesCount(string $model, string $incidentId): int
 {

@@ -126,18 +126,18 @@ final class KnowledgeArticleResource extends Resource
             ->components([
                 // The secret-guard feedback of a refused save, danger first (D-01, D-03). Each callout shows only the
                 // rule and the line of its findings, never the matched text.
-                static::guardCallout(Severity::Blocking, 'danger', Heroicon::OutlinedShieldExclamation, 'blocking'),
-                static::guardCallout(Severity::Ambiguous, 'warning', Heroicon::OutlinedExclamationTriangle, 'ambiguous'),
+                self::guardCallout(Severity::Blocking, 'danger', Heroicon::OutlinedShieldExclamation, 'blocking'),
+                self::guardCallout(Severity::Ambiguous, 'warning', Heroicon::OutlinedExclamationTriangle, 'ambiguous'),
                 TextInput::make('title')
                     ->label(__('knowledge.fields.title'))
                     ->required()
                     ->maxLength(KnowledgeArticle::MAX_TITLE_LENGTH)
                     ->validationMessages(['required' => __('knowledge.errors.title_required')])
                     ->autofocus(static fn (LivewireComponent $livewire): bool => $livewire instanceof CreateKnowledgeArticle),
-                static::editorTabs([static::editorField('body', __('knowledge.fields.body'))]),
+                self::editorTabs([self::editorField('body', __('knowledge.fields.body'))]),
                 // Shown while the tab roundtrip runs: an inactive tab renders nothing, so the indicator sits outside it.
-                Html::make(static fn (): HtmlString => static::previewLoadingIndicator()),
-                static::classificationSection(true),
+                Html::make(static fn (): HtmlString => self::previewLoadingIndicator()),
+                self::classificationSection(true),
                 // An image is not covered by the secret scan: after the first stored upload the Admin is told so, right
                 // above the sensitive toggle that is the answer to it (D-05). A rendered component, so a later morph keeps
                 // it; there is no action in it.
@@ -197,11 +197,11 @@ final class KnowledgeArticleResource extends Resource
                     ->toggle(),
             ])
             ->recordActions([
-                static::editAction(EditAction::make())->iconButton(),
-                static::archiveAction()->iconButton(),
-                static::restoreAction()->iconButton(),
+                self::editAction(EditAction::make())->iconButton(),
+                self::archiveAction()->iconButton(),
+                self::restoreAction()->iconButton(),
             ])
-            ->recordUrl(static fn (KnowledgeArticle $record): string => static::getUrl('view', ['record' => $record]))
+            ->recordUrl(static fn (KnowledgeArticle $record): string => self::getUrl('view', ['record' => $record]))
             ->defaultSort('edited_at', 'desc')
             ->emptyStateHeading(static fn (HasTable $livewire): string => data_get($livewire->getTableFilterState('show_archived'), 'isActive', false)
                 ? trans()->string('knowledge.empty.archived_heading')
@@ -230,7 +230,7 @@ final class KnowledgeArticleResource extends Resource
                     'editedAt' => $record->edited_at->setTimezone('Europe/Prague')->format(LocalisationServiceProvider::DATE_TIME_FORMAT),
                     'sensitive' => $record->sensitive,
                     'archived' => $record->trashed(),
-                    ...static::classificationMeta($record),
+                    ...self::classificationMeta($record),
                 ]),
             Section::make()
                 ->columnSpanFull()
@@ -244,7 +244,7 @@ final class KnowledgeArticleResource extends Resource
                             ),
                             'emptyText' => __('knowledge.empty.body'),
                             // An empty body invites the Admin to write one; an archived article has no edit screen.
-                            'emptyActionUrl' => $record->trashed() ? null : static::getUrl('edit', ['record' => $record]),
+                            'emptyActionUrl' => $record->trashed() ? null : self::getUrl('edit', ['record' => $record]),
                             'emptyActionLabel' => __('knowledge.actions.edit'),
                         ]),
                 ]),

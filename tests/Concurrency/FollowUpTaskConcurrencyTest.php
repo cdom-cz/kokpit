@@ -7,7 +7,6 @@ use App\Domain\Identity\Models\Role;
 use App\Domain\Identity\Models\User;
 use App\Domain\Identity\RoleName;
 use App\Domain\Knowledge\Models\IncidentFollowUp;
-use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Projects\Models\Project;
 use App\Domain\Shared\Auth\PartnerContext;
 use Illuminate\Support\Facades\Artisan;

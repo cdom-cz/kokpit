@@ -423,7 +423,7 @@ describe('causes, timeline entries and actions', function (): void {
         $entry = incidentTablesTimelineEntry($incident, ['occurred_at' => '2030-03-01 08:30:00+00']);
         $action = incidentTablesAction($incident, ['taken_at' => '2030-03-01 09:00:00+00']);
 
-        [$causeModel, $entryModel, $actionModel, $hub] = app(PartnerContext::class)->runAsSystem(static function () use ($incident, $cause, $entry, $action): array {
+        [$causeModel, $entryModel, $actionModel, $hub] = app(PartnerContext::class)->runAsSystem(static function () use ($cause, $entry, $action): array {
             $causeModel = IncidentCause::query()->findOrFail($cause);
 
             return [

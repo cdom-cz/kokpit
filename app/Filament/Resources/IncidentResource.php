@@ -184,7 +184,7 @@ final class IncidentResource extends Resource
      */
     public static function form(Schema $schema): Schema
     {
-        return static::incidentForm($schema, false);
+        return self::incidentForm($schema, false);
     }
 
     /**
@@ -192,7 +192,7 @@ final class IncidentResource extends Resource
      */
     public static function createForm(Schema $schema): Schema
     {
-        return static::incidentForm($schema, true);
+        return self::incidentForm($schema, true);
     }
 
     private static function incidentForm(Schema $schema, bool $withDetails): Schema
@@ -202,13 +202,13 @@ final class IncidentResource extends Resource
             ->components([
                 // The secret-guard feedback of a refused save, danger first (D-01, D-03). Each callout shows only the
                 // rule and the line of its findings, never the matched text.
-                static::guardCallout(Severity::Blocking, 'danger', Heroicon::OutlinedShieldExclamation, 'blocking'),
-                static::guardCallout(Severity::Ambiguous, 'warning', Heroicon::OutlinedExclamationTriangle, 'ambiguous'),
+                self::guardCallout(Severity::Blocking, 'danger', Heroicon::OutlinedShieldExclamation, 'blocking'),
+                self::guardCallout(Severity::Ambiguous, 'warning', Heroicon::OutlinedExclamationTriangle, 'ambiguous'),
                 ...($withDetails
                     ? [
                         Section::make(__('knowledge.incidents.sections.details'))
                             ->columns(['md' => 2])
-                            ->schema(static::metadataFields()),
+                            ->schema(self::metadataFields()),
                     ]
                     : []),
                 TextInput::make('title')
@@ -217,10 +217,10 @@ final class IncidentResource extends Resource
                     ->maxLength(KnowledgeArticle::MAX_TITLE_LENGTH)
                     ->validationMessages(['required' => __('knowledge.errors.title_required')])
                     ->autofocus(static fn (LivewireComponent $livewire): bool => $livewire instanceof CreateRecord),
-                static::editorTabs([static::editorField('body', __('knowledge.incidents.fields.description'))]),
+                self::editorTabs([self::editorField('body', __('knowledge.incidents.fields.description'))]),
                 // Shown while the tab roundtrip runs: an inactive tab renders nothing, so the indicator sits outside it.
-                Html::make(static fn (): HtmlString => static::previewLoadingIndicator()),
-                static::classificationSection(withFolder: false),
+                Html::make(static fn (): HtmlString => self::previewLoadingIndicator()),
+                self::classificationSection(withFolder: false),
                 // An image is not covered by the secret scan: after the first stored upload the Admin is told so, right
                 // above the sensitive toggle that is the answer to it (D-05).
                 Callout::make(__('knowledge.images.notice'))
@@ -305,11 +305,11 @@ final class IncidentResource extends Resource
                     ->toggle(),
             ])
             ->recordActions([
-                static::editAction(EditAction::make())->iconButton(),
-                static::archiveAction()->iconButton(),
-                static::restoreAction()->iconButton(),
+                self::editAction(EditAction::make())->iconButton(),
+                self::archiveAction()->iconButton(),
+                self::restoreAction()->iconButton(),
             ])
-            ->recordUrl(static fn (KnowledgeArticle $record): string => static::getUrl('view', ['record' => $record]))
+            ->recordUrl(static fn (KnowledgeArticle $record): string => self::getUrl('view', ['record' => $record]))
             ->defaultSort('occurred_at', 'desc')
             ->emptyStateHeading(static fn (HasTable $livewire): string => data_get($livewire->getTableFilterState('show_archived'), 'isActive', false)
                 ? trans()->string('knowledge.incidents.empty.archived_heading')
@@ -318,7 +318,7 @@ final class IncidentResource extends Resource
                 CreateAction::make()
                     ->label(__('knowledge.incidents.actions.create'))
                     ->icon(Heroicon::OutlinedPlus)
-                    ->url(static fn (): string => static::getUrl('create'))
+                    ->url(static fn (): string => self::getUrl('create'))
                     ->visible(static fn (HasTable $livewire): bool => ! (bool) data_get($livewire->getTableFilterState('show_archived'), 'isActive', false)),
             ])
             ->emptyStateDescription(static fn (HasTable $livewire): ?string => data_get($livewire->getTableFilterState('show_archived'), 'isActive', false)
@@ -333,8 +333,8 @@ final class IncidentResource extends Resource
     public static function infolist(Schema $schema): Schema
     {
         return $schema->components([
-            ...static::metadataComponents(),
-            ...static::descriptionComponents(),
+            ...self::metadataComponents(),
+            ...self::descriptionComponents(),
         ]);
     }
 
@@ -362,7 +362,7 @@ final class IncidentResource extends Resource
                     'editedAt' => $record->edited_at->setTimezone('Europe/Prague')->format(LocalisationServiceProvider::DATE_TIME_FORMAT),
                     'sensitive' => $record->sensitive,
                     'archived' => $record->trashed(),
-                    ...static::classificationMeta($record),
+                    ...self::classificationMeta($record),
                 ]),
         ];
     }
@@ -387,7 +387,7 @@ final class IncidentResource extends Resource
                             ),
                             'emptyText' => __('knowledge.empty.body'),
                             // An empty body invites the Admin to write one; an archived incident has no edit screen.
-                            'emptyActionUrl' => $record->trashed() ? null : static::getUrl('edit', ['record' => $record]),
+                            'emptyActionUrl' => $record->trashed() ? null : self::getUrl('edit', ['record' => $record]),
                             'emptyActionLabel' => __('knowledge.actions.edit'),
                         ]),
                 ]),

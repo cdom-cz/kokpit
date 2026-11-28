@@ -16,6 +16,7 @@ use App\Domain\Knowledge\Models\IncidentTimelineEntry;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Shared\Auth\PartnerContext;
 use App\Domain\Shared\Models\Activity;
+use Illuminate\Database\Eloquent\Model;
 use Tests\Support\Canary;
 use Tests\Support\KnowledgeFixtures;
 use Tests\Support\SecretFixtures;
@@ -89,7 +90,7 @@ function incidentEntryGuardActivityJson(string $id): string
 /**
  * The number of rows of a model of the entry tables that belong to an incident.
  *
- * @param  class-string<\Illuminate\Database\Eloquent\Model>  $model
+ * @param  class-string<Model>  $model
  */
 function incidentEntryGuardCount(string $model, string $incidentId): int
 {
