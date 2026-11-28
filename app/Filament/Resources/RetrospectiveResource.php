@@ -7,10 +7,13 @@ namespace App\Filament\Resources;
 use App\Domain\Identity\Models\User;
 use App\Domain\Knowledge\Actions\RefreshRetrospectiveOverview;
 use App\Domain\Knowledge\Enums\ArticleKind;
+use App\Domain\Knowledge\Exceptions\InvalidRetrospectiveSection;
+use App\Domain\Knowledge\Guard\Severity;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Knowledge\Models\RetrospectiveTimeOverview;
 use App\Domain\Knowledge\Queries\ArticleImages;
 use App\Domain\Knowledge\Support\KnowledgeMarkdown;
+use App\Domain\Knowledge\Support\RetrospectiveSections;
 use App\Domain\Shared\Auth\AccessRule;
 use App\Domain\Shared\Auth\Audience;
 use App\Domain\TimeTracking\Support\DurationFormat;
@@ -19,19 +22,29 @@ use App\Filament\Concerns\InKnowledgeGroup;
 use App\Filament\RelationManagers\KnowledgeArticleHistoryRelationManager;
 use App\Filament\RelationManagers\KnowledgeArticleImagesRelationManager;
 use App\Filament\Resources\KnowledgeArticleResource\Concerns\ArticleScreens;
+use App\Filament\Resources\KnowledgeArticleResource\Concerns\ImageUploadForm;
 use App\Filament\Resources\RetrospectiveResource\Pages\CompareRetrospectiveVersions;
+use App\Filament\Resources\RetrospectiveResource\Pages\EditRetrospective;
 use App\Filament\Resources\RetrospectiveResource\Pages\ListRetrospectives;
 use App\Filament\Resources\RetrospectiveResource\Pages\ListRetrospectiveVersions;
 use App\Filament\Resources\RetrospectiveResource\Pages\ViewRetrospective;
 use App\Filament\Resources\RetrospectiveResource\Pages\ViewRetrospectiveVersion;
 use App\Providers\LocalisationServiceProvider;
 use Filament\Actions\Action;
+use Filament\Actions\EditAction;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Navigation\NavigationGroup;
 use Filament\Navigation\NavigationItem;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\Page;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Callout;
+use Filament\Schemas\Components\Html;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Tabs;
+use Filament\Schemas\Components\Tabs\Tab;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\FontWeight;
@@ -41,7 +54,9 @@ use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
+use Illuminate\Support\HtmlString;
 use Livewire\Component as LivewireComponent;
 
 /**
@@ -50,7 +65,8 @@ use Livewire\Component as LivewireComponent;
  * of the reused article pages.
  *
  * A retrospective is one row of the knowledge table (kind `retrospective`). It is created only by the button of the
- * project detail, so this resource has no create screen. The time overview is a stored snapshot kept outside the body
+ * project detail, so this resource has no create screen; its edit screen has four editors, one per fixed section, over
+ * the one stored body (D-17). The time overview is a stored snapshot kept outside the body
  * and the versions; it shows durations only and the Refresh action recomputes it. A Partner never sees any of it.
  */
 #[AccessRule(Audience::AdminOnly, reason: 'Retrospectives and their time overview are internal to the Admin; a Partner never sees one.')]
@@ -116,6 +132,153 @@ final class RetrospectiveResource extends Resource
             ->where('kind', ArticleKind::Retrospective->value);
     }
 
+    /**
+     * The form of the edit screen: the title, the tabs Psaní and Náhled around the four section editors and the sensitive
+     * toggle (RETRO-02, D-17). There is no classification section: the client and the project of a retrospective are
+     * fixed by its creation. The four editors are the general editor field, so each one carries the same data attributes
+     * and the same image flow; the texts travel to the preview and to the save through the keys `section_<key>`.
+     */
+    public static function form(Schema $schema): Schema
+    {
+        $editors = [];
+
+        foreach (RetrospectiveSections::KEYS as $key) {
+            $editors[] = self::editorField('section_'.$key, trans()->string('knowledge.retrospectives.sections.'.$key));
+        }
+
+        return $schema
+            ->columns(1)
+            ->components([
+                // The secret-guard feedback of a refused save, danger first (D-01, D-03).
+                self::guardCallout(Severity::Blocking, 'danger', Heroicon::OutlinedShieldExclamation, 'blocking'),
+                self::guardCallout(Severity::Ambiguous, 'warning', Heroicon::OutlinedExclamationTriangle, 'ambiguous'),
+                TextInput::make('title')
+                    ->label(__('knowledge.fields.title'))
+                    ->required()
+                    ->maxLength(KnowledgeArticle::MAX_TITLE_LENGTH)
+                    ->validationMessages(['required' => __('knowledge.errors.title_required')]),
+                Tabs::make()
+                    ->key('editor')
+                    ->livewireProperty('activeTab')
+                    ->tabs([
+                        'write' => Tab::make(__('knowledge.tabs.write'))
+                            ->schema($editors),
+                        'preview' => Tab::make(__('knowledge.tabs.preview'))
+                            ->schema([
+                                Html::make(static fn (Get $get, ?Model $record): HtmlString => self::sectionsPreview(
+                                    [
+                                        'section_description' => $get('section_description'),
+                                        'section_went_well' => $get('section_went_well'),
+                                        'section_learned' => $get('section_learned'),
+                                        'section_do_better' => $get('section_do_better'),
+                                    ],
+                                    $record instanceof Model ? (string) $record->getKey() : null,
+                                )),
+                            ]),
+                    ]),
+                // Shown while the tab roundtrip runs: an inactive tab renders nothing, so the indicator sits outside it.
+                Html::make(static fn (): HtmlString => self::previewLoadingIndicator()),
+                // An image is not covered by the secret scan (D-05); the notice appears after the first stored upload.
+                Callout::make(__('knowledge.images.notice'))
+                    ->color('warning')
+                    ->icon(Heroicon::OutlinedExclamationTriangle)
+                    ->extraAttributes(['role' => 'status', 'data-kokpit-image-notice' => ''])
+                    ->visible(static fn (LivewireComponent $livewire): bool => $livewire instanceof ImageUploadForm && $livewire->showsImageNotice()),
+                Toggle::make('sensitive')
+                    ->label(__('knowledge.fields.sensitive'))
+                    ->helperText(__('knowledge.fields.sensitive_helper')),
+            ]);
+    }
+
+    /**
+     * The four section texts of a form state, by section key: a missing or non-text value is an empty text.
+     *
+     * @param  array<array-key, mixed>  $state  the form state with the keys `section_<key>`
+     * @return array<string, string>
+     */
+    public static function sectionTexts(array $state): array
+    {
+        $texts = [];
+
+        foreach (RetrospectiveSections::KEYS as $key) {
+            $value = $state['section_'.$key] ?? null;
+            $texts[$key] = is_string($value) ? $value : '';
+        }
+
+        return $texts;
+    }
+
+    /**
+     * Whether the four texts together are over the body limit, counted on the raw texts. The composed body is longer by
+     * the headings, which the save checks on its own; this check is cheap and runs before anything is parsed (T-18-52).
+     *
+     * @param  array<string, string>  $texts
+     */
+    public static function sectionsTooLong(array $texts): bool
+    {
+        return array_sum(array_map(mb_strlen(...), $texts)) > KnowledgeArticle::MAX_BODY_LENGTH;
+    }
+
+    /**
+     * The key of the longest section, which the "too long" refusal is shown under.
+     *
+     * @param  array<string, string>  $texts
+     */
+    public static function longestSection(array $texts): string
+    {
+        $longest = RetrospectiveSections::KEYS[0];
+
+        foreach (RetrospectiveSections::KEYS as $key) {
+            if (mb_strlen($texts[$key] ?? '') > mb_strlen($texts[$longest] ?? '')) {
+                $longest = $key;
+            }
+        }
+
+        return $longest;
+    }
+
+    /**
+     * The refusal text for a section the composition refused.
+     */
+    public static function sectionRefusal(InvalidRetrospectiveSection $invalid): string
+    {
+        return trans()->string('knowledge.retrospectives.errors.'.match ($invalid->reason) {
+            InvalidRetrospectiveSection::REASON_FENCE => 'unclosed_fence',
+            InvalidRetrospectiveSection::REASON_NUL => 'nul_character',
+            default => 'heading_in_section',
+        });
+    }
+
+    /**
+     * The preview of the four unsaved texts: the composed body rendered like the view screen. A section the composition
+     * refuses shows the refusal of that section instead of a preview, and an oversized text shows the "too long" notice.
+     *
+     * @param  array<string, mixed>  $state
+     */
+    public static function sectionsPreview(array $state, ?string $articleId): HtmlString
+    {
+        $texts = self::sectionTexts($state);
+
+        if (self::sectionsTooLong($texts)) {
+            return self::previewRefusal(trans()->string('knowledge.retrospectives.errors.too_long'));
+        }
+
+        try {
+            $body = RetrospectiveSections::compose($texts);
+        } catch (InvalidRetrospectiveSection $invalid) {
+            return self::previewRefusal(
+                trans()->string('knowledge.retrospectives.sections.'.$invalid->section).': '.self::sectionRefusal($invalid),
+            );
+        }
+
+        return self::previewHtml($body, $articleId);
+    }
+
+    private static function previewRefusal(string $message): HtmlString
+    {
+        return new HtmlString('<p role="alert" style="color:var(--danger-600);">'.e($message).'</p>');
+    }
+
     public static function table(Table $table): Table
     {
         return $table
@@ -166,6 +329,7 @@ final class RetrospectiveResource extends Resource
                     ->toggle(),
             ])
             ->recordActions([
+                self::editAction(EditAction::make())->iconButton(),
                 self::archiveAction()->iconButton(),
                 self::restoreAction()->iconButton(),
             ])
@@ -214,9 +378,9 @@ final class RetrospectiveResource extends Resource
                                 app(ArticleImages::class)->forBody((string) $record->body_md, (string) $record->getKey()),
                             ),
                             'emptyText' => __('knowledge.empty.body'),
-                            // The edit screen of a retrospective arrives later; until then there is nothing to link to.
-                            'emptyActionUrl' => null,
-                            'emptyActionLabel' => null,
+                            // An empty body invites the Admin to write one; an archived retrospective has no edit screen.
+                            'emptyActionUrl' => $record->trashed() ? null : self::getUrl('edit', ['record' => $record]),
+                            'emptyActionLabel' => __('knowledge.actions.edit'),
                         ]),
                 ]),
         ]);
@@ -319,6 +483,7 @@ final class RetrospectiveResource extends Resource
         return [
             'index' => ListRetrospectives::route('/'),
             'view' => ViewRetrospective::route('/{record}'),
+            'edit' => EditRetrospective::route('/{record}/edit'),
             // The static compare path is registered before the parameter path, and the version page answers 404 for a
             // version that is not all digits, so the order is not the only guard (R-19-06-1).
             'versions' => ListRetrospectiveVersions::route('/{record}/versions'),
@@ -328,16 +493,20 @@ final class RetrospectiveResource extends Resource
     }
 
     /**
-     * The sub-navigation of every screen of one retrospective: Zobrazit and Verze. The edit screen is added with the
-     * four-field editor.
+     * The sub-navigation of every screen of one retrospective: Zobrazit, Upravit and Verze. An archived retrospective has
+     * no edit screen (its URL answers 404), so Upravit is left out for it.
      *
      * @return array<NavigationItem|NavigationGroup>
      */
     public static function getRecordSubNavigation(Page $page): array
     {
-        return $page->generateNavigationItems([
+        $record = $page->getSubNavigationParameters()['record'] ?? null;
+        $archived = $record instanceof KnowledgeArticle && $record->trashed();
+
+        return $page->generateNavigationItems(array_values(array_filter([
             ViewRetrospective::class,
+            $archived ? null : EditRetrospective::class,
             ListRetrospectiveVersions::class,
-        ]);
+        ])));
     }
 }
