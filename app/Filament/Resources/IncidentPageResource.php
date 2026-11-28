@@ -14,8 +14,11 @@ use App\Domain\Shared\Auth\Audience;
 use App\Filament\Concerns\EnforcesResourceAccessRule;
 use App\Filament\RelationManagers\KnowledgeArticleHistoryRelationManager;
 use App\Filament\RelationManagers\KnowledgeArticleImagesRelationManager;
+use App\Filament\Resources\IncidentPageResource\Pages\CompareIncidentPageVersions;
 use App\Filament\Resources\IncidentPageResource\Pages\EditIncidentPage;
+use App\Filament\Resources\IncidentPageResource\Pages\ListIncidentPageVersions;
 use App\Filament\Resources\IncidentPageResource\Pages\ViewIncidentPage;
+use App\Filament\Resources\IncidentPageResource\Pages\ViewIncidentPageVersion;
 use App\Filament\Resources\KnowledgeArticleResource\Concerns\ArticleScreens;
 use App\Filament\Resources\KnowledgeArticleResource\Concerns\ImageUploadForm;
 use App\Providers\LocalisationServiceProvider;
@@ -186,6 +189,9 @@ final class IncidentPageResource extends Resource
         return [
             'view' => ViewIncidentPage::route('/{record}'),
             'edit' => EditIncidentPage::route('/{record}/edit'),
+            'versions' => ListIncidentPageVersions::route('/{record}/versions'),
+            'compare' => CompareIncidentPageVersions::route('/{record}/versions/compare'),
+            'version' => ViewIncidentPageVersion::route('/{record}/versions/{version}'),
         ];
     }
 
@@ -203,6 +209,7 @@ final class IncidentPageResource extends Resource
         return $page->generateNavigationItems(array_values(array_filter([
             ViewIncidentPage::class,
             $archived ? null : EditIncidentPage::class,
+            ListIncidentPageVersions::class,
         ])));
     }
 }

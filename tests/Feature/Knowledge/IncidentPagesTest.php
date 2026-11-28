@@ -8,12 +8,21 @@ use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Knowledge\Models\KnowledgeArticleVersion;
 use App\Domain\Shared\Auth\PartnerContext;
 use App\Filament\Resources\IncidentPageResource;
+use App\Filament\Resources\IncidentPageResource\Pages\CompareIncidentPageVersions;
 use App\Filament\Resources\IncidentPageResource\Pages\EditIncidentPage;
+use App\Filament\Resources\IncidentPageResource\Pages\ListIncidentPageVersions;
 use App\Filament\Resources\IncidentPageResource\Pages\ViewIncidentPage;
+use App\Filament\Resources\IncidentPageResource\Pages\ViewIncidentPageVersion;
 use App\Filament\Resources\IncidentResource;
+use App\Filament\Resources\IncidentResource\Pages\ListIncidents;
 use App\Filament\Resources\IncidentResource\Pages\ViewIncident;
+use App\Filament\Resources\KnowledgeArticleResource;
+use App\Filament\Resources\KnowledgeArticleResource\Pages\ListKnowledgeArticles;
+use Carbon\CarbonImmutable;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
+use Filament\Navigation\NavigationItem;
+use Illuminate\Contracts\Support\Htmlable;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use Tests\Support\Canary;
@@ -253,4 +262,186 @@ it('offers the add action on an active hub and hides it on an archived hub, whic
         ->assertSee('Podstránky')
         ->assertSee('Example kept report')
         ->assertDontSee('Přidat podstránku');
+});
+
+/**
+ * The labels of the sub-navigation a page of a sub-page shows.
+ *
+ * @return list<string>
+ */
+function incidentPagesSubNavigation(string $page, KnowledgeArticle $record): array
+{
+    $items = Livewire::test($page, ['record' => $record->getKey()])->instance()->getSubNavigation();
+
+    return array_values(array_map(
+        static fn (NavigationItem $item): string => (string) $item->getLabel(),
+        array_filter($items, static fn (mixed $item): bool => $item instanceof NavigationItem),
+    ));
+}
+
+/**
+ * Every label of the navigation of the signed-in user: the groups and their items.
+ *
+ * @return list<string>
+ */
+function incidentPagesNavigationLabels(): array
+{
+    $labels = [];
+
+    foreach (Filament::getNavigation() as $group) {
+        $label = $group->getLabel();
+        $labels[] = $label instanceof Htmlable ? $label->toHtml() : (string) $label;
+
+        foreach ($group->getItems() as $item) {
+            $itemLabel = $item->getLabel();
+            $labels[] = $itemLabel instanceof Htmlable ? $itemLabel->toHtml() : (string) $itemLabel;
+        }
+    }
+
+    return $labels;
+}
+
+it('groups the sub-pages on the hub by type in the fixed order and by creation time within a type', function (): void {
+    $hub = KnowledgeFixtures::incident(['title' => 'Example grouped incident']);
+    $tasks = KnowledgeFixtures::incidentPage($hub, IncidentPageType::Tasks, ['title' => 'Example tasks page', 'created_at' => CarbonImmutable::parse('2026-11-01 08:00:00', 'UTC')]);
+    $first = KnowledgeFixtures::incidentPage($hub, IncidentPageType::Report, ['title' => 'Example first report', 'created_at' => CarbonImmutable::parse('2026-11-01 08:01:00', 'UTC')]);
+    $overview = KnowledgeFixtures::incidentPage($hub, IncidentPageType::Overview, ['title' => 'Example overview page', 'created_at' => CarbonImmutable::parse('2026-11-01 08:02:00', 'UTC')]);
+    $second = KnowledgeFixtures::incidentPage($hub, IncidentPageType::Report, ['title' => 'Example second report', 'created_at' => CarbonImmutable::parse('2026-11-01 08:03:00', 'UTC')]);
+
+    $page = incidentPagesHubPage($hub)
+        ->assertSeeInOrder(['Example overview page', 'Example first report', 'Example second report', 'Example tasks page']);
+
+    $html = $page->html();
+    $positions = array_map(
+        static fn (string $type): int|false => strpos($html, 'data-kokpit-incident-page-group="'.$type.'"'),
+        ['overview', 'report', 'tasks'],
+    );
+
+    expect($positions[0])->toBeInt()
+        ->and($positions[1])->toBeGreaterThan($positions[0])
+        ->and($positions[2])->toBeGreaterThan($positions[1])
+        ->and($html)->not->toContain('data-kokpit-incident-page-group="changes"')
+        ->and($html)->not->toContain('data-kokpit-incident-page-group="runbook"');
+
+    foreach ([$tasks, $first, $overview, $second] as $subPage) {
+        $page->assertSeeHtml('href="'.IncidentPageResource::getUrl('view', ['record' => $subPage]).'"');
+    }
+});
+
+it('opens the versions list, one version and the compare screen under the incident-pages URLs with the way back to the hub', function (): void {
+    $hub = KnowledgeFixtures::incident(['title' => 'Example history incident']);
+    $page = KnowledgeFixtures::incidentPage($hub, IncidentPageType::Report, ['title' => 'Example history report', 'body_md' => 'Example first body']);
+
+    incidentPagesEditPage($page)->fillForm(['body' => 'Example second body'])->call('save')->assertHasNoFormErrors();
+
+    $versions = IncidentPageResource::getUrl('versions', ['record' => $page]);
+    $version = IncidentPageResource::getUrl('version', ['record' => $page, 'version' => 1]);
+    $compare = IncidentPageResource::getUrl('compare', ['record' => $page, 'from' => 1, 'to' => 2]);
+
+    foreach ([$versions, $version, $compare] as $url) {
+        expect($url)->toContain('/incident-pages/');
+        $this->get($url)->assertOk()->assertSee('Example history incident');
+    }
+
+    $this->get($version)->assertSee('Example first body');
+
+    $breadcrumbs = Livewire::test(ListIncidentPageVersions::class, ['record' => $page->getKey()])->instance()->getBreadcrumbs();
+
+    expect(array_keys($breadcrumbs))->toContain(IncidentResource::getUrl('index'), IncidentResource::getUrl('view', ['record' => $hub]))
+        ->and(end($breadcrumbs))->toBe('Verze');
+});
+
+it('keeps Zobrazit, Upravit and Verze in the sub-navigation and Verze active on its own screens', function (): void {
+    $hub = KnowledgeFixtures::incident(['title' => 'Example navigation incident']);
+    $page = KnowledgeFixtures::incidentPage($hub, IncidentPageType::Changes, ['title' => 'Example navigation page']);
+    $archived = KnowledgeFixtures::archived([
+        'kind' => ArticleKind::IncidentPage,
+        'title' => 'Example archived navigation page',
+        'parent_id' => $hub->getKey(),
+        'parent_kind' => ArticleKind::Incident->value,
+        'page_type' => IncidentPageType::Changes,
+    ]);
+
+    expect(incidentPagesSubNavigation(ViewIncidentPage::class, $page))->toBe(['Zobrazit', 'Upravit', 'Verze'])
+        ->and(incidentPagesSubNavigation(EditIncidentPage::class, $page))->toBe(['Zobrazit', 'Upravit', 'Verze'])
+        ->and(incidentPagesSubNavigation(ListIncidentPageVersions::class, $page))->toBe(['Zobrazit', 'Upravit', 'Verze'])
+        ->and(incidentPagesSubNavigation(ViewIncidentPage::class, $archived))->toBe(['Zobrazit', 'Verze']);
+
+    expect(ListIncidentPageVersions::getNavigationItemActiveRoutePattern())
+        ->toContain(ListIncidentPageVersions::getRouteName())
+        ->toContain(ViewIncidentPageVersion::getRouteName())
+        ->toContain(CompareIncidentPageVersions::getRouteName())
+        ->and(ListIncidentPageVersions::getRouteName())->toContain('.resources.incident-pages.');
+});
+
+it('restores a version of a sub-page and lands on the incident-pages version URL', function (): void {
+    $hub = KnowledgeFixtures::incident(['title' => 'Example restored incident']);
+    $page = KnowledgeFixtures::incidentPage($hub, IncidentPageType::Runbook, ['title' => 'Example restored runbook', 'body_md' => 'Example first steps']);
+
+    incidentPagesEditPage($page)->fillForm(['body' => 'Example second steps'])->call('save')->assertHasNoFormErrors();
+
+    Livewire::test(ViewIncidentPageVersion::class, ['record' => $page->getKey(), 'version' => '1'])
+        ->mountAction('restoreVersion')
+        ->callMountedAction()
+        ->assertRedirect(IncidentPageResource::getUrl('version', ['record' => $page, 'version' => 3]));
+
+    expect(incidentPagesRow($page->getKey())->body_md)->toBe('Example first steps')
+        ->and(incidentPagesRow($page->getKey())->version_no)->toBe(3);
+});
+
+it('archives and restores a sub-page on its own view screen without touching the hub, and keeps it on the hub with the archived badge', function (): void {
+    $hub = KnowledgeFixtures::incident(['title' => 'Example archive incident']);
+    $page = KnowledgeFixtures::incidentPage($hub, IncidentPageType::Monitoring, ['title' => 'Example archive monitoring']);
+
+    Livewire::test(ViewIncidentPage::class, ['record' => $page->getKey()])->callAction('archive');
+
+    expect(incidentPagesRow($page->getKey())->trashed())->toBeTrue()
+        ->and(incidentPagesRow($hub->getKey())->trashed())->toBeFalse();
+
+    incidentPagesHubPage($hub)->assertSee('Example archive monitoring')->assertSee('Archivováno');
+
+    $this->get(IncidentPageResource::getUrl('view', ['record' => $page]))->assertOk();
+    $this->get(IncidentPageResource::getUrl('edit', ['record' => $page]))->assertNotFound();
+
+    Livewire::test(ViewIncidentPage::class, ['record' => $page->getKey()])->callAction('restore');
+
+    expect(incidentPagesRow($page->getKey())->trashed())->toBeFalse();
+
+    incidentPagesHubPage($hub)->assertSee('Example archive monitoring')->assertDontSee('Archivováno');
+});
+
+it('does not cascade the archive of a hub to its sub-pages', function (): void {
+    $hub = KnowledgeFixtures::incident(['title' => 'Example cascade incident']);
+    $page = KnowledgeFixtures::incidentPage($hub, IncidentPageType::Overview, ['title' => 'Example cascade overview']);
+
+    Livewire::test(ViewIncident::class, ['record' => $hub->getKey()])->callAction('archive');
+
+    expect(incidentPagesRow($hub->getKey())->trashed())->toBeTrue()
+        ->and(incidentPagesRow($page->getKey())->trashed())->toBeFalse();
+});
+
+it('answers 404 for a sub-page under the incident and article URLs and for another kind under the incident-pages URLs', function (): void {
+    $hub = KnowledgeFixtures::incident(['title' => 'Example kind incident']);
+    $general = KnowledgeFixtures::article(['title' => 'Example kind article']);
+    $page = KnowledgeFixtures::incidentPage($hub);
+
+    foreach (['view', 'edit', 'versions'] as $name) {
+        $this->get(IncidentResource::getUrl($name, ['record' => $page->getKey()]))->assertNotFound();
+        $this->get(KnowledgeArticleResource::getUrl($name, ['record' => $page->getKey()]))->assertNotFound();
+        $this->get(IncidentPageResource::getUrl($name, ['record' => $hub->getKey()]))->assertNotFound();
+        $this->get(IncidentPageResource::getUrl($name, ['record' => $general->getKey()]))->assertNotFound();
+    }
+});
+
+it('lists a sub-page in no list and gives it no navigation entry, and the resource has no index or create page', function (): void {
+    $hub = KnowledgeFixtures::incident(['title' => 'Example listed incident']);
+    $page = KnowledgeFixtures::incidentPage($hub, IncidentPageType::Overview, ['title' => 'Example hidden page']);
+
+    Livewire::test(ListIncidents::class)->assertCanSeeTableRecords([$hub])->assertCanNotSeeTableRecords([$page]);
+    Livewire::test(ListKnowledgeArticles::class)->assertCanNotSeeTableRecords([$page]);
+
+    expect(array_keys(IncidentPageResource::getPages()))->toBe(['view', 'edit', 'versions', 'compare', 'version'])
+        ->and(IncidentPageResource::canCreate())->toBeFalse()
+        ->and(IncidentPageResource::getNavigationItems())->toBe([])
+        ->and(incidentPagesNavigationLabels())->not->toContain('Podstránky', 'Podstránka incidentu', 'Incident pages');
 });
