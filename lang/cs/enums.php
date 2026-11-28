@@ -325,4 +325,38 @@ return [
         'retrospective' => 'Retrospektiva',
     ],
 
+    'incident_severity' => [
+        'sev1' => 'SEV1',
+        'sev2' => 'SEV2',
+        'sev3' => 'SEV3',
+        'sev4' => 'SEV4',
+    ],
+
+    'incident_status' => [
+        'open' => 'Otevřený',
+        'resolved' => 'Vyřešený',
+        'closed' => 'Uzavřený',
+    ],
+
+    'incident_page_type' => [
+        'overview' => 'Přehled',
+        'report' => 'Zpráva',
+        'changes' => 'Změny',
+        'runbook' => 'Runbook',
+        'monitoring' => 'Monitoring',
+        'tasks' => 'Úkoly',
+    ],
+
+    'cause_state' => [
+        'hypothesis' => 'Hypotéza',
+        'confirmed' => 'Potvrzená',
+        'ruled_out' => 'Vyloučená',
+    ],
+
+    'follow_up_status' => [
+        'open' => 'Otevřený',
+        'done' => 'Hotový',
+        'cancelled' => 'Zrušený',
+    ],
+
 ];

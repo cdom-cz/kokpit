@@ -2,7 +2,13 @@
 
 declare(strict_types=1);
 
+use App\Domain\Knowledge\Enums\CauseState;
+use App\Domain\Knowledge\Enums\FollowUpStatus;
+use App\Domain\Knowledge\Enums\IncidentPageType;
+use App\Domain\Knowledge\Enums\IncidentSeverity;
+use App\Domain\Knowledge\Enums\IncidentStatus;
 use App\Domain\Knowledge\Guard\SecretRule;
+use App\Domain\Knowledge\Support\RetrospectiveSections;
 use Illuminate\Support\Arr;
 
 /*
@@ -344,4 +350,313 @@ it('leaves no Phase 20 image string empty or equal to its own key', function ():
 it('fills the placeholders of the image strings', function (): void {
     expect(__('knowledge.images.delete.errors.reason_too_long', ['max' => 500]))->toBe('Důvod může mít nejvýše 500 znaků.')
         ->and(__('knowledge.images.manager.dimensions', ['width' => 1200, 'height' => 800]))->toBe('1200 × 800 px');
+});
+
+/*
+ * Phase 21 (NAV-01, RETRO-02, RETRO-03): the copy contract of plan 21-03 (R-21-03-1 to R-21-03-3). Later plans read a
+ * string by its key and never word one of their own, so a drifting text fails here.
+ */
+
+/**
+ * @return array<string, string> the key of every Phase 21 string of lang/cs/knowledge.php with its exact wording
+ */
+function phase21KnowledgeCopy(): array
+{
+    return [
+        'knowledge.incidents.model_label' => 'incident',
+        'knowledge.incidents.plural_model_label' => 'incidenty',
+        'knowledge.incidents.fields.occurred_at' => 'Čas výskytu',
+        'knowledge.incidents.fields.occurred_at_helper' => 'Místní čas ve zvoleném časovém pásmu.',
+        'knowledge.incidents.fields.occurred_timezone' => 'Časové pásmo',
+        'knowledge.incidents.fields.severity' => 'Závažnost',
+        'knowledge.incidents.fields.status' => 'Stav',
+        'knowledge.incidents.fields.affected_system' => 'Dotčený systém',
+        'knowledge.incidents.fields.affected_system_helper' => 'Krátký název, například Fakturace nebo Web.',
+        'knowledge.incidents.sections.details' => 'Údaje incidentu',
+        'knowledge.incidents.sections.causes' => 'Příčiny',
+        'knowledge.incidents.sections.timeline' => 'Časová osa',
+        'knowledge.incidents.sections.actions' => 'Provedené kroky',
+        'knowledge.incidents.sections.follow_ups' => 'Následné úkoly',
+        'knowledge.incidents.sections.pages' => 'Podstránky',
+        'knowledge.incidents.sections.description' => 'Popis',
+        'knowledge.incidents.columns.number' => 'Číslo',
+        'knowledge.incidents.columns.title' => 'Název',
+        'knowledge.incidents.columns.occurred_at' => 'Výskyt',
+        'knowledge.incidents.columns.severity' => 'Závažnost',
+        'knowledge.incidents.columns.status' => 'Stav',
+        'knowledge.incidents.columns.affected_system' => 'Systém',
+        'knowledge.incidents.filters.severity' => 'Závažnost',
+        'knowledge.incidents.filters.status' => 'Stav',
+        'knowledge.incidents.meta.occurred' => ':time (:zone)',
+        'knowledge.incidents.actions.create' => 'Nový incident',
+        'knowledge.incidents.actions.edit_details' => 'Upravit údaje',
+        'knowledge.incidents.actions.details_heading' => 'Údaje incidentu',
+        'knowledge.incidents.actions.details_submit' => 'Uložit údaje',
+        'knowledge.incidents.notifications.created' => 'Incident :number vytvořen',
+        'knowledge.incidents.notifications.details_saved' => 'Údaje incidentu uloženy',
+        'knowledge.incidents.notifications.details_unchanged' => 'Údaje se nezměnily',
+        'knowledge.incidents.empty.list_heading' => 'Zatím žádný incident',
+        'knowledge.incidents.empty.list_description' => 'Zapište první incident a jeho průběh.',
+        'knowledge.incidents.empty.archived_heading' => 'Žádný archivovaný incident',
+        'knowledge.incidents.errors.occurred_at_required' => 'Vyplňte čas výskytu.',
+        'knowledge.incidents.errors.occurred_at_invalid' => 'Čas výskytu není platné datum a čas.',
+        'knowledge.incidents.errors.timezone_unknown' => 'Zvolte časové pásmo ze seznamu.',
+        'knowledge.incidents.errors.severity_invalid' => 'Zvolte závažnost ze seznamu.',
+        'knowledge.incidents.errors.status_invalid' => 'Zvolte stav ze seznamu.',
+        'knowledge.incidents.errors.affected_system_required' => 'Vyplňte dotčený systém.',
+        'knowledge.incidents.errors.affected_system_too_long' => 'Dotčený systém může mít nejvýše :max znaků.',
+        'knowledge.incidents.errors.folder_not_allowed' => 'Incident nejde zařadit do složky.',
+        'knowledge.incidents.errors.archived' => 'Archivovaný incident nejde měnit. Nejdřív ho obnovte.',
+
+        'knowledge.incident_entries.fields.state' => 'Stav',
+        'knowledge.incident_entries.fields.text' => 'Text',
+        'knowledge.incident_entries.fields.occurred_at' => 'Čas',
+        'knowledge.incident_entries.fields.taken_at' => 'Provedeno',
+        'knowledge.incident_entries.fields.title' => 'Úkol',
+        'knowledge.incident_entries.fields.details' => 'Podrobnosti',
+        'knowledge.incident_entries.fields.due_date' => 'Termín',
+        'knowledge.incident_entries.fields.status' => 'Stav',
+        'knowledge.incident_entries.fields.task' => 'Úkol v Kokpitu',
+        'knowledge.incident_entries.actions.add_cause' => 'Přidat příčinu',
+        'knowledge.incident_entries.actions.add_timeline' => 'Přidat záznam',
+        'knowledge.incident_entries.actions.add_action' => 'Přidat krok',
+        'knowledge.incident_entries.actions.add_follow_up' => 'Přidat následný úkol',
+        'knowledge.incident_entries.actions.edit' => 'Upravit',
+        'knowledge.incident_entries.actions.delete' => 'Smazat',
+        'knowledge.incident_entries.actions.delete_heading' => 'Smazat záznam?',
+        'knowledge.incident_entries.actions.delete_description' => 'Záznam se smaže a nejde vrátit. Historie incidentu si ponechá jen zmínku bez obsahu.',
+        'knowledge.incident_entries.empty.causes' => 'Zatím žádná příčina',
+        'knowledge.incident_entries.empty.timeline' => 'Zatím žádný záznam časové osy',
+        'knowledge.incident_entries.empty.actions' => 'Zatím žádný provedený krok',
+        'knowledge.incident_entries.empty.follow_ups' => 'Zatím žádný následný úkol',
+        'knowledge.incident_entries.notifications.added' => 'Záznam přidán',
+        'knowledge.incident_entries.notifications.saved' => 'Záznam uložen',
+        'knowledge.incident_entries.notifications.unchanged' => 'Záznam se nezměnil',
+        'knowledge.incident_entries.notifications.deleted' => 'Záznam smazán',
+        'knowledge.incident_entries.errors.text_required' => 'Vyplňte text.',
+        'knowledge.incident_entries.errors.text_too_long' => 'Text může mít nejvýše :max znaků.',
+        'knowledge.incident_entries.errors.title_required' => 'Vyplňte název úkolu.',
+        'knowledge.incident_entries.errors.title_too_long' => 'Název úkolu může mít nejvýše :max znaků.',
+        'knowledge.incident_entries.errors.details_too_long' => 'Podrobnosti mohou mít nejvýše :max znaků.',
+        'knowledge.incident_entries.errors.time_required' => 'Vyplňte čas.',
+        'knowledge.incident_entries.errors.time_invalid' => 'Čas není platné datum a čas.',
+        'knowledge.incident_entries.errors.due_date_invalid' => 'Termín není platné datum.',
+        'knowledge.incident_entries.errors.state_invalid' => 'Zvolte stav ze seznamu.',
+        'knowledge.incident_entries.errors.not_found' => 'Záznam už neexistuje. Obnovte stránku.',
+        'knowledge.incident_entries.guard.blocking_heading' => 'Text obsahuje tajný údaj a nejde uložit',
+        'knowledge.incident_entries.guard.ambiguous_heading' => 'Text může obsahovat tajný údaj',
+        'knowledge.incident_entries.guard.ambiguous_body' => 'Zkontrolujte nálezy. Pokud text uložíte i tak, incident se označí jako citlivý.',
+        'knowledge.incident_entries.guard.finding' => ':field: :rule — řádek :line',
+        'knowledge.incident_entries.guard.acknowledge' => 'Uložit i tak a označit incident jako citlivý',
+
+        'knowledge.follow_up_task.action' => 'Vytvořit úkol',
+        'knowledge.follow_up_task.heading' => 'Vytvořit úkol z následného úkolu',
+        'knowledge.follow_up_task.description' => 'Název, popis a termín se zkopírují jednou. Pozdější změny úkolu se do incidentu nepropíšou.',
+        'knowledge.follow_up_task.submit' => 'Vytvořit úkol',
+        'knowledge.follow_up_task.fields.project' => 'Projekt',
+        'knowledge.follow_up_task.fields.title' => 'Název úkolu',
+        'knowledge.follow_up_task.fields.description' => 'Popis úkolu',
+        'knowledge.follow_up_task.fields.due_date' => 'Termín',
+        'knowledge.follow_up_task.project_missing' => 'Projekt incidentu nejde vybrat (je dokončený nebo archivovaný). Zvolte projekt.',
+        'knowledge.follow_up_task.client_visible_warning' => 'Tento projekt vidí klient. Úkol uvidí i uživatelé klienta, proto do něj nepište interní podrobnosti incidentu.',
+        'knowledge.follow_up_task.open_task' => 'Úkol :reference',
+        'knowledge.follow_up_task.task_archived' => 'Úkol :reference je archivovaný',
+        'knowledge.follow_up_task.task_missing' => 'Úkol už neexistuje',
+        'knowledge.follow_up_task.notifications.created' => 'Úkol :reference vytvořen',
+        'knowledge.follow_up_task.notifications.already_linked' => 'Úkol už existuje: :reference',
+
+        'knowledge.incident_pages.model_label' => 'podstránka incidentu',
+        'knowledge.incident_pages.plural_model_label' => 'podstránky incidentu',
+        'knowledge.incident_pages.actions.create' => 'Přidat podstránku',
+        'knowledge.incident_pages.actions.create_heading' => 'Nová podstránka',
+        'knowledge.incident_pages.actions.create_submit' => 'Vytvořit podstránku',
+        'knowledge.incident_pages.fields.type' => 'Typ',
+        'knowledge.incident_pages.fields.title' => 'Název',
+        'knowledge.incident_pages.empty' => 'Zatím žádná podstránka',
+        'knowledge.incident_pages.breadcrumb_hub' => ':number · :title',
+        'knowledge.incident_pages.errors.hub_archived' => 'K archivovanému incidentu nejde přidat podstránku.',
+        'knowledge.incident_pages.errors.type_invalid' => 'Zvolte typ ze seznamu.',
+
+        'knowledge.retrospectives.model_label' => 'retrospektiva',
+        'knowledge.retrospectives.plural_model_label' => 'retrospektivy',
+        'knowledge.retrospectives.default_title' => 'Retrospektiva :project',
+        'knowledge.retrospectives.sections.description' => 'Popis a výstup',
+        'knowledge.retrospectives.sections.went_well' => 'Co se povedlo',
+        'knowledge.retrospectives.sections.learned' => 'Co jsme se naučili',
+        'knowledge.retrospectives.sections.do_better' => 'Co udělat lépe',
+        'knowledge.retrospectives.columns.project' => 'Projekt',
+        'knowledge.retrospectives.columns.title' => 'Název',
+        'knowledge.retrospectives.columns.edited_at' => 'Upraveno',
+        'knowledge.retrospectives.actions.create' => 'Vytvořit retrospektivu',
+        'knowledge.retrospectives.actions.open' => 'Otevřít retrospektivu',
+        'knowledge.retrospectives.actions.open_live' => 'Otevřít živou retrospektivu',
+        'knowledge.retrospectives.notifications.created' => 'Retrospektiva vytvořena',
+        'knowledge.retrospectives.notifications.opened' => 'Projekt už má retrospektivu, otevírám ji',
+        'knowledge.retrospectives.notifications.restore_refused_title' => 'Retrospektivu nejde obnovit',
+        'knowledge.retrospectives.notifications.restore_refused_body' => 'Projekt už má živou retrospektivu. Archivujte ji, než obnovíte tuto.',
+        'knowledge.retrospectives.empty.list_heading' => 'Zatím žádná retrospektiva',
+        'knowledge.retrospectives.empty.list_description' => 'Retrospektivu vytvoříte tlačítkem na stránce projektu.',
+        'knowledge.retrospectives.empty.archived_heading' => 'Žádná archivovaná retrospektiva',
+        'knowledge.retrospectives.errors.project_not_selectable' => 'U archivovaného projektu nebo klienta nejde retrospektivu vytvořit.',
+        'knowledge.retrospectives.errors.heading_in_section' => 'Sekce nesmí obsahovat řádek s nadpisem některé sekce.',
+        'knowledge.retrospectives.errors.unclosed_fence' => 'Sekce obsahuje neuzavřený blok kódu. Uzavřete ho.',
+        'knowledge.retrospectives.errors.nul_character' => 'Text obsahuje neplatný znak (NUL). Odstraňte ho a uložte znovu.',
+        'knowledge.retrospectives.errors.too_long' => 'Retrospektiva je příliš dlouhá; zkraťte některou sekci.',
+        'knowledge.retrospectives.guard.finding' => ':rule — sekce „:section“, řádek :line',
+
+        'knowledge.overview.heading' => 'Přehled času',
+        'knowledge.overview.worked' => 'Odpracováno',
+        'knowledge.overview.billed' => 'Vyfakturováno',
+        'knowledge.overview.unbilled' => 'Nevyfakturováno',
+        'knowledge.overview.non_billable' => 'Nefakturovatelné',
+        'knowledge.overview.estimate' => 'Odhad',
+        'knowledge.overview.no_estimate' => 'Bez odhadu',
+        'knowledge.overview.difference' => 'Proti odhadu',
+        'knowledge.overview.over' => 'o :time více',
+        'knowledge.overview.under' => 'o :time méně',
+        'knowledge.overview.on_estimate' => 'přesně podle odhadu',
+        'knowledge.overview.computed_at' => 'Spočítáno :time (:age)',
+        'knowledge.overview.running_note' => 'Běžící časovač se započítá do okamžiku výpočtu.',
+        'knowledge.overview.refresh' => 'Přepočítat',
+        'knowledge.overview.refreshed' => 'Přehled času přepočítán',
+    ];
+}
+
+dataset('phase 21 copy', fn (): array => array_map(
+    static fn (string $key, string $text): array => [$key, $text],
+    array_keys(phase21KnowledgeCopy()),
+    phase21KnowledgeCopy(),
+));
+
+it('resolves every Phase 21 key to its agreed Czech wording', function (string $key, string $text): void {
+    expect(__($key))->toBe($text);
+})->with('phase 21 copy');
+
+it('names the three knowledge menu entries Obecné znalosti, Incidenty and Retrospektivy', function (): void {
+    expect(__('knowledge.navigation_group'))->toBe('Znalosti')
+        ->and(__('knowledge.articles.navigation_label'))->toBe('Obecné znalosti')
+        ->and(__('knowledge.incidents.navigation_label'))->toBe('Incidenty')
+        ->and(__('knowledge.retrospectives.navigation_label'))->toBe('Retrospektivy');
+});
+
+it('leaves no Phase 21 knowledge string empty or equal to its own key', function (): void {
+    $strings = Arr::dot(Arr::only(
+        require lang_path('cs/knowledge.php'),
+        ['incidents', 'incident_entries', 'follow_up_task', 'incident_pages', 'retrospectives', 'overview'],
+    ));
+
+    expect($strings)->not->toBe([]);
+
+    foreach ($strings as $path => $text) {
+        expect($text)->toBeString()->not->toBe('')->not->toBe('knowledge.'.$path);
+    }
+});
+
+it('pins every Phase 21 knowledge string and no more', function (): void {
+    $strings = Arr::dot(Arr::only(
+        require lang_path('cs/knowledge.php'),
+        ['incidents', 'incident_entries', 'follow_up_task', 'incident_pages', 'retrospectives', 'overview'],
+    ));
+
+    // The pinned table holds the navigation labels of the sections too, which are in the six sections above.
+    expect(array_keys($strings))->toEqualCanonicalizing(
+        array_map(
+            static fn (string $key): string => substr($key, strlen('knowledge.')),
+            array_merge(array_keys(phase21KnowledgeCopy()), [
+                'knowledge.incidents.navigation_label',
+                'knowledge.retrospectives.navigation_label',
+            ]),
+        ),
+    );
+});
+
+it('keeps the time overview free of rates, prices and amounts', function (): void {
+    $overview = Arr::dot(Arr::only(require lang_path('cs/knowledge.php'), ['overview']));
+
+    expect($overview)->not->toBe([]);
+
+    foreach ($overview as $path => $text) {
+        foreach (['Kč', 'sazb', 'cen', 'částk'] as $word) {
+            expect(mb_strtolower($text))->not->toContain(mb_strtolower($word), 'knowledge.'.$path.' mentions "'.$word.'"');
+        }
+    }
+});
+
+it('pins the fixed retrospective headings to the retrospective section labels in key order', function (): void {
+    $labels = [];
+
+    foreach (RetrospectiveSections::KEYS as $key) {
+        $labels[$key] = __('knowledge.retrospectives.sections.'.$key);
+    }
+
+    expect(RetrospectiveSections::HEADINGS)->toBe($labels)
+        ->and(array_keys(RetrospectiveSections::HEADINGS))->toBe(RetrospectiveSections::KEYS)
+        ->and(array_values(RetrospectiveSections::HEADINGS))->toBe(['Popis a výstup', 'Co se povedlo', 'Co jsme se naučili', 'Co udělat lépe']);
+});
+
+it('gives every case of the Phase 21 enums its Czech label', function (): void {
+    $labels = [
+        IncidentSeverity::class => ['sev1' => 'SEV1', 'sev2' => 'SEV2', 'sev3' => 'SEV3', 'sev4' => 'SEV4'],
+        IncidentStatus::class => ['open' => 'Otevřený', 'resolved' => 'Vyřešený', 'closed' => 'Uzavřený'],
+        IncidentPageType::class => [
+            'overview' => 'Přehled',
+            'report' => 'Zpráva',
+            'changes' => 'Změny',
+            'runbook' => 'Runbook',
+            'monitoring' => 'Monitoring',
+            'tasks' => 'Úkoly',
+        ],
+        CauseState::class => ['hypothesis' => 'Hypotéza', 'confirmed' => 'Potvrzená', 'ruled_out' => 'Vyloučená'],
+        FollowUpStatus::class => ['open' => 'Otevřený', 'done' => 'Hotový', 'cancelled' => 'Zrušený'],
+    ];
+
+    foreach ($labels as $enum => $expected) {
+        $actual = [];
+
+        foreach ($enum::cases() as $case) {
+            $actual[$case->value] = $case->getLabel();
+
+            // A missing translation would come back as the lookup key, which is never equal to the raw value.
+            expect($case->getLabel())->not->toStartWith('enums.');
+        }
+
+        expect($actual)->toBe($expected);
+    }
+});
+
+it('resolves the activity events and attribute labels of Phase 21', function (): void {
+    $events = [
+        'incident_entry_added' => 'Záznam incidentu přidán',
+        'incident_entry_changed' => 'Záznam incidentu upraven',
+        'incident_entry_removed' => 'Záznam incidentu smazán',
+        'incident_details_changed' => 'Údaje incidentu upraveny',
+        'follow_up_task_created' => 'Z následného úkolu vytvořen úkol',
+        'retrospective_overview_refreshed' => 'Přehled času přepočítán',
+    ];
+
+    foreach ($events as $event => $text) {
+        expect(__('kokpit.activity.events.'.$event))->toBe($text);
+    }
+
+    $attributes = [
+        'incident_number' => 'Číslo incidentu',
+        'occurred_at' => 'Čas výskytu',
+        'occurred_timezone' => 'Časové pásmo',
+        'severity' => 'Závažnost',
+        'incident_status' => 'Stav incidentu',
+        'page_type' => 'Typ podstránky',
+    ];
+
+    foreach ($attributes as $attribute => $text) {
+        expect(__('kokpit.activity.attributes.knowledge_article.'.$attribute))->toBe($text);
+    }
+});
+
+it('fills the placeholders of the Phase 21 strings', function (): void {
+    expect(__('knowledge.incidents.notifications.created', ['number' => 'INC-12']))->toBe('Incident INC-12 vytvořen')
+        ->and(__('knowledge.incident_entries.guard.finding', ['field' => 'Text', 'rule' => 'Token GitHub', 'line' => 3]))
+        ->toBe('Text: Token GitHub — řádek 3')
+        ->and(__('knowledge.retrospectives.guard.finding', ['rule' => 'Token GitHub', 'section' => 'Co se povedlo', 'line' => 2]))
+        ->toBe('Token GitHub — sekce „Co se povedlo“, řádek 2')
+        ->and(__('knowledge.overview.over', ['time' => '2 h']))->toBe('o 2 h více');
 });
