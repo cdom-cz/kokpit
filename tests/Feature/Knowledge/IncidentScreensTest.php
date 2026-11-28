@@ -203,7 +203,7 @@ it('shows a missing affected system and an unknown zone as field errors under th
 it('has the details fields and no folder field on the create form', function (): void {
     $fields = array_keys(Livewire::test(CreateIncident::class)->instance()->form->getFlatFields());
 
-    expect($fields)->toContain('occurred_timezone', 'occurred_at', 'severity', 'incident_status', 'affected_system', 'title', 'body', 'client_id', 'project_id', 'tags')
+    expect($fields)->toContain('occurred_timezone', 'occurred_at', 'severity', 'incident_status', 'affected_system', 'title', 'editor.write.body', 'client_id', 'project_id', 'tags')
         ->and($fields)->not->toContain('folder_id');
 });
 
@@ -338,7 +338,7 @@ it('has no metadata field and no folder field on the edit form', function (): vo
     $incident = KnowledgeFixtures::incident(['title' => 'Example form incident']);
     $fields = array_keys(incidentScreensEditPage($incident)->instance()->form->getFlatFields());
 
-    expect($fields)->toContain('title', 'body', 'client_id', 'project_id', 'tags', 'sensitive')
+    expect($fields)->toContain('title', 'editor.write.body', 'client_id', 'project_id', 'tags', 'sensitive')
         ->and($fields)->not->toContain('folder_id', 'occurred_at', 'occurred_timezone', 'severity', 'incident_status', 'affected_system');
 });
 
@@ -463,14 +463,18 @@ function incidentScreensUrls(KnowledgeArticle $incident): array
     ];
 }
 
-it('gives the Admin an Incidenty entry and a Partner none', function (): void {
+it('gives the Admin an Incidenty entry', function (): void {
     expect(incidentScreensNavigationLabels())->toContain('Incidenty');
+});
 
+it('gives a Partner with a client no Incidenty entry and no Znalosti group', function (): void {
     $this->actingAs(Canary::partnerFor(Canary::twoClients()[0]));
 
     expect(incidentScreensNavigationLabels())->not->toContain('Incidenty')
         ->and(incidentScreensNavigationLabels())->not->toContain('Znalosti');
+});
 
+it('gives a Partner without a client no Incidenty entry', function (): void {
     $this->actingAs(Canary::partnerFor(null));
 
     expect(incidentScreensNavigationLabels())->not->toContain('Incidenty');

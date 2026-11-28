@@ -159,7 +159,7 @@ it('changes the severity and the status without a version, the edit time, the nu
         ->and($new[0]->event)->toBe('updated');
 
     // The allowlist row names the changed columns, and only those.
-    $attributes = array_keys((array) collect($new[0]->properties)->get('attributes'));
+    $attributes = array_keys((array) collect($new[0]->attribute_changes)->get('attributes'));
     sort($attributes);
 
     expect($attributes)->toBe(['incident_status', 'severity'])
@@ -177,7 +177,7 @@ it('changes the time and the zone and records them in the history', function ():
 
     $after = updateIncidentDetailsRow($hub->id);
     $new = updateIncidentDetailsNewActivity($hub->id, $known);
-    $attributes = array_keys((array) collect($new[0]->properties)->get('attributes'));
+    $attributes = array_keys((array) collect($new[0]->attribute_changes)->get('attributes'));
     sort($attributes);
 
     expect($changed)->toBeTrue()

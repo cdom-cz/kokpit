@@ -171,7 +171,7 @@ it('records the kind and the page type of the new page in its own history row an
 
     $rows = addIncidentPageSystem(static fn (): array => Activity::query()->where('subject_id', $page->id)->get()->all());
     $created = array_values(array_filter($rows, static fn (Activity $row): bool => $row->event === 'created'));
-    $attributes = (array) collect($created[0]->properties)->get('attributes');
+    $attributes = (array) collect($created[0]->attribute_changes)->get('attributes');
 
     expect($created)->toHaveCount(1)
         ->and($attributes['kind'] ?? null)->toBe('incident_page')
