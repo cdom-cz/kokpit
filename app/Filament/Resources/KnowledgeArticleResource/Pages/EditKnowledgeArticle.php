@@ -44,7 +44,7 @@ use Livewire\Attributes\Locked;
  * in a persistent notice ({@see RefusesFailedSaves}). A save without changes, or with a change of the sensitive flag alone,
  * writes no version and says so (D-10, VER-01). The secret guard behaves as on the create screen (SEC-01 to SEC-03).
  */
-final class EditKnowledgeArticle extends EditRecord implements ImageUploadForm, SecretGuardForm
+class EditKnowledgeArticle extends EditRecord implements ImageUploadForm, SecretGuardForm
 {
     use GuardsSecrets;
     use HandlesImageUploads;
@@ -91,7 +91,7 @@ final class EditKnowledgeArticle extends EditRecord implements ImageUploadForm, 
      */
     public function mount(int|string $record): void
     {
-        abort_unless(KnowledgeArticleResource::canAccess(), 403);
+        abort_unless(static::getResource()::canAccess(), 403);
 
         parent::mount($record);
 
@@ -106,7 +106,7 @@ final class EditKnowledgeArticle extends EditRecord implements ImageUploadForm, 
     }
 
     /**
-     * The editor shows the stored text, not the stored column names: the form holds a title, a body and the toggle.
+     * The editor shows the stored text, not the stored column names.
      *
      * @param  array<string, mixed>  $data
      * @return array<string, mixed>
@@ -116,6 +116,17 @@ final class EditKnowledgeArticle extends EditRecord implements ImageUploadForm, 
         $article = $this->getRecord();
         assert($article instanceof KnowledgeArticle);
 
+        return $this->articleFormData($article);
+    }
+
+    /**
+     * The form state of the opened article: a title, a body, the toggle and the classification. A resource that reuses
+     * this page for another kind of article overrides this hook (and {@see self::articleInput()}) and nothing else.
+     *
+     * @return array<string, mixed>
+     */
+    protected function articleFormData(KnowledgeArticle $article): array
+    {
         return [
             'title' => $article->title,
             'body' => $article->body_md,
@@ -125,6 +136,27 @@ final class EditKnowledgeArticle extends EditRecord implements ImageUploadForm, 
             'project_id' => $article->project_id,
             'tags' => $article->tagsWithType(TagType::Knowledge->value)->pluck('name')->map(static fn (mixed $name): string => (string) $name)->values()->all(),
         ];
+    }
+
+    /**
+     * The input the save path receives for the submitted form state: the title, the body, the sensitive flag, the
+     * manual clear of the flag (only when the toggle showed it on at opening and the Admin turned it off, D-04) and the
+     * classification. It only builds the value; the save itself still runs through {@see SaveArticle::update()} with the
+     * locked version and redaction number, so the stale and guard checks cannot be skipped from here.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    protected function articleInput(array $data): ArticleInput
+    {
+        $sensitive = (bool) ($data['sensitive'] ?? false);
+
+        return ArticleInput::from(
+            $data['title'] ?? null,
+            $data['body'] ?? null,
+            $sensitive,
+            clearSensitive: $this->loadedSensitive && ! $sensitive,
+            classification: ArticleClassification::from($data['folder_id'] ?? null, $data['client_id'] ?? null, $data['project_id'] ?? null, $data['tags'] ?? []),
+        );
     }
 
     #[Unexposed]
@@ -160,8 +192,8 @@ final class EditKnowledgeArticle extends EditRecord implements ImageUploadForm, 
     {
         return [
             ViewAction::make(),
-            KnowledgeArticleResource::archiveAction()
-                ->successRedirectUrl(fn (): string => KnowledgeArticleResource::getUrl('view', ['record' => $this->getRecord()])),
+            static::getResource()::archiveAction()
+                ->successRedirectUrl(fn (): string => static::getResource()::getUrl('view', ['record' => $this->getRecord()])),
         ];
     }
 
@@ -183,21 +215,13 @@ final class EditKnowledgeArticle extends EditRecord implements ImageUploadForm, 
         $actor = auth()->user();
         assert($actor instanceof User);
 
-        $sensitive = (bool) ($data['sensitive'] ?? false);
-
         try {
-            // The classification is built inside the closure, so a field error of it lands under its field.
+            // The input is built inside the closure, so a field error of the classification lands under its field.
             $result = $this->runGuarded(fn (): SaveResult => $this->withFormErrors(
                 fn (): SaveResult => app(SaveArticle::class)->update(
                     $actor,
                     $record,
-                    ArticleInput::from(
-                        $data['title'] ?? null,
-                        $data['body'] ?? null,
-                        $sensitive,
-                        clearSensitive: $this->loadedSensitive && ! $sensitive,
-                        classification: ArticleClassification::from($data['folder_id'] ?? null, $data['client_id'] ?? null, $data['project_id'] ?? null, $data['tags'] ?? []),
-                    ),
+                    $this->articleInput($data),
                     $this->loadedVersion,
                     $this->loadedRedactionNo,
                     acknowledge: $this->acknowledgeThisSave,
@@ -224,7 +248,7 @@ final class EditKnowledgeArticle extends EditRecord implements ImageUploadForm, 
                 ->actions([
                     Action::make('load_current')
                         ->label(trans()->string('knowledge.actions.load_current'))
-                        ->url(KnowledgeArticleResource::getUrl('view', ['record' => $record]), shouldOpenInNewTab: true),
+                        ->url(static::getResource()::getUrl('view', ['record' => $record]), shouldOpenInNewTab: true),
                 ])
                 ->send();
 
@@ -240,7 +264,7 @@ final class EditKnowledgeArticle extends EditRecord implements ImageUploadForm, 
                 ->actions([
                     Action::make('load_current')
                         ->label(trans()->string('knowledge.actions.load_current'))
-                        ->url(KnowledgeArticleResource::getUrl('view', ['record' => $record]), shouldOpenInNewTab: true),
+                        ->url(static::getResource()::getUrl('view', ['record' => $record]), shouldOpenInNewTab: true),
                 ])
                 ->send();
 
@@ -276,7 +300,7 @@ final class EditKnowledgeArticle extends EditRecord implements ImageUploadForm, 
 
     protected function getRedirectUrl(): string
     {
-        return KnowledgeArticleResource::getUrl('view', ['record' => $this->getRecord()]);
+        return static::getResource()::getUrl('view', ['record' => $this->getRecord()]);
     }
 
     protected function getSaveFormAction(): Action
@@ -288,7 +312,7 @@ final class EditKnowledgeArticle extends EditRecord implements ImageUploadForm, 
     {
         return Action::make('cancel')
             ->label(__('knowledge.actions.cancel_edit'))
-            ->url(KnowledgeArticleResource::getUrl('view', ['record' => $this->getRecord()]))
+            ->url(static::getResource()::getUrl('view', ['record' => $this->getRecord()]))
             ->color('gray');
     }
 

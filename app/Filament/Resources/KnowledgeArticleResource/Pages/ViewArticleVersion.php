@@ -24,7 +24,7 @@ use Livewire\Attributes\Locked;
  * The version is addressed by its number under the article. A number that is not all digits or names no version of
  * this article answers 404. A Partner is refused with 403 before the article is looked up.
  */
-final class ViewArticleVersion extends Page
+class ViewArticleVersion extends Page
 {
     use InteractsWithRecord;
     use ManagesVersionActions;
@@ -48,7 +48,7 @@ final class ViewArticleVersion extends Page
 
     public function mount(int|string $record, string $version): void
     {
-        abort_unless(KnowledgeArticleResource::canAccess(), 403);
+        abort_unless(static::getResource()::canAccess(), 403);
 
         // An archived article opens, as its own view does.
         $this->record = $this->resolveRecord($record);
@@ -73,11 +73,11 @@ final class ViewArticleVersion extends Page
             Action::make('back')
                 ->label(__('knowledge.versions.actions.back'))
                 ->color('gray')
-                ->url(fn (): string => KnowledgeArticleResource::getUrl('versions', ['record' => $this->article()])),
+                ->url(fn (): string => static::getResource()::getUrl('versions', ['record' => $this->article()])),
             Action::make('compare_previous')
                 ->label(__('knowledge.versions.actions.compare_previous'))
                 ->color('gray')
-                ->url(fn (): string => KnowledgeArticleResource::getUrl('compare', [
+                ->url(fn (): string => static::getResource()::getUrl('compare', [
                     'record' => $this->article(),
                     'from' => $this->versionNo - 1,
                     'to' => $this->versionNo,
@@ -113,7 +113,7 @@ final class ViewArticleVersion extends Page
             'createdAt' => $version->created_at?->setTimezone('Europe/Prague')->format(LocalisationServiceProvider::DATE_TIME_FORMAT) ?? '',
             'isCurrent' => $version->version_no === $article->version_no,
             'currentNo' => $article->version_no,
-            'currentUrl' => KnowledgeArticleResource::getUrl('version', ['record' => $article, 'version' => $article->version_no]),
+            'currentUrl' => static::getResource()::getUrl('version', ['record' => $article, 'version' => $article->version_no]),
             'redacted' => $version->redactions()->exists(),
             'archived' => $article->trashed(),
             // The images of the article that still exist show; a deleted one shows as its alt text (D-14, D-18).

@@ -25,7 +25,7 @@ use Livewire\Attributes\Url;
  * Livewire update: a value that is not all digits or names no version of this article answers 404, so a forged value
  * never reaches a query with a bad cast. A Partner is refused with 403 before the article is looked up.
  */
-final class CompareArticleVersions extends Page
+class CompareArticleVersions extends Page
 {
     use InteractsWithRecord;
 
@@ -58,7 +58,7 @@ final class CompareArticleVersions extends Page
 
     public function mount(int|string $record): void
     {
-        abort_unless(KnowledgeArticleResource::canAccess(), 403);
+        abort_unless(static::getResource()::canAccess(), 403);
 
         $this->record = $this->resolveRecord($record);
 
@@ -89,11 +89,11 @@ final class CompareArticleVersions extends Page
             Action::make('view_to')
                 ->label(fn (): string => __('knowledge.diff.view_to', ['n' => $this->chosen()[1]]))
                 ->color('gray')
-                ->url(fn (): string => KnowledgeArticleResource::getUrl('version', ['record' => $this->article(), 'version' => $this->chosen()[1]])),
+                ->url(fn (): string => static::getResource()::getUrl('version', ['record' => $this->article(), 'version' => $this->chosen()[1]])),
             Action::make('back')
                 ->label(__('knowledge.versions.actions.back'))
                 ->color('gray')
-                ->url(fn (): string => KnowledgeArticleResource::getUrl('versions', ['record' => $this->article()])),
+                ->url(fn (): string => static::getResource()::getUrl('versions', ['record' => $this->article()])),
         ];
     }
 

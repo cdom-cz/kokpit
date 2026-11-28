@@ -20,7 +20,6 @@ use App\Domain\Knowledge\Models\KnowledgeArticleVersion;
 use App\Domain\Knowledge\Support\MarkdownNormaliser;
 use App\Domain\Knowledge\Support\VersionDiff;
 use App\Domain\Knowledge\Support\VersionDiffResult;
-use App\Filament\Resources\KnowledgeArticleResource;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Radio;
@@ -345,7 +344,7 @@ trait ManagesVersionActions
             ))
             ->send();
 
-        $this->redirect(KnowledgeArticleResource::getUrl('version', ['record' => $result->article, 'version' => $result->article->version_no]));
+        $this->redirect(static::getResource()::getUrl('version', ['record' => $result->article, 'version' => $result->article->version_no]));
     }
 
     /**

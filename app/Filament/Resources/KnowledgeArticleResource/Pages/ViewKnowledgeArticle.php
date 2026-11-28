@@ -14,7 +14,7 @@ use Filament\Resources\Pages\ViewRecord;
  * The own screen of one article: the title as heading, the meta line and the body rendered by the one renderer.
  * The edit button comes first in the header, then the archive and restore buttons; an archived article has no edit button.
  */
-final class ViewKnowledgeArticle extends ViewRecord
+class ViewKnowledgeArticle extends ViewRecord
 {
     protected static string $resource = KnowledgeArticleResource::class;
 
@@ -24,7 +24,7 @@ final class ViewKnowledgeArticle extends ViewRecord
      */
     public function mount(int|string $record): void
     {
-        abort_unless(KnowledgeArticleResource::canAccess(), 403);
+        abort_unless(static::getResource()::canAccess(), 403);
 
         parent::mount($record);
     }
@@ -43,9 +43,9 @@ final class ViewKnowledgeArticle extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
-            KnowledgeArticleResource::editAction(EditAction::make())->color('primary'),
-            KnowledgeArticleResource::archiveAction(),
-            KnowledgeArticleResource::restoreAction(),
+            static::getResource()::editAction(EditAction::make())->color('primary'),
+            static::getResource()::archiveAction(),
+            static::getResource()::restoreAction(),
         ];
     }
 }

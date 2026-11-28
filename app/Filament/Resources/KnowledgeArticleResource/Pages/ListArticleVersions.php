@@ -12,11 +12,14 @@ use App\Providers\LocalisationServiceProvider;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Resources\Pages\ManageRelatedRecords;
+use Filament\Resources\Pages\Page;
+use Filament\Resources\Pages\PageRegistration;
 use Filament\Support\Enums\FontWeight;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use LogicException;
 
 /**
  * The versions of one article, newest first (VER-02, D-08, D-10): every content-changing save left one immutable
@@ -30,7 +33,7 @@ use Illuminate\Database\Eloquent\Builder;
  * A Partner is refused with 403 before the article is looked up: the deny-all scope of the article would answer 404
  * first.
  */
-final class ListArticleVersions extends ManageRelatedRecords
+class ListArticleVersions extends ManageRelatedRecords
 {
     use ManagesVersionActions;
 
@@ -40,7 +43,7 @@ final class ListArticleVersions extends ManageRelatedRecords
 
     public function mount(int|string $record): void
     {
-        abort_unless(KnowledgeArticleResource::canAccess(), 403);
+        abort_unless(static::getResource()::canAccess(), 403);
 
         parent::mount($record);
     }
@@ -61,17 +64,37 @@ final class ListArticleVersions extends ManageRelatedRecords
     }
 
     /**
-     * Verze stays the active item of the sub-navigation on the version view and on the compare page.
+     * Verze stays the active item of the sub-navigation on the version view and on the compare page. The two sibling
+     * routes come from the resource this page is registered under, so a subclass under another resource keeps its own
+     * Verze item active on its own compare and version screens (R-21-02-3).
      *
      * @return array<string>
      */
     public static function getNavigationItemActiveRoutePattern(): array
     {
         return [
-            self::getRouteName(),
-            CompareArticleVersions::getRouteName(),
-            ViewArticleVersion::getRouteName(),
+            static::getRouteName(),
+            static::siblingPageRouteName('compare'),
+            static::siblingPageRouteName('version'),
         ];
+    }
+
+    /**
+     * The route name of a sibling page of the same resource, found through its page registration under the key it has
+     * there (`compare`, `version`). A resource that registers no such page cannot use this screen.
+     */
+    protected static function siblingPageRouteName(string $page): string
+    {
+        $registration = static::getResource()::getPages()[$page] ?? null;
+
+        if (! $registration instanceof PageRegistration) {
+            throw new LogicException('The resource ['.static::getResource().'] registers no page ['.$page.'] for the article versions.');
+        }
+
+        /** @var class-string<Page> $class */
+        $class = $registration->getPage();
+
+        return $class::getRouteName();
     }
 
     public function getTitle(): string
@@ -198,11 +221,11 @@ final class ListArticleVersions extends ManageRelatedRecords
 
     private function versionUrl(int $number): string
     {
-        return KnowledgeArticleResource::getUrl('version', ['record' => $this->getRecord(), 'version' => $number]);
+        return static::getResource()::getUrl('version', ['record' => $this->getRecord(), 'version' => $number]);
     }
 
     private function compareUrl(int $from, int $to): string
     {
-        return KnowledgeArticleResource::getUrl('compare', ['record' => $this->getRecord(), 'from' => $from, 'to' => $to]);
+        return static::getResource()::getUrl('compare', ['record' => $this->getRecord(), 'from' => $from, 'to' => $to]);
     }
 }
