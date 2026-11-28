@@ -6,7 +6,6 @@ namespace App\Domain\Knowledge\Actions;
 
 use App\Domain\Clients\Models\Client;
 use App\Domain\Identity\Models\User;
-use App\Domain\Knowledge\Enums\ArticleKind;
 use App\Domain\Knowledge\Exceptions\ArticleWriteFailed;
 use App\Domain\Knowledge\Exceptions\SecretGuardRefused;
 use App\Domain\Knowledge\Exceptions\StaleArticle;
@@ -31,7 +30,9 @@ use PDOException;
 /**
  * The only write path of an article's title, body, sensitive flag, version number and edit time (KB-01, VER-01, D-11).
  *
- * `create()` stores a general article as version 1 together with its version row. `update()` takes the version the
+ * `create()` stores a general article as version 1 together with its version row; `createOfKind()` does the same for
+ * the Phase 21 kinds (an incident hub with its number, an incident sub-page, a retrospective), and `create()` is its
+ * one-line delegate for the general kind. `update()` takes the version the
  * editor was opened with and the redaction number it was opened with as required arguments and runs, in one
  * transaction: authorise, lock the row, stale check (version, then redaction number, D-13), normalise, no-op check,
  * secret scan, write the article and the immutable full snapshot of the new version. The order is fixed and is
@@ -94,10 +95,31 @@ final class SaveArticle
      */
     public function create(User $actor, ArticleInput $input, bool $acknowledge = false): SaveResult
     {
+        return $this->createOfKind($actor, ArticleKindColumns::general(), $input, $acknowledge);
+    }
+
+    /**
+     * Creates an article of any kind as version 1 together with its version row (Phase 21). The kind and its own
+     * columns come from {@see ArticleKindColumns}, built from typed objects only. The order is the one of the
+     * general article and is never changed: authorise, the classification rule of the kind, the classification
+     * targets, normalise, the secret guard, the image lock, then the kind columns (an incident number is allocated
+     * here, after every refusable step and before the insert, so a refused save consumes no number), the insert, the
+     * tags, the version row, the image bind and the acknowledgment.
+     *
+     * @throws AuthorizationException
+     * @throws SecretGuardRefused
+     * @throws ValidationException a folder, client or project of the classification that does not exist, or a folder
+     *                             given to an incident
+     * @throws ArticleWriteFailed
+     */
+    public function createOfKind(User $actor, ArticleKindColumns $kind, ArticleInput $input, bool $acknowledge = false): SaveResult
+    {
         Gate::forUser($actor)->authorize('create', KnowledgeArticle::class);
 
-        return $this->inTransaction(function () use ($actor, $input, $acknowledge): SaveResult {
+        return $this->inTransaction(function () use ($actor, $kind, $input, $acknowledge): SaveResult {
             $classification = $input->classification;
+
+            ArticleKindColumns::assertClassificationFor($kind->kind, $classification);
 
             if ($classification !== null) {
                 $this->assertClassificationTargets($classification);
@@ -109,13 +131,14 @@ final class SaveArticle
 
             $article = new KnowledgeArticle;
             $article->forceFill([
-                'kind' => ArticleKind::General,
+                'kind' => $kind->kind,
                 'title' => $input->title,
                 'body_md' => $body,
                 'sensitive' => $input->sensitive || $rules !== [],
                 'version_no' => 1,
                 'edited_at' => now(),
                 ...($classification === null ? [] : $this->classificationColumns($classification)),
+                ...$kind->resolve(),
             ])->save();
 
             if ($classification !== null) {
@@ -171,6 +194,8 @@ final class SaveArticle
             }
 
             $classification = $input->classification;
+
+            ArticleKindColumns::assertClassificationFor($locked->kind, $classification);
 
             if ($classification !== null) {
                 $this->assertClassificationTargets($classification);

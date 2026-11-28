@@ -5,14 +5,19 @@ declare(strict_types=1);
 namespace Tests\Support;
 
 use App\Domain\Identity\Models\User;
+use App\Domain\Knowledge\Actions\ArticleKindColumns;
 use App\Domain\Knowledge\Enums\ArticleKind;
+use App\Domain\Knowledge\Enums\IncidentSeverity;
+use App\Domain\Knowledge\Enums\IncidentStatus;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Knowledge\Models\KnowledgeArticleImage;
 use App\Domain\Knowledge\Models\KnowledgeArticleVersion;
 use App\Domain\Knowledge\Models\KnowledgeArticleVersionImage;
 use App\Domain\Knowledge\Models\KnowledgeFolder;
 use App\Domain\Shared\Auth\PartnerContext;
+use App\Domain\Shared\Sequences\SequenceAllocator;
 use App\Domain\Shared\Tags\TagType;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use InvalidArgumentException;
 use RuntimeException;
@@ -35,7 +40,7 @@ final class KnowledgeFixtures
      */
     public static function article(array $attributes = [], ?User $author = null): KnowledgeArticle
     {
-        return app(PartnerContext::class)->runAsSystem(static function () use ($attributes, $author): KnowledgeArticle {
+        return app(PartnerContext::class)->runAsSystem(static fn (): KnowledgeArticle => DB::transaction(static function () use ($attributes, $author): KnowledgeArticle {
             $article = new KnowledgeArticle;
             $article->forceFill([
                 'kind' => ArticleKind::General,
@@ -44,7 +49,7 @@ final class KnowledgeFixtures
                 'version_no' => 1,
                 'edited_at' => now(),
                 'sensitive' => false,
-                ...$attributes,
+                ...self::withIncidentDefaults($attributes),
             ])->save();
 
             $authorId = ($author ?? Canary::admin())->getKey();
@@ -60,7 +65,38 @@ final class KnowledgeFixtures
             }
 
             return $article;
-        });
+        }));
+    }
+
+    /**
+     * The attributes of an incident row completed with the six incident columns the database requires (fictional
+     * values); every attribute the caller gave wins. The number comes from the real sequence, so a fixture incident
+     * never collides with one created through SaveArticle. Any other kind is returned unchanged. Must run inside a
+     * transaction (the allocator refuses to run outside one).
+     *
+     * @param  array<string, mixed>  $attributes
+     * @return array<string, mixed>
+     */
+    private static function withIncidentDefaults(array $attributes): array
+    {
+        $kind = $attributes['kind'] ?? ArticleKind::General;
+        $kind = $kind instanceof ArticleKind ? $kind : ArticleKind::tryFrom((string) $kind);
+
+        if ($kind !== ArticleKind::Incident) {
+            return $attributes;
+        }
+
+        return [
+            'incident_number' => array_key_exists('incident_number', $attributes)
+                ? $attributes['incident_number']
+                : app(SequenceAllocator::class)->next(ArticleKindColumns::INCIDENT_SEQUENCE),
+            'occurred_at' => now(),
+            'occurred_timezone' => 'Europe/Prague',
+            'severity' => IncidentSeverity::Sev3,
+            'incident_status' => IncidentStatus::Open,
+            'affected_system' => 'Example system',
+            ...$attributes,
+        ];
     }
 
     /**

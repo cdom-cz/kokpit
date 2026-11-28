@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 use App\Domain\Identity\Models\User;
 use App\Domain\Knowledge\Enums\ArticleKind;
+use App\Domain\Knowledge\Enums\IncidentSeverity;
+use App\Domain\Knowledge\Enums\IncidentStatus;
 use App\Domain\Knowledge\Enums\RedactionScope;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Knowledge\Models\KnowledgeArticleImage;
@@ -28,15 +30,19 @@ use Tests\Support\Uuids;
  */
 
 /**
- * Inserts one article row with valid defaults and returns its id; overrides replace single columns.
+ * Inserts one article row with valid defaults and returns its id; overrides replace single columns. A row of kind
+ * incident gets the six incident columns, a sub-page its page type, and any row with a parent its parent kind, unless
+ * the caller gives them (Phase 21 constraints; fictional values).
  *
  * @param  array<string, mixed>  $overrides
  */
 function knowledgeTablesArticle(array $overrides = []): string
 {
+    static $incidentNumber = 900000;
+
     $id = (string) Str::uuid7();
 
-    DB::table('knowledge_articles')->insert(array_merge([
+    $row = array_merge([
         'id' => $id,
         'kind' => 'general',
         'title' => 'Example runbook',
@@ -45,9 +51,40 @@ function knowledgeTablesArticle(array $overrides = []): string
         'edited_at' => now(),
         'created_at' => now(),
         'updated_at' => now(),
-    ], $overrides));
+    ], $overrides);
+
+    if ($row['kind'] === 'incident') {
+        $row = array_merge([
+            'incident_number' => ++$incidentNumber,
+            'occurred_at' => now(),
+            'occurred_timezone' => 'Europe/Prague',
+            'severity' => 'sev3',
+            'incident_status' => 'open',
+            'affected_system' => 'Example system',
+        ], $row);
+    }
+
+    if ($row['kind'] === 'incident_page') {
+        $row = array_merge(['page_type' => 'overview'], $row);
+    }
+
+    if (($row['parent_id'] ?? null) !== null) {
+        $row = array_merge(['parent_kind' => 'incident'], $row);
+    }
+
+    DB::table('knowledge_articles')->insert($row);
 
     return $id;
+}
+
+/**
+ * Inserts one incident row with every incident column filled and returns its id; overrides replace single columns.
+ *
+ * @param  array<string, mixed>  $overrides
+ */
+function knowledgeTablesIncident(array $overrides = []): string
+{
+    return knowledgeTablesArticle(array_merge(['kind' => 'incident', 'title' => 'Example incident'], $overrides));
 }
 
 /**
@@ -298,7 +335,7 @@ describe('articles and versions', function (): void {
         RawSql::expectAllowed(fn () => knowledgeTablesArticle(['client_id' => $own['client'], 'project_id' => $own['project']]));
     });
 
-    it('refuses client_visible without a client, with sensitive, and on a retrospective or a sub-page', function (): void {
+    it('refuses client_visible without a client, with sensitive, and on an incident, a retrospective or a sub-page', function (): void {
         $state = knowledgeTablesState();
         $incident = knowledgeTablesArticle(['kind' => 'incident']);
 
@@ -307,7 +344,7 @@ describe('articles and versions', function (): void {
         RawSql::expectSqlState('23514', fn () => knowledgeTablesArticle(['kind' => 'retrospective', 'client_id' => $state['client'], 'client_visible' => true]));
         RawSql::expectSqlState('23514', fn () => knowledgeTablesArticle(['kind' => 'incident_page', 'parent_id' => $incident, 'client_id' => $state['client'], 'client_visible' => true]));
         RawSql::expectAllowed(fn () => knowledgeTablesArticle(['client_id' => $state['client'], 'client_visible' => true]));
-        RawSql::expectAllowed(fn () => knowledgeTablesArticle(['kind' => 'incident', 'client_id' => $state['client'], 'client_visible' => true]));
+        RawSql::expectSqlState('23514', fn () => knowledgeTablesArticle(['kind' => 'incident', 'client_id' => $state['client'], 'client_visible' => true]));
     });
 
     it('refuses a version row with a blank title, a long title or a body over 100 000 characters', function (): void {
@@ -341,6 +378,106 @@ describe('articles and versions', function (): void {
 
     it('has a Czech label for the incident sub-page kind', function (): void {
         expect(ArticleKind::from('incident_page')->getLabel())->toBe('Podstránka incidentu');
+    });
+});
+
+describe('incident metadata', function (): void {
+    it('stores an incident with all six metadata columns and reads them back through the model', function (): void {
+        $id = knowledgeTablesIncident(['incident_number' => 1, 'severity' => 'sev1', 'incident_status' => 'resolved']);
+
+        $article = app(PartnerContext::class)->runAsSystem(static fn (): KnowledgeArticle => KnowledgeArticle::query()->findOrFail($id));
+
+        expect($article->incident_number)->toBe(1)
+            ->and($article->incidentReference())->toBe('INC-0001')
+            ->and($article->severity)->toBe(IncidentSeverity::Sev1)
+            ->and($article->incident_status)->toBe(IncidentStatus::Resolved)
+            ->and($article->occurred_at)->not->toBeNull()
+            ->and($article->occurred_timezone)->toBe('Europe/Prague')
+            ->and($article->affected_system)->toBe('Example system');
+    });
+
+    it('refuses an incident that lacks any one of the six metadata columns', function (): void {
+        foreach (['incident_number', 'occurred_at', 'occurred_timezone', 'severity', 'incident_status', 'affected_system'] as $column) {
+            RawSql::expectSqlState('23514', fn () => knowledgeTablesIncident([$column => null]));
+        }
+    });
+
+    it('refuses incident metadata on a row of any other kind', function (): void {
+        $values = [
+            'incident_number' => 1,
+            'occurred_at' => now(),
+            'occurred_timezone' => 'Europe/Prague',
+            'severity' => 'sev3',
+            'incident_status' => 'open',
+            'affected_system' => 'Example system',
+        ];
+
+        foreach ($values as $column => $value) {
+            RawSql::expectSqlState('23514', fn () => knowledgeTablesArticle([$column => $value]));
+        }
+    });
+
+    it('refuses a severity, a status, a zone, an affected system and a number outside their rules', function (): void {
+        RawSql::expectSqlState('23514', fn () => knowledgeTablesIncident(['severity' => 'SEV1']));
+        RawSql::expectSqlState('23514', fn () => knowledgeTablesIncident(['severity' => 'sev5']));
+        RawSql::expectSqlState('23514', fn () => knowledgeTablesIncident(['incident_status' => 'pending']));
+        RawSql::expectSqlState('23514', fn () => knowledgeTablesIncident(['occurred_timezone' => 'Europe/Prague; x']));
+        RawSql::expectSqlState('23514', fn () => knowledgeTablesIncident(['occurred_timezone' => '']));
+        RawSql::expectSqlState('23514', fn () => knowledgeTablesIncident(['affected_system' => '   ']));
+        RawSql::expectSqlState('23514', fn () => knowledgeTablesIncident(['affected_system' => str_repeat('a', 201)]));
+        RawSql::expectSqlState('23514', fn () => knowledgeTablesIncident(['incident_number' => 0]));
+
+        foreach (['sev1', 'sev2', 'sev3', 'sev4'] as $severity) {
+            RawSql::expectAllowed(fn () => knowledgeTablesIncident(['severity' => $severity]));
+        }
+
+        foreach (['open', 'resolved', 'closed'] as $status) {
+            RawSql::expectAllowed(fn () => knowledgeTablesIncident(['incident_status' => $status]));
+        }
+
+        RawSql::expectAllowed(fn () => knowledgeTablesIncident(['occurred_timezone' => 'Etc/GMT+1']));
+        RawSql::expectAllowed(fn () => knowledgeTablesIncident(['affected_system' => str_repeat('a', 200)]));
+    });
+
+    it('refuses a duplicate incident number', function (): void {
+        knowledgeTablesIncident(['incident_number' => 77]);
+
+        RawSql::expectSqlState('23505', fn () => knowledgeTablesIncident(['incident_number' => 77]));
+        RawSql::expectAllowed(fn () => knowledgeTablesIncident(['incident_number' => 78]));
+    });
+
+    it('refuses to put an incident into a folder', function (): void {
+        $folder = knowledgeTablesFolder('Example ops');
+
+        RawSql::expectSqlState('23514', fn () => knowledgeTablesIncident(['folder_id' => $folder]));
+    });
+
+    it('names the incident constraints and indexes on the table', function (): void {
+        $constraints = DB::table('pg_constraint')->where('conrelid', DB::raw("'knowledge_articles'::regclass"))->pluck('conname')->all();
+        $indexes = DB::table('pg_indexes')->where('tablename', 'knowledge_articles')->whereRaw('schemaname = current_schema()')->pluck('indexname')->all();
+
+        expect($constraints)->toContain(
+            'knowledge_articles_id_kind_unique',
+            'knowledge_articles_incident_columns_check',
+            'knowledge_articles_incident_null_check',
+            'knowledge_articles_incident_number_check',
+            'knowledge_articles_severity_check',
+            'knowledge_articles_incident_status_check',
+            'knowledge_articles_occurred_timezone_check',
+            'knowledge_articles_affected_system_check',
+            'knowledge_articles_client_visible_general_check',
+        )->and($indexes)->toContain(
+            'knowledge_articles_incident_number_unique',
+            'knowledge_articles_kind_occurred_at_index',
+        );
+    });
+
+    it('shows the number of an incident with four digits and none for another kind', function (): void {
+        $article = new KnowledgeArticle;
+        $article->forceFill(['kind' => ArticleKind::Incident, 'incident_number' => 12345]);
+
+        expect($article->incidentReference())->toBe('INC-12345')
+            ->and((new KnowledgeArticle)->incidentReference())->toBeNull();
     });
 });
 
