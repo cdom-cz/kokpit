@@ -6,7 +6,10 @@ namespace App\Filament\Resources\IncidentResource\Pages;
 
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Filament\Resources\IncidentResource;
+use App\Filament\Resources\IncidentResource\RelationManagers\IncidentActionsRelationManager;
 use App\Filament\Resources\IncidentResource\RelationManagers\IncidentCausesRelationManager;
+use App\Filament\Resources\IncidentResource\RelationManagers\IncidentFollowUpsRelationManager;
+use App\Filament\Resources\IncidentResource\RelationManagers\IncidentTimelineRelationManager;
 use App\Filament\Resources\KnowledgeArticleResource\Pages\ViewKnowledgeArticle;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Components\Livewire;
@@ -34,6 +37,9 @@ final class ViewIncident extends ViewKnowledgeArticle
      */
     private const array SECTIONS = [
         'causes' => IncidentCausesRelationManager::class,
+        'timeline' => IncidentTimelineRelationManager::class,
+        'actions' => IncidentActionsRelationManager::class,
+        'follow_ups' => IncidentFollowUpsRelationManager::class,
     ];
 
     public function getTitle(): string

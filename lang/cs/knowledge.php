@@ -535,6 +535,10 @@ return [
             'follow_ups' => 'Zatím žádný následný úkol',
         ],
 
+        'filters' => [
+            'overdue' => 'Po termínu',
+        ],
+
         'notifications' => [
             'added' => 'Záznam přidán',
             'saved' => 'Záznam uložen',
