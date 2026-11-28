@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 use App\Domain\Identity\Models\User;
 use App\Domain\Knowledge\Enums\ArticleKind;
+use App\Domain\Knowledge\Enums\IncidentPageType;
+use App\Domain\Knowledge\Enums\IncidentSeverity;
+use App\Domain\Knowledge\Enums\IncidentStatus;
 use App\Domain\Knowledge\Enums\RedactionScope;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Knowledge\Models\KnowledgeArticleImage;
@@ -28,15 +31,19 @@ use Tests\Support\Uuids;
  */
 
 /**
- * Inserts one article row with valid defaults and returns its id; overrides replace single columns.
+ * Inserts one article row with valid defaults and returns its id; overrides replace single columns. A row of kind
+ * incident gets the six incident columns, a sub-page its page type, and any row with a parent its parent kind, unless
+ * the caller gives them (Phase 21 constraints; fictional values).
  *
  * @param  array<string, mixed>  $overrides
  */
 function knowledgeTablesArticle(array $overrides = []): string
 {
+    static $incidentNumber = 900000;
+
     $id = (string) Str::uuid7();
 
-    DB::table('knowledge_articles')->insert(array_merge([
+    $row = array_merge([
         'id' => $id,
         'kind' => 'general',
         'title' => 'Example runbook',
@@ -45,9 +52,60 @@ function knowledgeTablesArticle(array $overrides = []): string
         'edited_at' => now(),
         'created_at' => now(),
         'updated_at' => now(),
-    ], $overrides));
+    ], $overrides);
+
+    if ($row['kind'] === 'incident') {
+        $row = array_merge([
+            'incident_number' => ++$incidentNumber,
+            'occurred_at' => now(),
+            'occurred_timezone' => 'Europe/Prague',
+            'severity' => 'sev3',
+            'incident_status' => 'open',
+            'affected_system' => 'Example system',
+        ], $row);
+    }
+
+    if ($row['kind'] === 'incident_page') {
+        $row = array_merge(['page_type' => 'overview'], $row);
+    }
+
+    if (($row['parent_id'] ?? null) !== null) {
+        $row = array_merge(['parent_kind' => 'incident'], $row);
+    }
+
+    DB::table('knowledge_articles')->insert($row);
 
     return $id;
+}
+
+/**
+ * Inserts one incident row with every incident column filled and returns its id; overrides replace single columns.
+ *
+ * @param  array<string, mixed>  $overrides
+ */
+function knowledgeTablesIncident(array $overrides = []): string
+{
+    return knowledgeTablesArticle(array_merge(['kind' => 'incident', 'title' => 'Example incident'], $overrides));
+}
+
+/**
+ * Inserts one incident sub-page of the given hub and returns its id; overrides replace single columns.
+ *
+ * @param  array<string, mixed>  $overrides
+ */
+function knowledgeTablesIncidentPage(string $hubId, array $overrides = []): string
+{
+    return knowledgeTablesArticle(array_merge(['kind' => 'incident_page', 'parent_id' => $hubId, 'title' => 'Example page'], $overrides));
+}
+
+/**
+ * Inserts one retrospective of the project and returns its id; overrides replace single columns.
+ *
+ * @param  array<string, mixed>  $overrides
+ */
+function knowledgeTablesRetrospective(string $clientId, string $projectId, array $overrides = []): string
+{
+    return knowledgeTablesArticle(array_merge(['kind' => 'retrospective', 'client_id' => $clientId, 'project_id' => $projectId, 'title' => 'Example retrospective'], $overrides));
 }
 
 /**
@@ -298,7 +356,7 @@ describe('articles and versions', function (): void {
         RawSql::expectAllowed(fn () => knowledgeTablesArticle(['client_id' => $own['client'], 'project_id' => $own['project']]));
     });
 
-    it('refuses client_visible without a client, with sensitive, and on a retrospective or a sub-page', function (): void {
+    it('refuses client_visible without a client, with sensitive, and on an incident, a retrospective or a sub-page', function (): void {
         $state = knowledgeTablesState();
         $incident = knowledgeTablesArticle(['kind' => 'incident']);
 
@@ -307,7 +365,7 @@ describe('articles and versions', function (): void {
         RawSql::expectSqlState('23514', fn () => knowledgeTablesArticle(['kind' => 'retrospective', 'client_id' => $state['client'], 'client_visible' => true]));
         RawSql::expectSqlState('23514', fn () => knowledgeTablesArticle(['kind' => 'incident_page', 'parent_id' => $incident, 'client_id' => $state['client'], 'client_visible' => true]));
         RawSql::expectAllowed(fn () => knowledgeTablesArticle(['client_id' => $state['client'], 'client_visible' => true]));
-        RawSql::expectAllowed(fn () => knowledgeTablesArticle(['kind' => 'incident', 'client_id' => $state['client'], 'client_visible' => true]));
+        RawSql::expectSqlState('23514', fn () => knowledgeTablesArticle(['kind' => 'incident', 'client_id' => $state['client'], 'client_visible' => true]));
     });
 
     it('refuses a version row with a blank title, a long title or a body over 100 000 characters', function (): void {
@@ -341,6 +399,216 @@ describe('articles and versions', function (): void {
 
     it('has a Czech label for the incident sub-page kind', function (): void {
         expect(ArticleKind::from('incident_page')->getLabel())->toBe('Podstránka incidentu');
+    });
+});
+
+describe('incident metadata', function (): void {
+    it('stores an incident with all six metadata columns and reads them back through the model', function (): void {
+        $id = knowledgeTablesIncident(['incident_number' => 1, 'severity' => 'sev1', 'incident_status' => 'resolved']);
+
+        $article = app(PartnerContext::class)->runAsSystem(static fn (): KnowledgeArticle => KnowledgeArticle::query()->findOrFail($id));
+
+        expect($article->incident_number)->toBe(1)
+            ->and($article->incidentReference())->toBe('INC-0001')
+            ->and($article->severity)->toBe(IncidentSeverity::Sev1)
+            ->and($article->incident_status)->toBe(IncidentStatus::Resolved)
+            ->and($article->occurred_at)->not->toBeNull()
+            ->and($article->occurred_timezone)->toBe('Europe/Prague')
+            ->and($article->affected_system)->toBe('Example system');
+    });
+
+    it('refuses an incident that lacks any one of the six metadata columns', function (): void {
+        foreach (['incident_number', 'occurred_at', 'occurred_timezone', 'severity', 'incident_status', 'affected_system'] as $column) {
+            RawSql::expectSqlState('23514', fn () => knowledgeTablesIncident([$column => null]));
+        }
+    });
+
+    it('refuses incident metadata on a row of any other kind', function (): void {
+        $values = [
+            'incident_number' => 1,
+            'occurred_at' => now(),
+            'occurred_timezone' => 'Europe/Prague',
+            'severity' => 'sev3',
+            'incident_status' => 'open',
+            'affected_system' => 'Example system',
+        ];
+
+        foreach ($values as $column => $value) {
+            RawSql::expectSqlState('23514', fn () => knowledgeTablesArticle([$column => $value]));
+        }
+    });
+
+    it('refuses a severity, a status, a zone, an affected system and a number outside their rules', function (): void {
+        RawSql::expectSqlState('23514', fn () => knowledgeTablesIncident(['severity' => 'SEV1']));
+        RawSql::expectSqlState('23514', fn () => knowledgeTablesIncident(['severity' => 'sev5']));
+        RawSql::expectSqlState('23514', fn () => knowledgeTablesIncident(['incident_status' => 'pending']));
+        RawSql::expectSqlState('23514', fn () => knowledgeTablesIncident(['occurred_timezone' => 'Europe/Prague; x']));
+        RawSql::expectSqlState('23514', fn () => knowledgeTablesIncident(['occurred_timezone' => '']));
+        RawSql::expectSqlState('23514', fn () => knowledgeTablesIncident(['affected_system' => '   ']));
+        RawSql::expectSqlState('23514', fn () => knowledgeTablesIncident(['affected_system' => str_repeat('a', 201)]));
+        RawSql::expectSqlState('23514', fn () => knowledgeTablesIncident(['incident_number' => 0]));
+
+        foreach (['sev1', 'sev2', 'sev3', 'sev4'] as $severity) {
+            RawSql::expectAllowed(fn () => knowledgeTablesIncident(['severity' => $severity]));
+        }
+
+        foreach (['open', 'resolved', 'closed'] as $status) {
+            RawSql::expectAllowed(fn () => knowledgeTablesIncident(['incident_status' => $status]));
+        }
+
+        RawSql::expectAllowed(fn () => knowledgeTablesIncident(['occurred_timezone' => 'Etc/GMT+1']));
+        RawSql::expectAllowed(fn () => knowledgeTablesIncident(['affected_system' => str_repeat('a', 200)]));
+    });
+
+    it('refuses a duplicate incident number', function (): void {
+        knowledgeTablesIncident(['incident_number' => 77]);
+
+        RawSql::expectSqlState('23505', fn () => knowledgeTablesIncident(['incident_number' => 77]));
+        RawSql::expectAllowed(fn () => knowledgeTablesIncident(['incident_number' => 78]));
+    });
+
+    it('refuses to put an incident into a folder', function (): void {
+        $folder = knowledgeTablesFolder('Example ops');
+
+        RawSql::expectSqlState('23514', fn () => knowledgeTablesIncident(['folder_id' => $folder]));
+    });
+
+    it('names the incident constraints and indexes on the table', function (): void {
+        $constraints = DB::table('pg_constraint')->where('conrelid', DB::raw("'knowledge_articles'::regclass"))->pluck('conname')->all();
+        $indexes = DB::table('pg_indexes')->where('tablename', 'knowledge_articles')->whereRaw('schemaname = current_schema()')->pluck('indexname')->all();
+
+        expect($constraints)->toContain(
+            'knowledge_articles_id_kind_unique',
+            'knowledge_articles_incident_columns_check',
+            'knowledge_articles_incident_null_check',
+            'knowledge_articles_incident_number_check',
+            'knowledge_articles_severity_check',
+            'knowledge_articles_incident_status_check',
+            'knowledge_articles_occurred_timezone_check',
+            'knowledge_articles_affected_system_check',
+            'knowledge_articles_client_visible_general_check',
+        )->and($indexes)->toContain(
+            'knowledge_articles_incident_number_unique',
+            'knowledge_articles_kind_occurred_at_index',
+        );
+    });
+
+    it('shows the number of an incident with four digits and none for another kind', function (): void {
+        $article = new KnowledgeArticle;
+        $article->forceFill(['kind' => ArticleKind::Incident, 'incident_number' => 12345]);
+
+        expect($article->incidentReference())->toBe('INC-12345')
+            ->and((new KnowledgeArticle)->incidentReference())->toBeNull();
+    });
+});
+
+describe('incident sub-pages and retrospectives', function (): void {
+    it('stores many sub-pages of one type under an incident and reads the type and the pages through the model', function (): void {
+        $hub = knowledgeTablesIncident();
+        $first = knowledgeTablesIncidentPage($hub, ['page_type' => 'report']);
+        $second = knowledgeTablesIncidentPage($hub, ['page_type' => 'report']);
+        knowledgeTablesArticle(['title' => 'Example other article']);
+
+        [$pages, $type] = app(PartnerContext::class)->runAsSystem(static function () use ($hub, $first): array {
+            return [
+                KnowledgeArticle::query()->findOrFail($hub)->pages()->pluck('id')->all(),
+                KnowledgeArticle::query()->findOrFail($first)->page_type,
+            ];
+        });
+
+        expect($pages)->toEqualCanonicalizing([$first, $second])
+            ->and($type)->toBe(IncidentPageType::Report);
+    });
+
+    it('accepts each of the six page types and refuses any other', function (): void {
+        $hub = knowledgeTablesIncident();
+
+        foreach (['overview', 'report', 'changes', 'runbook', 'monitoring', 'tasks'] as $type) {
+            RawSql::expectAllowed(fn () => knowledgeTablesIncidentPage($hub, ['page_type' => $type]));
+        }
+
+        RawSql::expectSqlState('23514', fn () => knowledgeTablesIncidentPage($hub, ['page_type' => 'summary']));
+        RawSql::expectSqlState('23514', fn () => knowledgeTablesIncidentPage($hub, ['page_type' => 'Report']));
+    });
+
+    it('refuses a sub-page without a page type, a page type on any other kind and a sub-page with a client or a project', function (): void {
+        $hub = knowledgeTablesIncident();
+        $state = knowledgeTablesState();
+
+        RawSql::expectSqlState('23514', fn () => knowledgeTablesIncidentPage($hub, ['page_type' => null]));
+        RawSql::expectSqlState('23514', fn () => knowledgeTablesArticle(['page_type' => 'overview']));
+        RawSql::expectSqlState('23514', fn () => knowledgeTablesIncident(['page_type' => 'overview']));
+        RawSql::expectSqlState('23514', fn () => knowledgeTablesIncidentPage($hub, ['client_id' => $state['client']]));
+        RawSql::expectSqlState('23514', fn () => knowledgeTablesIncidentPage($hub, ['client_id' => $state['client'], 'project_id' => $state['project']]));
+    });
+
+    it('refuses a parent that is not an incident through the composite foreign key', function (): void {
+        $general = knowledgeTablesArticle();
+        $retrospective = knowledgeTablesRetrospective(...array_values(knowledgeTablesState()));
+
+        RawSql::expectSqlState('23503', fn () => knowledgeTablesIncidentPage($general));
+        RawSql::expectSqlState('23503', fn () => knowledgeTablesIncidentPage($retrospective));
+        RawSql::expectSqlState('23503', fn () => knowledgeTablesIncidentPage((string) Str::uuid7()));
+    });
+
+    it('refuses a parent kind without a parent and a parent kind other than incident', function (): void {
+        $hub = knowledgeTablesIncident();
+        $general = knowledgeTablesArticle();
+
+        RawSql::expectSqlState('23514', fn () => knowledgeTablesArticle(['parent_kind' => 'incident']));
+        RawSql::expectSqlState('23514', fn () => knowledgeTablesIncidentPage($hub, ['parent_kind' => null]));
+        RawSql::expectSqlState('23514', fn () => knowledgeTablesIncidentPage($general, ['parent_kind' => 'general']));
+        RawSql::expectSqlState('23514', fn () => knowledgeTablesIncidentPage($hub, ['parent_kind' => 'incident_page']));
+    });
+
+    it('refuses to delete an incident that has a sub-page', function (): void {
+        $hub = knowledgeTablesIncident();
+        knowledgeTablesIncidentPage($hub);
+
+        RawSql::expectSqlState('23001', fn () => DB::table('knowledge_articles')->where('id', $hub)->delete());
+    });
+
+    it('refuses a retrospective without a project', function (): void {
+        $state = knowledgeTablesState();
+
+        RawSql::expectSqlState('23514', fn () => knowledgeTablesArticle(['kind' => 'retrospective']));
+        RawSql::expectSqlState('23514', fn () => knowledgeTablesArticle(['kind' => 'retrospective', 'client_id' => $state['client']]));
+        RawSql::expectAllowed(fn () => knowledgeTablesRetrospective($state['client'], $state['project']));
+    });
+
+    it('allows one live retrospective per project and lets an archived one step aside', function (): void {
+        $own = knowledgeTablesState();
+        $other = knowledgeTablesState();
+
+        $archived = knowledgeTablesRetrospective($own['client'], $own['project'], ['deleted_at' => now()]);
+        knowledgeTablesRetrospective($own['client'], $own['project']);
+
+        RawSql::expectSqlState('23505', fn () => knowledgeTablesRetrospective($own['client'], $own['project']));
+        RawSql::expectSqlState('23505', fn () => DB::table('knowledge_articles')->where('id', $archived)->update(['deleted_at' => null]));
+        RawSql::expectAllowed(fn () => knowledgeTablesRetrospective($other['client'], $other['project']));
+        RawSql::expectAllowed(fn () => knowledgeTablesRetrospective($own['client'], $own['project'], ['deleted_at' => now()]));
+    });
+
+    it('refuses client_visible on a sub-page and a retrospective', function (): void {
+        $hub = knowledgeTablesIncident();
+        $state = knowledgeTablesState();
+
+        RawSql::expectSqlState('23514', fn () => knowledgeTablesIncidentPage($hub, ['client_visible' => true]));
+        RawSql::expectSqlState('23514', fn () => knowledgeTablesRetrospective($state['client'], $state['project'], ['client_visible' => true]));
+    });
+
+    it('names the sub-page and retrospective constraints and indexes on the table', function (): void {
+        $constraints = DB::table('pg_constraint')->where('conrelid', DB::raw("'knowledge_articles'::regclass"))->pluck('conname')->all();
+        $indexes = DB::table('pg_indexes')->where('tablename', 'knowledge_articles')->whereRaw('schemaname = current_schema()')->pluck('indexname')->all();
+
+        expect($constraints)->toContain(
+            'knowledge_articles_page_type_check',
+            'knowledge_articles_page_type_value_check',
+            'knowledge_articles_parent_kind_check',
+            'knowledge_articles_parent_kind_fk',
+            'knowledge_articles_page_links_check',
+            'knowledge_articles_retrospective_project_check',
+        )->and($indexes)->toContain('knowledge_articles_one_live_retrospective');
     });
 });
 

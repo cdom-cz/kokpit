@@ -8,6 +8,9 @@ use App\Domain\Audit\LoggedAttributes;
 use App\Domain\Audit\LogsAllowlistedActivity;
 use App\Domain\Clients\Models\Client;
 use App\Domain\Knowledge\Enums\ArticleKind;
+use App\Domain\Knowledge\Enums\IncidentPageType;
+use App\Domain\Knowledge\Enums\IncidentSeverity;
+use App\Domain\Knowledge\Enums\IncidentStatus;
 use App\Domain\Projects\Models\Project;
 use App\Domain\Shared\Auth\DeniesPartners;
 use App\Domain\Shared\Auth\PartnerIsolated;
@@ -32,6 +35,10 @@ use Spatie\Tags\HasTags;
  * body are never logged, because an article may hold anything an Admin pastes into it, including
  * what the secret guard only warns about.
  *
+ * Phase 21 adds the incident metadata (number, time and zone, severity, status, affected system), the page type of an
+ * incident sub-page and the kind of its parent. Only the number, the time, the zone, the severity, the status and the
+ * page type are logged: the affected system is free text and stays out of the log like a title or a body.
+ *
  * The article carries tags of the type `knowledge` (ORG-03). No tag name is ever written to the activity log:
  * tags are not in the allowlist, and the article row does not change when a tag is attached.
  *
@@ -53,6 +60,14 @@ use Spatie\Tags\HasTags;
  * @property string|null $client_id
  * @property string|null $project_id
  * @property bool $client_visible
+ * @property int|null $incident_number
+ * @property CarbonImmutable|null $occurred_at
+ * @property string|null $occurred_timezone
+ * @property IncidentSeverity|null $severity
+ * @property IncidentStatus|null $incident_status
+ * @property string|null $affected_system
+ * @property IncidentPageType|null $page_type
+ * @property string|null $parent_kind
  * @property CarbonImmutable|null $deleted_at
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
@@ -65,6 +80,12 @@ use Spatie\Tags\HasTags;
     'client_visible',
     'sensitive',
     'version_no',
+    'incident_number',
+    'occurred_at',
+    'occurred_timezone',
+    'severity',
+    'incident_status',
+    'page_type',
 ])]
 final class KnowledgeArticle extends KokpitModel implements PartnerIsolated
 {
@@ -129,6 +150,17 @@ final class KnowledgeArticle extends KokpitModel implements PartnerIsolated
     }
 
     /**
+     * The sub-pages of an incident hub (kind incident_page), archived ones excluded, in no particular order: the hub
+     * orders them by IncidentPageType::sortOrder(). Empty for any other kind.
+     *
+     * @return HasMany<KnowledgeArticle, $this>
+     */
+    public function pages(): HasMany
+    {
+        return $this->hasMany(self::class, 'parent_id')->where('kind', ArticleKind::IncidentPage->value);
+    }
+
+    /**
      * @return BelongsTo<Client, $this>
      */
     public function client(): BelongsTo
@@ -145,6 +177,15 @@ final class KnowledgeArticle extends KokpitModel implements PartnerIsolated
     }
 
     /**
+     * The number of an incident as shown to the Admin, INC-0001 (D-07); null for any other kind. A number above 9999
+     * prints five digits.
+     */
+    public function incidentReference(): ?string
+    {
+        return $this->incident_number === null ? null : sprintf('INC-%04d', $this->incident_number);
+    }
+
+    /**
      * @return array<string, string>
      */
     protected function casts(): array
@@ -156,6 +197,11 @@ final class KnowledgeArticle extends KokpitModel implements PartnerIsolated
             'version_no' => 'integer',
             'redaction_no' => 'integer',
             'edited_at' => 'immutable_datetime',
+            'incident_number' => 'integer',
+            'occurred_at' => 'immutable_datetime',
+            'severity' => IncidentSeverity::class,
+            'incident_status' => IncidentStatus::class,
+            'page_type' => IncidentPageType::class,
         ];
     }
 }
