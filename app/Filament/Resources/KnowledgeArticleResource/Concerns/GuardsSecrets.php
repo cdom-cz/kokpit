@@ -111,14 +111,34 @@ trait GuardsSecrets
                 continue;
             }
 
-            $rule = trans()->string('knowledge.guard.rules.'.$finding['rule']);
-
-            $lines[] = $finding['line'] > 0
-                ? trans()->string('knowledge.guard.finding', ['rule' => $rule, 'line' => $finding['line']])
-                : trans()->string('knowledge.guard.finding_without_line', ['rule' => $rule]);
+            $lines[] = $this->guardFindingText($finding['rule'], $finding['line']);
         }
 
         return $lines;
+    }
+
+    /**
+     * The text of one finding line of a callout. `$rule` is the rule key and `$line` the 1-based line of the normalised
+     * body (0 when the finding has none). A screen whose form shows the body in several parts overrides this hook to name
+     * the part; the default is the one-body wording of the general article.
+     */
+    protected function guardFindingText(string $rule, int $line): string
+    {
+        $label = trans()->string('knowledge.guard.rules.'.$rule);
+
+        return $line > 0
+            ? trans()->string('knowledge.guard.finding', ['rule' => $label, 'line' => $line])
+            : trans()->string('knowledge.guard.finding_without_line', ['rule' => $label]);
+    }
+
+    /**
+     * The body the save-anyway acknowledgment is bound to: the text the save would scan, before normalisation. The
+     * default is the body field of the form; a screen that composes its body from several fields overrides this hook.
+     * An oversized or unusable body is returned as given or as an empty string, never parsed here.
+     */
+    protected function guardedBody(): string
+    {
+        return is_array($this->data) && is_string($this->data['body'] ?? null) ? $this->data['body'] : '';
     }
 
     #[Unexposed]
@@ -142,7 +162,7 @@ trait GuardsSecrets
      */
     public function saveAnyway(): void
     {
-        $body = is_array($this->data) && is_string($this->data['body'] ?? null) ? $this->data['body'] : '';
+        $body = $this->guardedBody();
 
         $this->acknowledgeThisSave = $this->refusedBodyHash !== null
             && mb_strlen($body) <= KnowledgeArticle::MAX_BODY_LENGTH

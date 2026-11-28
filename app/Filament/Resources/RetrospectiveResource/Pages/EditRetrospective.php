@@ -8,6 +8,7 @@ use App\Domain\Knowledge\Actions\ArticleInput;
 use App\Domain\Knowledge\Actions\SaveArticle;
 use App\Domain\Knowledge\Exceptions\InvalidRetrospectiveSection;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
+use App\Domain\Knowledge\Support\MarkdownNormaliser;
 use App\Domain\Knowledge\Support\RetrospectiveSections;
 use App\Filament\Resources\KnowledgeArticleResource\Pages\EditKnowledgeArticle;
 use App\Filament\Resources\RetrospectiveResource;
@@ -30,6 +31,14 @@ use Illuminate\Validation\ValidationException;
 final class EditRetrospective extends EditKnowledgeArticle
 {
     protected static string $resource = RetrospectiveResource::class;
+
+    /**
+     * The composed body and its normalised form of the last mapping of a finding line, so several findings of one
+     * request normalise the body once. Never a Livewire property.
+     *
+     * @var array{0: string, 1: string}|null
+     */
+    private ?array $guardBodyCache = null;
 
     /**
      * The form state of the opened retrospective: the title, the toggle and the four section texts.
@@ -79,6 +88,60 @@ final class EditRetrospective extends EditKnowledgeArticle
 
             throw $exception;
         }
+    }
+
+    /**
+     * The body the save-anyway acknowledgment is bound to: the composed body of the four texts of the form, the very
+     * body {@see self::articleInput()} hands to the save. Empty when the texts cannot be composed (a refused section or
+     * an oversized text), so no acknowledgment can match and the save refuses the section instead (SEC-01, D-17).
+     */
+    protected function guardedBody(): string
+    {
+        $texts = RetrospectiveResource::sectionTexts(is_array($this->data) ? $this->data : []);
+
+        // Counted before anything is parsed: a public call with an oversized text never reaches the parser (T-18-52).
+        if (RetrospectiveResource::sectionsTooLong($texts)) {
+            return '';
+        }
+
+        try {
+            return RetrospectiveSections::compose($texts);
+        } catch (InvalidRetrospectiveSection) {
+            return '';
+        }
+    }
+
+    /**
+     * A finding line that names the section and the line inside it. The guard reports lines of the normalised body, so
+     * the line is mapped on the normalised composed body; a finding that cannot be placed keeps the general wording.
+     */
+    protected function guardFindingText(string $rule, int $line): string
+    {
+        $located = $line > 0 ? RetrospectiveSections::locate($this->normalisedGuardBody(), $line) : null;
+
+        if ($located === null || $located['line'] < 1) {
+            return parent::guardFindingText($rule, $line);
+        }
+
+        return trans()->string('knowledge.retrospectives.guard.finding', [
+            'rule' => trans()->string('knowledge.guard.rules.'.$rule),
+            'section' => trans()->string('knowledge.retrospectives.sections.'.$located['section']),
+            'line' => $located['line'],
+        ]);
+    }
+
+    /**
+     * The normalised composed body of the form, for the mapping of finding lines; kept for the rest of the request.
+     */
+    private function normalisedGuardBody(): string
+    {
+        $composed = $this->guardedBody();
+
+        if ($this->guardBodyCache === null || $this->guardBodyCache[0] !== $composed) {
+            $this->guardBodyCache = [$composed, app(MarkdownNormaliser::class)->normalise($composed)];
+        }
+
+        return $this->guardBodyCache[1];
     }
 
     /**

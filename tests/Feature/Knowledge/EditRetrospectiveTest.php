@@ -11,6 +11,8 @@ use App\Domain\Knowledge\Support\RetrospectiveSections;
 use App\Domain\Projects\Actions\CreateProject;
 use App\Domain\Projects\Models\Project;
 use App\Domain\Shared\Auth\PartnerContext;
+use App\Domain\Shared\Models\Activity;
+use App\Filament\Resources\KnowledgeArticleResource\Pages\EditKnowledgeArticle;
 use App\Filament\Resources\RetrospectiveResource;
 use App\Filament\Resources\RetrospectiveResource\Pages\EditRetrospective;
 use App\Filament\Resources\RetrospectiveResource\Pages\ListRetrospectives;
@@ -20,6 +22,7 @@ use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use Tests\Support\Canary;
 use Tests\Support\KnowledgeFixtures;
+use Tests\Support\SecretFixtures;
 
 /*
  * The edit screen of a retrospective (RETRO-02, D-17, D-19): four editors over the one stored body, saved through the
@@ -271,4 +274,214 @@ it('answers a Partner with 403 on the edit URL, with and without a client, while
         expect($content)->not->toContain(Canary::canary('retrospective_edit_title'))
             ->and($content)->not->toContain(Canary::canary('retrospective_edit_body'));
     }
+});
+
+/**
+ * The guard callouts of the rendered page (heading, body text and findings), as one string. The editor state sits in
+ * the Livewire snapshot of the page, so only the callouts are cut out before a search for a secret.
+ */
+function editRetrospectiveCalloutHtml(string $html): string
+{
+    preg_match_all('#<[^>]*data-kokpit-guard.*?</ul>#s', $html, $matches);
+
+    return implode("\n", $matches[0]);
+}
+
+/**
+ * The number of `secret_acknowledged` activity rows, read without the Partner scope.
+ */
+function editRetrospectiveAcknowledgments(): int
+{
+    return editRetrospectiveSystem(static fn (): int => Activity::query()->where('event', 'secret_acknowledged')->count());
+}
+
+dataset('retrospective section refusals', [
+    'a fixed heading in Co jsme se naučili' => ['learned', "Example text before\n## Co se povedlo\nExample text after", 'Sekce nesmí obsahovat řádek s nadpisem některé sekce.'],
+    'an unclosed fence in Co se povedlo' => ['went_well', "Example text before\n```php\necho 'example';", 'Sekce obsahuje neuzavřený blok kódu. Uzavřete ho.'],
+    'a NUL byte in Co udělat lépe' => ['do_better', "Example text\0with a NUL byte", 'Text obsahuje neplatný znak (NUL). Odstraňte ho a uložte znovu.'],
+]);
+
+it('refuses a section that cannot be composed under its own editor and saves nothing', function (string $section, string $text, string $message): void {
+    $retrospective = editRetrospectiveMake();
+    $stored = editRetrospectiveRow($retrospective->getKey())->body_md;
+
+    editRetrospectivePage($retrospective)
+        ->fillForm(['section_'.$section => $text])
+        ->call('save')
+        ->assertHasFormErrors(['section_'.$section])
+        ->assertSee($message)
+        ->assertNoRedirect()
+        ->assertSet('data.section_'.$section, $text)
+        ->assertNotNotified();
+
+    expect(editRetrospectiveRow($retrospective->getKey())->body_md)->toBe($stored)
+        ->and(editRetrospectiveRow($retrospective->getKey())->version_no)->toBe(1)
+        ->and(editRetrospectiveVersionCount($retrospective->getKey()))->toBe(1);
+})->with('retrospective section refusals');
+
+it('refuses a body over the limit under the longest section, also when only the headings push it over', function (): void {
+    $retrospective = editRetrospectiveMake();
+    $message = 'Retrospektiva je příliš dlouhá; zkraťte některou sekci.';
+
+    // The texts together are over the limit: the cheap check before the parser refuses it.
+    editRetrospectivePage($retrospective)
+        ->fillForm([
+            'section_description' => str_repeat('a', intdiv(KnowledgeArticle::MAX_BODY_LENGTH, 2) + 20),
+            'section_learned' => str_repeat('b', intdiv(KnowledgeArticle::MAX_BODY_LENGTH, 2) + 10),
+        ])
+        ->call('save')
+        ->assertHasFormErrors(['section_description'])
+        ->assertSee($message);
+
+    // The texts alone are within the limit, the composed body with its headings is not: the save path refuses it.
+    editRetrospectivePage($retrospective)
+        ->fillForm([
+            'section_description' => 'Example short text',
+            'section_went_well' => '',
+            'section_learned' => '',
+            'section_do_better' => str_repeat('c', KnowledgeArticle::MAX_BODY_LENGTH - 10),
+        ])
+        ->call('save')
+        ->assertHasFormErrors(['section_do_better'])
+        ->assertSee($message);
+
+    expect(editRetrospectiveRow($retrospective->getKey())->version_no)->toBe(1)
+        ->and(editRetrospectiveVersionCount($retrospective->getKey()))->toBe(1);
+});
+
+it('shows the refusal of a section in the preview instead of a preview', function (): void {
+    $retrospective = editRetrospectiveMake();
+
+    editRetrospectivePage($retrospective)
+        ->fillForm(['section_learned' => "Example text\n## Co udělat lépe"])
+        ->set('activeTab', 'preview')
+        ->assertSee('Co jsme se naučili: Sekce nesmí obsahovat řádek s nadpisem některé sekce.')
+        ->fillForm(['section_learned' => 'Example fixed text'])
+        ->assertSee('Example fixed text')
+        ->assertDontSee('Sekce nesmí obsahovat');
+});
+
+it('refuses a Blocking secret in a section and names the section and the line inside it', function (): void {
+    $retrospective = editRetrospectiveMake();
+    $stored = editRetrospectiveRow($retrospective->getKey())->body_md;
+    $secret = SecretFixtures::stripeLiveSecret();
+    $text = SecretFixtures::bodyWith($secret, 2);
+
+    $page = editRetrospectivePage($retrospective)
+        ->fillForm(['section_learned' => $text])
+        ->call('save')
+        ->assertHasNoFormErrors()
+        ->assertSee('Text obsahuje tajný údaj a nelze ho uložit')
+        ->assertSee('Token Stripe — sekce „Co jsme se naučili“, řádek 2')
+        ->assertDontSee('Uložit článek i přesto')
+        ->assertSet('data.section_learned', $text)
+        ->assertNotNotified();
+
+    $callouts = editRetrospectiveCalloutHtml($page->html());
+
+    expect($callouts)->toContain('role="alert"')
+        ->and($page->instance()->canSaveAnyway())->toBeFalse()
+        ->and(editRetrospectiveRow($retrospective->getKey())->body_md)->toBe($stored)
+        ->and(editRetrospectiveVersionCount($retrospective->getKey()))->toBe(1);
+
+    foreach (SecretFixtures::needles($secret) as $needle) {
+        expect($callouts)->not->toContain($needle);
+    }
+});
+
+it('names the first section for a finding on its first line', function (): void {
+    $retrospective = editRetrospectiveMake();
+
+    editRetrospectivePage($retrospective)
+        ->fillForm(['section_description' => SecretFixtures::bodyWith(SecretFixtures::awsAccessKey(), 1)])
+        ->call('save')
+        ->assertSee('Přístupový klíč AWS — sekce „Popis a výstup“, řádek 1');
+
+    expect(editRetrospectiveVersionCount($retrospective->getKey()))->toBe(1);
+});
+
+it('offers save anyway for an Ambiguous finding, saves exactly the refused texts and marks the retrospective sensitive', function (): void {
+    $retrospective = editRetrospectiveMake();
+    $text = SecretFixtures::bodyWith(SecretFixtures::passwordAssignment(), 2);
+
+    $page = editRetrospectivePage($retrospective)
+        ->fillForm(['section_do_better' => $text])
+        ->call('save')
+        ->assertSee('Text může obsahovat tajný údaj')
+        ->assertSee('Možné heslo (password=) — sekce „Co udělat lépe“, řádek 2')
+        ->assertSee('Uložit článek i přesto')
+        ->assertNotNotified();
+
+    expect(editRetrospectiveVersionCount($retrospective->getKey()))->toBe(1)
+        ->and(editRetrospectiveAcknowledgments())->toBe(0);
+
+    $page->call('saveAnyway')
+        ->assertHasNoFormErrors()
+        ->assertNotified('Článek byl uložen jako verze 2 a označen jako citlivý');
+
+    $row = editRetrospectiveRow($retrospective->getKey());
+
+    expect($row->version_no)->toBe(2)
+        ->and($row->sensitive)->toBeTrue()
+        ->and(RetrospectiveSections::parse((string) $row->body_md)['do_better'])->toBe($text)
+        ->and(editRetrospectiveAcknowledgments())->toBe(1);
+});
+
+it('voids the acknowledgment when any section changes and scans the new texts again', function (): void {
+    $retrospective = editRetrospectiveMake();
+
+    $page = editRetrospectivePage($retrospective)
+        ->fillForm(['section_do_better' => SecretFixtures::bodyWith(SecretFixtures::passwordAssignment(), 2)])
+        ->call('save')
+        ->assertSee('Uložit článek i přesto');
+
+    // Another section changes: the same finding stands, but nothing is acknowledged.
+    $page->fillForm(['section_went_well' => 'Example changed went well text'])
+        ->call('saveAnyway')
+        ->assertSee('Možné heslo (password=) — sekce „Co udělat lépe“, řádek 2');
+
+    expect(editRetrospectiveVersionCount($retrospective->getKey()))->toBe(1)
+        ->and(editRetrospectiveAcknowledgments())->toBe(0);
+
+    // The refused section changes to another finding: the acknowledgment never carries over.
+    $page->call('save')
+        ->assertSee('Uložit článek i přesto');
+
+    $page->fillForm(['section_do_better' => SecretFixtures::bodyWith(SecretFixtures::highEntropyString(), 4)])
+        ->call('saveAnyway')
+        ->assertSee('Dlouhý náhodný řetězec — sekce „Co udělat lépe“, řádek 4');
+
+    expect(editRetrospectiveVersionCount($retrospective->getKey()))->toBe(1)
+        ->and(editRetrospectiveAcknowledgments())->toBe(0);
+});
+
+it('does not parse an over-long text for the acknowledgment and answers with the length error', function (): void {
+    $retrospective = editRetrospectiveMake();
+
+    $page = editRetrospectivePage($retrospective)
+        ->fillForm(['section_do_better' => SecretFixtures::bodyWith(SecretFixtures::passwordAssignment(), 2)])
+        ->call('save')
+        ->assertSee('Uložit článek i přesto');
+
+    $page->fillForm([
+        'section_description' => str_repeat('a', intdiv(KnowledgeArticle::MAX_BODY_LENGTH, 2) + 20),
+        'section_do_better' => str_repeat('b', intdiv(KnowledgeArticle::MAX_BODY_LENGTH, 2) + 10),
+    ])
+        ->call('saveAnyway')
+        ->assertHasFormErrors(['section_description']);
+
+    expect(editRetrospectiveVersionCount($retrospective->getKey()))->toBe(1)
+        ->and(editRetrospectiveAcknowledgments())->toBe(0);
+});
+
+it('keeps the finding wording of the general article screen unchanged', function (): void {
+    $article = KnowledgeFixtures::article(['title' => 'Example guarded article', 'body_md' => 'Example plain text']);
+
+    $html = Livewire::test(EditKnowledgeArticle::class, ['record' => $article->getRouteKey()])
+        ->fillForm(['body' => SecretFixtures::bodyWith(SecretFixtures::stripeLiveSecret(), 4)])
+        ->call('save')
+        ->assertSee('Token Stripe — řádek 4')
+        ->html();
+
+    expect(editRetrospectiveCalloutHtml($html))->not->toContain('sekce');
 });
