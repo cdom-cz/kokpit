@@ -15,6 +15,10 @@
     <span aria-hidden="true">&middot;</span>
     <span>{{ __('knowledge.meta.edited_at', ['date' => $editedAt]) }}</span>
 
+    @if (($pageTypeLabel ?? null) !== null)
+        <x-filament::badge color="info">{{ $pageTypeLabel }}</x-filament::badge>
+    @endif
+
     @if ($sensitive)
         <x-filament::badge color="warning" icon="heroicon-o-lock-closed">{{ __('knowledge.badges.sensitive') }}</x-filament::badge>
     @endif
