@@ -20,6 +20,7 @@ use App\Domain\Invoicing\Models\InvoiceAdmin;
 use App\Domain\Invoicing\Models\InvoiceItem;
 use App\Domain\Invoicing\Support\CashReceiptPdfUrl;
 use App\Domain\Invoicing\Support\InvoicePdfUrl;
+use App\Domain\Knowledge\Enums\ArticleKind;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Knowledge\Models\KnowledgeArticleImage;
 use App\Domain\Payments\Models\CardPayment;
@@ -972,9 +973,12 @@ final class ChannelProbe
                 return KnowledgeAttachmentController::path($this->walkKnowledgeImage($side)->getKey());
             }
 
-            // The version view of a knowledge article (Phase 19): a Partner is refused before any lookup, so the
-            // number only has to look like a version.
-            if ($parameter === 'version' && $route->getName() === 'filament.admin.resources.knowledge-articles.version') {
+            // The version view of a knowledge article or of an incident (Phases 19 and 21): a Partner is refused before
+            // any lookup, so the number only has to look like a version.
+            if ($parameter === 'version' && in_array($route->getName(), [
+                'filament.admin.resources.knowledge-articles.version',
+                'filament.admin.resources.incidents.version',
+            ], true)) {
                 $parameters['version'] = '1';
 
                 continue;
@@ -1140,6 +1144,7 @@ final class ChannelProbe
                 'invoice' => $invoice,
                 'card' => (string) CardPayment::query()->where('resolution_note', $canary)->firstOrFail()->getKey(),
                 'article' => (string) KnowledgeArticle::query()->where('title', $canary)->firstOrFail()->getKey(),
+                'incident' => CanaryRegistry::canaryArticleId(ArticleKind::Incident, $canary),
             ];
         });
         $a = $find('a');
@@ -1157,6 +1162,7 @@ final class ChannelProbe
             'invoices' => $row(false, 'invoice'),
             'card-payments' => $row(false, 'card'),
             'knowledge-articles' => $row(false, 'article'),
+            'incidents' => $row(false, 'incident'),
             'my-invoices' => $row(true, 'invoice'),
             'my-tasks' => $row(true, 'task'),
         ];
