@@ -126,28 +126,28 @@ Plans:
   3. Admin links an article to a client, a project or both, and the client and project detail pages show a Knowledge tab listing the linked articles
   4. Admin opens an article's version history, views any earlier version read-only and sees the difference between two chosen versions
   5. Restoring an earlier version adds a new version on top (nothing in the history is lost) and passes the secret guard exactly like a save; Admin can redact a secret from a stored version so it no longer appears in that version's view, diff or restore, and the redaction is logged without the value
-**Plans:** 12 plans (4 waves; every Composer, Pest and PHPStan run happens through DDEV after the merge of its wave into the HEAD branch, one process at a time; after the wave 1 merge run `ddev composer require sebastian/diff:^9.0.1` (19-03) and `ddev exec php artisan migrate` first)
+**Plans:** 12/12 plans executed (4 waves; every Composer, Pest and PHPStan run happens through DDEV after the merge of its wave into the HEAD branch, one process at a time; after the wave 1 merge run `ddev composer require sebastian/diff:^9.0.1` (19-03) and `ddev exec php artisan migrate` first)
 
 Plans:
 **Wave 1**
-- [ ] 19-01-PLAN.md — Tracer: one migration (restore marker, redaction counter, append-only redactions table holding only the reason length, setting-gated version immutability function, rollback refused on a non-empty history), redaction model and scope enum, knowledge tags on articles (wave 1)
-- [ ] 19-02-PLAN.md — Fail-closed declarations of the redaction model, shared knowledge fixtures, the complete Phase 19 Czech copy (wave 1, coupled with 19-01)
-- [ ] 19-03-PLAN.md — Diff engine over sebastian/diff (promoted to require through `ddev composer`) with line numbers, context collapse and the owner-approved caps (1,500 rows, 10,000 compared lines, too-large state); the diff component and the Phase 19 stylesheet (wave 1)
+- [x] 19-01-PLAN.md — Tracer: one migration (restore marker, redaction counter, append-only redactions table holding only the reason length, setting-gated version immutability function, rollback refused on a non-empty history), redaction model and scope enum, knowledge tags on articles (wave 1)
+- [x] 19-02-PLAN.md — Fail-closed declarations of the redaction model, shared knowledge fixtures, the complete Phase 19 Czech copy (wave 1, coupled with 19-01)
+- [x] 19-03-PLAN.md — Diff engine over sebastian/diff (promoted to require through `ddev composer`) with line numbers, context collapse and the owner-approved caps (1,500 rows, 10,000 compared lines, too-large state); the diff component and the Phase 19 stylesheet (wave 1)
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 19-04-PLAN.md — SaveArticle seam: required redaction stale token, classification and knowledge tags inside the save transaction, restore marker; edit screen refuses a save after a redaction (wave 2, coupled with 19-12)
-- [ ] 19-05-PLAN.md — Folder Actions (create, rename, move, delete) with cycle, depth and non-empty refusals, and the FolderTree query (wave 2)
-- [ ] 19-06-PLAN.md — Versions table, read-only version view and compare page with sub-navigation; Partner 403 and route walk on the new URLs (wave 2)
-- [ ] 19-07-PLAN.md — Znalosti tabs on client and project pages, Admin only and declared in the Partner matrix (wave 2)
-- [ ] 19-12-PLAN.md — Existing callers of SaveArticle::update() (SaveArticleTest, EditKnowledgeArticleTest, the concurrency worker) moved to the redaction-aware signature (wave 2, coupled with 19-04)
+- [x] 19-04-PLAN.md — SaveArticle seam: required redaction stale token, classification and knowledge tags inside the save transaction, restore marker; edit screen refuses a save after a redaction (wave 2, coupled with 19-12)
+- [x] 19-05-PLAN.md — Folder Actions (create, rename, move, delete) with cycle, depth and non-empty refusals, and the FolderTree query (wave 2)
+- [x] 19-06-PLAN.md — Versions table, read-only version view and compare page with sub-navigation; Partner 403 and route walk on the new URLs (wave 2)
+- [x] 19-07-PLAN.md — Znalosti tabs on client and project pages, Admin only and declared in the Partner matrix (wave 2)
+- [x] 19-12-PLAN.md — Existing callers of SaveArticle::update() (SaveArticleTest, EditKnowledgeArticleTest, the concurrency worker) moved to the redaction-aware signature (wave 2, coupled with 19-04)
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 19-08-PLAN.md — Folder tree panel on the General knowledge list with folder actions, subtree filter, folder and tag columns and the AND tag filter (wave 3)
-- [ ] 19-09-PLAN.md — RestoreVersion through SaveArticle and RedactVersion through the redaction setting (reason validated and discarded, only its length stored), Arch writer map and reason persistence ban, restore-versus-redaction race proof (wave 3)
-- [ ] 19-10-PLAN.md — Zařazení section in the editor (folder, knowledge tags, client then project), create-screen prefill, meta row on the view screen (wave 3)
+- [x] 19-08-PLAN.md — Folder tree panel on the General knowledge list with folder actions, subtree filter, folder and tag columns and the AND tag filter (wave 3)
+- [x] 19-09-PLAN.md — RestoreVersion through SaveArticle and RedactVersion through the redaction setting (reason validated and discarded, only its length stored), Arch writer map and reason persistence ban, restore-versus-redaction race proof (wave 3)
+- [x] 19-10-PLAN.md — Zařazení section in the editor (folder, knowledge tags, client then project), create-screen prefill, meta row on the view screen (wave 3)
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 19-11-PLAN.md — Restore and redaction modals on the version screens, end-to-end proof that a redacted secret is gone from view, diff and restore, CONTRIBUTING hand-over (wave 4)
+- [x] 19-11-PLAN.md — Restore and redaction modals on the version screens, end-to-end proof that a redacted secret is gone from view, diff and restore, CONTRIBUTING hand-over (wave 4)
 **UI hint**: yes
 
 ### Phase 20: Image Attachments
@@ -255,7 +255,7 @@ Phases execute in numeric order: 18 → 19 → 20 → 21 → 22 → 23
 | Phase | Milestone | Plans Complete | Status | Completed |
 |-------|-----------|----------------|--------|-----------|
 | 18. Knowledge Articles and Secret Guard | v1.1 | 14/14 | In Progress | - |
-| 19. Folders, Tags and Version History | v1.1 | 0/12 | Planned | - |
+| 19. Folders, Tags and Version History | v1.1 | 12/12 | In Progress | - |
 | 20. Image Attachments | v1.1 | 11/11 | In Progress | - |
 | 21. Incidents and Retrospectives | v1.1 | 16/16 | In Progress | - |
 | 22. Knowledge Search | v1.1 | 0/TBD | Not started | - |
