@@ -12,7 +12,9 @@ use App\Domain\Projects\Actions\CreateProject;
 use App\Domain\Projects\Models\Project;
 use App\Domain\Shared\Auth\PartnerContext;
 use App\Domain\TimeTracking\Models\TimeEntry;
+use App\Filament\Resources\IncidentResource\Pages\ViewIncident;
 use App\Filament\Resources\KnowledgeArticleResource;
+use App\Filament\Resources\KnowledgeArticleResource\Pages\ViewKnowledgeArticle;
 use App\Filament\Resources\ProjectResource\Pages\ViewProject;
 use App\Filament\Resources\RetrospectiveResource;
 use App\Filament\Resources\RetrospectiveResource\Pages\CompareRetrospectiveVersions;
@@ -464,6 +466,91 @@ it('keeps Zobrazit and Verze in the sub-navigation and Verze active on its own s
         ->toContain(ViewRetrospectiveVersion::getRouteName())
         ->toContain(CompareRetrospectiveVersions::getRouteName())
         ->and(ListRetrospectiveVersions::getRouteName())->toContain('.resources.retrospectives.');
+});
+
+/**
+ * An archived retrospective A and a live retrospective B of one project, in that order (the one-live index allows it).
+ *
+ * @return array{0: KnowledgeArticle, 1: KnowledgeArticle}
+ */
+function retrospectiveScreensArchivedAndLive(): array
+{
+    $project = retrospectiveScreensProject();
+    $archived = KnowledgeFixtures::archived([
+        'kind' => ArticleKind::Retrospective,
+        'title' => 'Example archived first retrospective',
+        'client_id' => $project->client_id,
+        'project_id' => $project->getKey(),
+    ]);
+    $live = KnowledgeFixtures::retrospective($project, ['title' => 'Example live second retrospective']);
+
+    return [$archived, $live];
+}
+
+/**
+ * Whether the stored row is archived.
+ */
+function retrospectiveScreensIsArchived(KnowledgeArticle $article): bool
+{
+    return retrospectiveScreensSystem(static fn (): bool => KnowledgeArticle::query()->withTrashed()->findOrFail($article->getKey())->trashed());
+}
+
+it('refuses to restore a retrospective while another is live, from the list row, with a link to the live one', function (): void {
+    [$archived, $live] = retrospectiveScreensArchivedAndLive();
+
+    Livewire::test(ListRetrospectives::class)
+        ->filterTable('show_archived')
+        ->callTableAction('restore', $archived)
+        ->assertNotified('Retrospektivu nejde obnovit');
+
+    $notifications = json_encode(session()->get('filament.notifications', []), JSON_UNESCAPED_SLASHES);
+
+    expect($notifications)->toContain('Otevřít živou retrospektivu')
+        ->and($notifications)->toContain(RetrospectiveResource::getUrl('view', ['record' => $live]))
+        ->and(retrospectiveScreensIsArchived($archived))->toBeTrue();
+});
+
+it('refuses to restore a retrospective while another is live, from the view header', function (): void {
+    [$archived] = retrospectiveScreensArchivedAndLive();
+
+    Livewire::test(ViewRetrospective::class, ['record' => $archived->getKey()])
+        ->assertActionVisible('restore')
+        ->callAction('restore')
+        ->assertNotified('Retrospektivu nejde obnovit');
+
+    expect(retrospectiveScreensIsArchived($archived))->toBeTrue();
+});
+
+it('restores an archived retrospective when no other is live, and an archived general article as before', function (): void {
+    $project = retrospectiveScreensProject();
+    $archived = KnowledgeFixtures::archived([
+        'kind' => ArticleKind::Retrospective,
+        'title' => 'Example restorable retrospective',
+        'client_id' => $project->client_id,
+        'project_id' => $project->getKey(),
+    ]);
+
+    Livewire::test(ViewRetrospective::class, ['record' => $archived->getKey()])
+        ->callAction('restore')
+        ->assertNotified('Článek byl obnoven');
+
+    expect(retrospectiveScreensIsArchived($archived))->toBeFalse();
+
+    $general = KnowledgeFixtures::archived(['title' => 'Example restorable article']);
+
+    Livewire::test(ViewKnowledgeArticle::class, ['record' => $general->getKey()])
+        ->callAction('restore')
+        ->assertNotified('Článek byl obnoven');
+
+    expect(retrospectiveScreensIsArchived($general))->toBeFalse();
+
+    $incident = KnowledgeFixtures::archived(['kind' => ArticleKind::Incident, 'title' => 'Example restorable incident']);
+
+    Livewire::test(ViewIncident::class, ['record' => $incident->getKey()])
+        ->callAction('restore')
+        ->assertNotified('Článek byl obnoven');
+
+    expect(retrospectiveScreensIsArchived($incident))->toBeFalse();
 });
 
 it('answers 404 for another kind under the retrospective URLs and for a retrospective under the article URLs', function (): void {

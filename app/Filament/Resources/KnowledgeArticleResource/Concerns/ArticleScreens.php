@@ -9,6 +9,7 @@ use App\Domain\Identity\Models\User;
 use App\Domain\Knowledge\Actions\ArchiveArticle;
 use App\Domain\Knowledge\Actions\ArticleClassification;
 use App\Domain\Knowledge\Actions\RestoreArticle;
+use App\Domain\Knowledge\Exceptions\RetrospectiveAlreadyLive;
 use App\Domain\Knowledge\Guard\Severity;
 use App\Domain\Knowledge\Images\ImagePipeline;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
@@ -22,11 +23,13 @@ use App\Domain\Shared\Models\Tag;
 use App\Domain\Shared\Tags\TagType;
 use App\Filament\Resources\ClientResource;
 use App\Filament\Resources\ProjectResource;
+use App\Filament\Resources\RetrospectiveResource;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\MarkdownEditor;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TagsInput;
+use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Component;
@@ -451,7 +454,28 @@ trait ArticleScreens
             ->action(static function (Model $record, Action $action): void {
                 assert($record instanceof KnowledgeArticle);
 
-                app(RestoreArticle::class)->handle(static::actor(), $record);
+                try {
+                    app(RestoreArticle::class)->handle(static::actor(), $record);
+                } catch (RetrospectiveAlreadyLive $live) {
+                    // A project has one live retrospective (D-15): nothing was restored, and the Admin is shown the live
+                    // one instead of an error page.
+                    Notification::make()
+                        ->danger()
+                        ->persistent()
+                        ->title(trans()->string('knowledge.retrospectives.notifications.restore_refused_title'))
+                        ->body(trans()->string('knowledge.retrospectives.notifications.restore_refused_body'))
+                        ->actions([
+                            Action::make('open_live')
+                                ->label(trans()->string('knowledge.retrospectives.actions.open_live'))
+                                ->url(RetrospectiveResource::getUrl('view', ['record' => $live->liveRetrospectiveId]))
+                                ->button(),
+                        ])
+                        ->send();
+
+                    $action->halt();
+
+                    return;
+                }
 
                 $action->success();
             });
