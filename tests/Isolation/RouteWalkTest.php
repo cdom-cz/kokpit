@@ -152,11 +152,13 @@ function walkedUrl(LaravelRoute $route, string $recordId, string $side = 'a'): s
             return KnowledgeAttachmentController::path(walkedKnowledgeImage($side)->getKey());
         }
 
-        // The knowledge version routes (filament.admin.resources.knowledge-articles.version and the incidents one): the
-        // canary article and the canary incident have version 1, so the version the walk requests is 1.
+        // The knowledge version routes (filament.admin.resources.knowledge-articles.version and the incidents and
+        // retrospectives ones): the canary article, incident and retrospective have version 1, so the version the walk
+        // requests is 1.
         if ($parameter === 'version' && in_array($route->getName(), [
             'filament.admin.resources.knowledge-articles.version',
             'filament.admin.resources.incidents.version',
+            'filament.admin.resources.retrospectives.version',
         ], true)) {
             $parameters['version'] = '1';
 
@@ -278,7 +280,7 @@ function walkedArchive(string $side): DocumentArchive
  * Every resource that has record routes: who may open its record routes and the
  * record id to request for each side (client A is the signed-in Partner, client B
  * the other client). The walk fails on a resource that is not listed, so a new
- * resource is looked at on purpose. Admin-only resources (`projects`, `clients`, `tasks`, `time-entries`, `transactions`, `invoices`, `card-payments`, `knowledge-articles` and `incidents`) are listed with `partner => false`: a Partner
+ * resource is looked at on purpose. Admin-only resources (`projects`, `clients`, `tasks`, `time-entries`, `transactions`, `invoices`, `card-payments`, `knowledge-articles`, `incidents` and `retrospectives`) are listed with `partner => false`: a Partner
  * must get 403 on all their routes, whatever record is requested.
  *
  * @return array<string, array{partner: bool, a: string, b: string}>
@@ -326,6 +328,9 @@ function walkedResourceMap(string $canaryRecordA, string $canaryRecordB, string 
     // The incident canary is the article of the kind incident with its own title; the record is addressed by its id.
     $incidentId = static fn (string $canary): string => CanaryRegistry::canaryArticleId(ArticleKind::Incident, $canary);
 
+    // The retrospective canary is the article of the kind retrospective with its own title, addressed by its id.
+    $retrospectiveId = static fn (string $canary): string => CanaryRegistry::canaryArticleId(ArticleKind::Retrospective, $canary);
+
     return [
         'canary-records' => ['partner' => true, 'a' => $canaryRecordA, 'b' => $canaryRecordB],
         'my-projects' => ['partner' => true, 'a' => $projectId($canaryA), 'b' => $projectId($canaryB)],
@@ -338,6 +343,7 @@ function walkedResourceMap(string $canaryRecordA, string $canaryRecordB, string 
         'card-payments' => ['partner' => false, 'a' => $cardPaymentId($canaryA), 'b' => $cardPaymentId($canaryB)],
         'knowledge-articles' => ['partner' => false, 'a' => $articleId($canaryA), 'b' => $articleId($canaryB)],
         'incidents' => ['partner' => false, 'a' => $incidentId($canaryA), 'b' => $incidentId($canaryB)],
+        'retrospectives' => ['partner' => false, 'a' => $retrospectiveId($canaryA), 'b' => $retrospectiveId($canaryB)],
         'my-invoices' => ['partner' => true, 'a' => $invoiceId($canaryA), 'b' => $invoiceId($canaryB)],
         'my-tasks' => ['partner' => true, 'a' => $taskReference($canaryA), 'b' => $taskReference($canaryB)],
     ];
@@ -724,14 +730,17 @@ it('still refuses a parameter it does not know, so a new kind of route is looked
         ->toThrow(LogicException::class, 'does not know the parameter');
 });
 
-it('fills the version parameter of the knowledge and incident version routes only, and still refuses it on any other route', function (): void {
+it('fills the version parameter of the knowledge, incident and retrospective version routes only, and still refuses it on any other route', function (): void {
     $route = Route::getRoutes()->getByName('filament.admin.resources.knowledge-articles.version');
     $incidentRoute = Route::getRoutes()->getByName('filament.admin.resources.incidents.version');
+    $retrospectiveRoute = Route::getRoutes()->getByName('filament.admin.resources.retrospectives.version');
 
     expect($route)->not->toBeNull()
         ->and($incidentRoute)->not->toBeNull()
+        ->and($retrospectiveRoute)->not->toBeNull()
         ->and(walkedUrl($route, 'article-id'))->toEndWith('/article-id/versions/1')
         ->and(walkedUrl($incidentRoute, 'incident-id'))->toEndWith('/incident-id/versions/1')
+        ->and(walkedUrl($retrospectiveRoute, 'retrospective-id'))->toEndWith('/retrospective-id/versions/1')
         ->and(static fn () => walkedUrl(new LaravelRoute('GET', '/x/{version}', []), 'x'))
         ->toThrow(LogicException::class, 'does not know the parameter');
 });
