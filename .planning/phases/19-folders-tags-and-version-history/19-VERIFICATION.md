@@ -1,7 +1,7 @@
 ---
 phase: 19-folders-tags-and-version-history
-verified: 2026-11-26T12:00:00Z
-status: gaps_found
+verified: 2026-11-28T12:00:00Z
+status: human_needed
 score: 5/5 must-haves verified
 covered_files:
   - .planning/phases/19-folders-tags-and-version-history/19-01-PLAN.md
@@ -33,46 +33,26 @@ covered_files:
   - app/Domain/Knowledge/Actions/RedactVersion.php
   - app/Domain/Knowledge/Actions/RestoreVersion.php
   - app/Domain/Knowledge/Actions/SaveArticle.php
+  - app/Domain/Knowledge/Queries/FolderTree.php
   - app/Domain/Knowledge/Support/VersionDiff.php
+  - app/Filament/Resources/KnowledgeArticleResource.php
+  - app/Filament/Resources/KnowledgeArticleResource/Concerns/ManagesVersionActions.php
+  - app/Filament/Resources/KnowledgeArticleResource/Pages/ListArticleVersions.php
   - app/Filament/Resources/KnowledgeArticleResource/Pages/ListKnowledgeArticles.php
   - database/migrations/2026_11_26_000100_add_knowledge_organisation_and_redaction.php
-covered_digest: "v4:sha256:81a249d7936ccb95b49e62471a09e1b5c51682d5d03f3b6934e099ed3a28848a"
+covered_digest: "v4:sha256:df44098975a1025bc04fa6975704792f38e36218dbe90423f50bcdeb2ec1349d"
 behavior_unverified: 0
 overrides_applied: 0
-gaps:
-  - truth: "Static analysis and formatting gates (project final-verdict rule: full suite AND static analysis after the merge; CI job hygiene.yml runs `phpstan analyse`)"
-    status: failed
-    reason: "PHPStan level 8 reports 17 errors, all in Phase 19 code, and Pint --test reports 5 files with style violations. Goal behaviour is not affected, but CI would fail."
-    artifacts:
-      - path: "app/Domain/Knowledge/Actions/RedactVersion.php"
-        issue: "line 114: selectLines() expects array<int,string>, preg_split result is list<string|false>"
-      - path: "app/Domain/Knowledge/Actions/SaveArticle.php"
-        issue: "lines 271 and 300: Tag closure typed against Model, undefined property Model::$name (twice)"
-      - path: "app/Domain/Knowledge/Queries/FolderTree.php"
-        issue: "line 243: $nodes property type does not accept the assigned list shape; Pint also flags the file"
-      - path: "app/Filament/Resources/KnowledgeArticleResource.php"
-        issue: "lines 522, 530, 531: classificationMeta() return shape and Tag closures"
-      - path: "app/Filament/Resources/KnowledgeArticleResource/Concerns/ManagesVersionActions.php"
-        issue: "line 425: versionActionArticleCache may receive a Collection (reported in context of ListArticleVersions and ViewArticleVersion)"
-      - path: "app/Filament/Resources/KnowledgeArticleResource/Pages/CreateKnowledgeArticle.php"
-        issue: "line 102: array unpacking of array|null"
-      - path: "app/Filament/Resources/KnowledgeArticleResource/Pages/ListArticleVersions.php"
-        issue: "line 78 unused Htmlable return type; lines 181-182 restoreVersionAction()/redactVersionAction() expect Closure(): int but get Closure(KnowledgeArticleVersion): int; Pint self_static_accessor"
-      - path: "app/Filament/Resources/KnowledgeArticleResource/Pages/ListKnowledgeArticles.php"
-        issue: "line 463 undefined Model::$name; line 543 folderMissing() should be typed never or really throw"
-      - path: "app/Filament/Resources/KnowledgeArticleResource/Pages/ViewArticleVersion.php"
-        issue: "line 111: unnecessary nullsafe"
-      - path: "app/Domain/Knowledge/Models/KnowledgeArticle.php"
-        issue: "Pint only: class_attributes_separation, unary_operator_spaces, not_operator_with_successor_space"
-      - path: "tests/Feature/Knowledge/VersionRestoreModalTest.php and VersionRedactModalTest.php"
-        issue: "Pint only: fully_qualified_strict_types, ordered_imports"
-    missing:
-      - "Fix the 17 PHPStan level 8 errors without ignores or baseline entries (typed Tag collections, array shapes, never return, closure signatures)"
-      - "Run Pint on the 5 flagged files"
-      - "Re-run `ddev exec vendor/bin/phpstan analyse --no-progress --memory-limit=1G` and `ddev exec vendor/bin/pint --test` after the fix"
+re_verification:
+  previous_status: gaps_found
+  previous_score: 5/5
+  gaps_closed:
+    - "Static analysis and formatting gates (PHPStan level 8, 17 errors; Pint, 5 files) closed by commit ec03c338; `phpstan analyse` now reports no errors and `pint --test` passes"
+  gaps_remaining: []
+  regressions: []
 human_verification:
   - test: "Diff performance at the work budget (plan 19-03, OD-2)"
-    expected: "5,000 completely different lines against 5,000 others open the compare page in an acceptable time. The verifier measured the library call alone in DDEV CLI: 1.57 s, 10 MB peak, tooLarge=false, truncated=true, 5000 added and 5000 removed. The full page request in the browser is still not measured."
+    expected: "5,000 completely different lines against 5,000 others open the compare page in an acceptable time. The library call alone measured 1.57 s, 10 MB peak, tooLarge=false, truncated=true, 5000 added and 5000 removed in the earlier verification; the full page request in the browser is not measured."
     why_human: "The 1.57 s figure is the CLI engine call only, not the rendered page; whether it is acceptable is an owner decision."
   - test: "Light and dark mode of the folder tree, version table, version view, diff and modals"
     expected: "Both colour modes are readable, the diff add/remove colours keep contrast, the redaction callout is legible."
@@ -100,9 +80,27 @@ human_verification:
 # Phase 19: Folders, Tags and Version History Verification Report
 
 **Phase Goal:** Admin can organise articles in a folder tree with tags and client or project links, and can inspect, compare, restore and redact earlier versions of any article
-**Verified:** 2026-11-26
-**Status:** gaps_found (goal behaviour verified; the only gap is the static analysis and formatting gate, see Gaps Summary)
-**Re-verification:** No, initial verification
+**Verified:** 2026-11-28
+**Status:** human_needed (all five success criteria and all eight requirements are met in code; no gaps remain; only browser and owner checks are left)
+**Re-verification:** Yes, after the previous `gaps_found` report (static analysis and formatting gate)
+
+## Previous Gap Re-check
+
+The only gap of the previous report was the quality gate: 17 PHPStan level 8 errors and 5 Pint-flagged files in Phase 19 code (`RedactVersion`, `SaveArticle`, `ListKnowledgeArticles`, `FolderTree`, `KnowledgeArticleResource`, `ManagesVersionActions`, the page classes, `KnowledgeArticle`, two tests).
+
+| Check | Command (DDEV) | Result |
+|---|---|---|
+| PHPStan level 8, whole project | `vendor/bin/phpstan analyse --no-progress --memory-limit=1G` | `[OK] No errors` |
+| Pint | `vendor/bin/pint --test` | `{"tool":"pint","result":"passed"}` |
+
+Code evidence of the fixes, checked by reading the files rather than from the commit message:
+
+- `RedactVersion.php` lines 113-117: the `preg_split` result is checked for `false` and a `RuntimeException` is thrown, so `$parts` is a real array before `selectLines()` (docblock `array<int, string>`). The earlier line 114 type error cannot recur.
+- `ListKnowledgeArticles::folderMissing()` (line 535) is now typed `never` and ends in `throw new Cancel`.
+- `SaveArticle` compiles clean under level 8 with the Tag handling (`syncKnowledgeTags`, lines 145, 217, 244).
+- The whole-project PHPStan run covers the other files named in the old gap list, and it is clean, so those are closed too.
+
+Gap status: CLOSED. No regressions found in the truths below. The migration file, folder Actions, `RestoreVersion`, `VersionDiff`, the two relation managers and the version pages are all present and unchanged in role.
 
 ## Goal Achievement
 
@@ -110,37 +108,34 @@ human_verification:
 
 | # | Truth (ROADMAP success criterion) | Status | Evidence |
 |---|---|---|---|
-| 1 | Admin creates, renames and moves folders in a tree; a move into the own subtree or beyond the depth cap is refused with an explanation; deleting a non-empty folder is refused | VERIFIED | `CreateFolder`, `RenameFolder`, `MoveFolder`, `DeleteFolder` exist and are substantive (advisory lock `knowledge_folders_tree`, `FolderTree::moveRefusal` for cycle and depth, `KnowledgeFolder::MAX_DEPTH`, name uniqueness ignoring case, DB trigger KP003 and unique index as backstop). Each is called from `ListKnowledgeArticles` actions (lines 204, 233, 265, 311, 347). `DeleteFolder` counts articles with `withTrashed()` and subfolders and throws `FolderNotEmpty`, with the FK RESTRICT (23001/23503) mapped as backstop. Tests: `FolderActionsTest`, `FolderTreeActionsTest`, `FolderTreeTest`, `KnowledgeTablesTest` (folders block, six levels allowed, seventh refused). |
-| 2 | Admin files an article in a folder, gives it knowledge tags that never mix with client tags, browses the list by folder and filters by tag | VERIFIED | `ArticleClassification` + `SaveArticle::syncKnowledgeTags()` write only `TagType::Knowledge` tags in the save transaction. Client forms stay on `TagType::Client`; `KnowledgeTagsTest` proves knowledge tags are never suggested on client, project or task forms and client suggestions never contain knowledge tags. The list has the folder tree panel with subtree filter (`subtreeIds`, ids from the tree, never from the URL), unfiled selection, folder and tag columns, and an AND tag filter restricted to `tags.type = knowledge` (a forged client-tag id matches nothing). Tests: `KnowledgeListFiltersTest`, `FolderTreeListTest`, `ArticleClassificationFormTest`, `SaveArticleClassificationTest`, `KnowledgeArticleTagsTest`. |
-| 3 | Admin links an article to a client, a project or both; client and project pages show a Knowledge tab | VERIFIED | `classificationColumns()` and `assertClassificationTargets()` in `SaveArticle` (project needs client, project must belong to the client; DB CHECK as backstop). `ClientKnowledgeRelationManager` and `ProjectKnowledgeRelationManager` are registered in `ClientResource` (line 506) and `ProjectResource` (line 396), use `Client::knowledgeArticles()` and `Project::knowledgeArticles()`, are `AccessRule(Audience::AdminOnly)` and declared in `PartnerMatrix` (admin true, partner false). Tests: `KnowledgeTabsTest` (Feature and Isolation), `ArticleLinksTest`. |
-| 4 | Admin opens the version history, views any earlier version read-only and sees the difference between two chosen versions | VERIFIED | `ListArticleVersions`, `ViewArticleVersion`, `CompareArticleVersions` pages with routes; the compare page validates both numbers (digits only, existing version, else 404) and reads only the two chosen bodies. `VersionDiff` over `sebastian/diff ^9.0.1` (promoted to `require` in composer.json) with line numbers, 3-line context collapse, 1,500-row cap, 10,000 compared-line budget and `tooLarge` state. The Blade table escapes all text; `kokpit-diff` stylesheet registered in `KnowledgeServiceProvider` and present in `public/css/app/`. Tests: `ArticleVersionsPageTest`, `VersionComparePageTest`, `VersionDiffViewTest`, `VersionDiffTest`, `KnowledgeScreensTest` (Partner 403 and route walk). |
-| 5 | Restoring adds a new version on top and passes the secret guard like a save; Admin can redact a secret from a stored version so it no longer appears in view, diff or restore, and the redaction is logged without the value | VERIFIED | `RestoreVersion` goes through `SaveArticle::update()` (stale version and redaction token, normaliser, no-op check, secret scan, acknowledge path, `restored_from_version_no` marker, `version_restored` activity row with numbers only); versions 1..n untouched. `RedactVersion` rewrites `body_md` only inside a transaction that sets `kokpit.redacting_knowledge_version`, via query builder; the migration trigger admits only a body-only change under that setting and still refuses every other update, DELETE and TRUNCATE (KP001). One append-only `knowledge_version_redactions` row stores actor, scope and reason LENGTH only (no column for text, validated then discarded, OD-1). Current-version redaction rewrites the article too and bumps `redaction_no`, so an open editor or restore modal is stale. Activity row `version_redacted` carries version number, scope, flags, no content. Lock order article-then-version is shared with `SaveArticle` and `RestoreVersion`. Tests: `RestoreVersionTest`, `RedactVersionTest`, `VersionRestoreModalTest`, `VersionRedactModalTest` (marker, never the token, in view, compare and restore; reason never reaches notification, page, row or log), `KnowledgeRestoreRedactConcurrencyTest`, `KnowledgeTablesTest` (redaction and restore marker block), `KnowledgeSeamTest` (Arch writer map). |
+| 1 | Admin creates, renames and moves folders in a tree; a move into the own subtree or beyond the depth cap is refused with an explanation; deleting a folder that holds articles or subfolders is refused | VERIFIED | `CreateFolder`, `RenameFolder`, `MoveFolder`, `DeleteFolder` exist and are substantive (130, 109, 91 and 75 lines). Each is called from `ListKnowledgeArticles` actions (lines 234, 266, 312, 348) after a `$folder === null` guard routed to `folderMissing()`. `FolderTree::moveRefusal` covers cycle and depth, with the DB trigger KP003 and the unique index as backstop. `DeleteFolder` counts articles `withTrashed()` and subfolders and refuses with `FolderNotEmpty`. Tests present: `FolderActionsTest`, `FolderTreeActionsTest`, `FolderTreeTest`, `FolderTreeListTest`; full suite green (8957 passed, 3 skipped, 0 failed). |
+| 2 | Admin files an article in a folder, gives it knowledge tags that never mix with client tags (and the reverse), browses by folder and filters by tag | VERIFIED | `SaveArticle::syncKnowledgeTags()` is called in create (line 145), the classification-only path (217) and the content-change path (244), all inside the save transaction, and writes only `TagType::Knowledge` tags. `KnowledgeTagsTest`, `KnowledgeArticleTagsTest`, `KnowledgeListFiltersTest`, `ArticleClassificationFormTest`, `SaveArticleClassificationTest` cover isolation in both directions, the folder subtree filter and the AND tag filter. |
+| 3 | Admin links an article to a client, a project or both; client and project pages show a Knowledge tab | VERIFIED | `ClientKnowledgeRelationManager` registered at `ClientResource.php:506`, `ProjectKnowledgeRelationManager` at `ProjectResource.php:396`; classification columns written by `SaveArticle`, DB CHECK as backstop. Tests: `KnowledgeTabsTest`, `ArticleLinksTest`, Isolation tests (Partner sees none). |
+| 4 | Admin opens the version history, views an earlier version read-only and sees the difference between two chosen versions | VERIFIED | Pages `ListArticleVersions` (231 lines), `ViewArticleVersion` (154), `CompareArticleVersions` (202) present; `VersionDiff` (198 lines) over `sebastian/diff` with row cap and compared-line budget. Tests: `ArticleVersionsPageTest`, `VersionComparePageTest`, `VersionDiffViewTest`, `VersionDiffTest`. |
+| 5 | Restoring adds a new version on top and passes the secret guard like a save; Admin can redact a secret from a stored version so it no longer appears in view, diff or restore; the redaction is logged without the value | VERIFIED | `RestoreVersion` (95 lines) delegates to `SaveArticle::update()` with the restore marker. `RedactVersion` read in full: article lock then version lock, `set_config('kokpit.redacting_knowledge_version','on',true)` around two query-builder updates only, switched off again, one append-only `KnowledgeVersionRedaction` row with `reason_length` only (the reason variable is nulled right after its length is taken), activity row `version_redacted` with numbers and flags only, `redaction_no` raised when the current version is redacted, image reference rows pruned. Tests: `RestoreVersionTest`, `RedactVersionTest`, `RedactVersionImagesTest`, `VersionRestoreModalTest`, `VersionRedactModalTest`, `KnowledgeRestoreRedactConcurrencyTest` (race path proved with real processes). |
 
-**Score:** 5/5 truths verified (0 present but behavior-unverified; behavior-dependent truths 1 and 5 are covered by passing Feature, Arch and Concurrency tests that exercise the refusal and race paths)
+**Score:** 5/5 truths verified (0 present but behavior-unverified). The behavior-dependent truths (1 refusal paths, 5 restore/redact race and immutability) are exercised by passing Feature, Arch, Schema and Concurrency tests inside the green full-suite run provided as evidence (8957 passed, 3 skipped, 0 failed). The suite was not re-run here.
 
 ### Required Artifacts
 
 | Artifact | Expected | Status | Details |
 |---|---|---|---|
-| `database/migrations/2026_11_26_000100_add_knowledge_organisation_and_redaction.php` | restore marker, `redaction_no`, setting-gated immutability, redactions table, safe `down()` | VERIFIED | Read in full; constraints, triggers and truncate guard present; `down()` refuses on non-empty history. |
-| `app/Domain/Knowledge/Actions/{Create,Rename,Move,Delete}Folder.php`, `FolderName.php`, `Queries/FolderTree.php` | folder write path and tree query | VERIFIED | Substantive, wired from the list page. |
-| `app/Domain/Knowledge/Actions/{SaveArticle,ArticleClassification,RestoreVersion,RedactVersion,RedactionLines}.php` | save seam, restore, redact | VERIFIED | Wired from `ManagesVersionActions` (lines 286, 366) and the edit and create screens. |
-| `app/Domain/Knowledge/Support/VersionDiff.php`, `VersionDiffResult.php`, `DiffRow.php` | diff engine | VERIFIED | Wired from `CompareArticleVersions` and `ManagesVersionActions`. |
-| `app/Domain/Knowledge/Models/KnowledgeVersionRedaction.php`, `Enums/RedactionScope.php` | redaction model | VERIFIED | Declared in `PartnerMatrix` (line 522) and `CanaryRegistry`. |
-| `ListKnowledgeArticles`, `ListArticleVersions`, `ViewArticleVersion`, `CompareArticleVersions` pages, `ManagesVersionActions` concern | screens | VERIFIED | Substantive, no TODO/FIXME/TBD markers in Phase 19 code. |
-| `resources/views/filament/knowledge/{folder-tree,version-diff,version-compare,version-view,redaction-preview,article-meta}.blade.php`, `resources/css/kokpit-diff.css` | views and styles | VERIFIED | Present; stylesheet registered and published. |
-| Client and Project Knowledge relation managers | Knowledge tabs | VERIFIED | Registered, Admin only. |
+| `database/migrations/2026_11_26_000100_add_knowledge_organisation_and_redaction.php` | restore marker, `redaction_no`, setting-gated immutability, redactions table | VERIFIED | Present; named in the covered inputs. |
+| `app/Domain/Knowledge/Actions/{Create,Rename,Move,Delete}Folder.php`, `Queries/FolderTree.php` | folder write path and tree query | VERIFIED | Substantive and wired from the list page. |
+| `app/Domain/Knowledge/Actions/{SaveArticle,RestoreVersion,RedactVersion}.php` | save seam, restore, redact | VERIFIED | Wired from the version actions concern and the edit and create screens. |
+| `app/Domain/Knowledge/Support/VersionDiff.php` | diff engine | VERIFIED | Wired from the compare page. |
+| `ListKnowledgeArticles`, `ListArticleVersions`, `ViewArticleVersion`, `CompareArticleVersions`, `ManagesVersionActions` | screens | VERIFIED | Substantive; no debt markers (grep). |
+| Client and Project Knowledge relation managers | Knowledge tabs | VERIFIED | Registered in both resources. |
 
 ### Key Link Verification
 
 | From | To | Via | Status |
 |---|---|---|---|
-| `ListKnowledgeArticles` folder actions | Create/Rename/Move/DeleteFolder | `app(...)->handle(...)` | WIRED |
-| Versions and version screens | `RestoreVersion` / `RedactVersion` | `ManagesVersionActions` lines 286 and 366 | WIRED |
-| `RestoreVersion` | `SaveArticle::update()` | injected `$save`, `restoredFromVersionNo` | WIRED |
-| `RedactVersion` | DB immutability trigger | `set_config('kokpit.redacting_knowledge_version', 'on', true)` then off | WIRED |
-| Compare page | `VersionDiff::compare` | `app(VersionDiff::class)` | WIRED |
-| Edit and create screens | `SaveArticle` with classification and redaction token | `ArticleClassification`, `GuardsSecrets`, `RefusesFailedSaves` | WIRED |
+| `ListKnowledgeArticles` folder actions | Create/Rename/Move/DeleteFolder | `app(...)->handle(...)` inside `guarded()` | WIRED |
+| Version screens | `RestoreVersion` / `RedactVersion` | `ManagesVersionActions` | WIRED |
+| `RestoreVersion` | `SaveArticle::update()` | injected save seam with restore marker | WIRED |
+| `RedactVersion` | DB immutability trigger | transaction-local `set_config`, switched off again before commit | WIRED |
+| Compare page | `VersionDiff` | `app(VersionDiff::class)` | WIRED |
 | Client and project pages | Knowledge tab | `getRelations()` in both resources | WIRED |
 
 ### Data-Flow Trace (Level 4)
@@ -148,23 +143,18 @@ human_verification:
 | Artifact | Data | Source | Real data | Status |
 |---|---|---|---|---|
 | Folder panel | `FolderTree::load()` | `knowledge_folders` plus article counts | Yes | FLOWING |
-| Article list | folder path, tags | `FolderTree::pathLabel`, eager `tags` | Yes | FLOWING |
-| Versions table | version rows | `knowledge_article_versions` without bodies | Yes | FLOWING |
-| Diff table | two chosen bodies | DB read of two rows, `VersionDiff` | Yes | FLOWING |
+| Versions table | version rows | `knowledge_article_versions` | Yes | FLOWING |
+| Diff table | two chosen bodies | DB read, `VersionDiff` | Yes | FLOWING |
 | Knowledge tabs | `knowledgeArticles` relation | `knowledge_articles.client_id/project_id` | Yes | FLOWING |
 
 ### Behavioral Spot-Checks
 
 | Behavior | Command | Result | Status |
 |---|---|---|---|
-| Knowledge unit, Arch, Feature and Schema tests | `pest tests/Unit/Knowledge tests/Arch/KnowledgeSeamTest.php tests/Feature/Knowledge tests/Feature/Schema/KnowledgeTablesTest.php` | 821 passed, 8,553 assertions | PASS |
-| Isolation and Concurrency tests | `pest tests/Isolation/Knowledge*.php tests/Concurrency/Knowledge*ConcurrencyTest.php` | 25 passed, 280 assertions | PASS |
-| Worst-case diff at the budget (5,000 vs 5,000 different lines) | `VersionDiff::compare` in DDEV CLI | 1.57 s, 10 MB, rows truncated, 5000 added and 5000 removed | PASS (engine only; page timing is a human item) |
-| PHPStan level 8 | `phpstan analyse` | 17 errors in Phase 19 files | FAIL |
-| Pint | `pint --test` on Knowledge code and tests | 5 files fail | FAIL |
-| Sensitive-data check | `scripts/check-sensitive.sh` | clean (staged) | PASS |
-
-The orchestrator's full-suite result (8146 passed, 3 skipped, 11 failed, all 11 in S3 tests unrelated to this phase) is taken as given and was not re-run.
+| Full Pest suite (provided evidence, not re-run) | `pest --testsuite=Unit,Arch,Feature,Isolation,Concurrency` in DDEV | 8957 passed, 3 skipped, 0 failed | PASS (taken as given) |
+| PHPStan level 8 | `phpstan analyse` | No errors | PASS |
+| Pint | `pint --test` | passed | PASS |
+| Debt markers in Phase 19 code | grep TODO/FIXME/TBD/XXX/HACK over Knowledge domain, resource and views | none | PASS |
 
 ### Probe Execution
 
@@ -172,41 +162,52 @@ SKIPPED: the phase declares no probe scripts.
 
 ### Requirements Coverage
 
-| Requirement | Source Plan | Description | Status | Evidence |
-|---|---|---|---|---|
-| ORG-01 | 19-05, 19-08 | Folder tree: create, rename, move; depth capped, cycles impossible | SATISFIED | Folder Actions, tree trigger KP003, FolderTree move rule; tests above |
-| ORG-02 | 19-05, 19-08 | A non-empty folder cannot be deleted | SATISFIED | `DeleteFolder` (archived articles counted), RESTRICT FKs |
-| ORG-03 | 19-01, 19-04, 19-08, 19-10 | Articles filed in folders and tagged with a dedicated tag type | SATISFIED | `syncKnowledgeTags`, list filters, Zařazení editor section |
-| ORG-04 | 19-04, 19-07, 19-10 | Link to client and/or project; Knowledge tab on both pages | SATISFIED | classification columns, two relation managers, Partner matrix |
-| VER-02 | 19-06 | Version history and view of an earlier version | SATISFIED | versions list and version view pages |
-| VER-03 | 19-04, 19-09, 19-11 | Restore creates a new version and passes the guard again | SATISFIED | `RestoreVersion` through `SaveArticle::update()` |
-| VER-04 | 19-03, 19-06 | Difference between two versions | SATISFIED | `VersionDiff` and compare page |
-| VER-05 | 19-01, 19-09, 19-11 | Redact a secret that reached a stored version | SATISFIED | `RedactVersion`, trigger, redaction record, e2e test |
+All eight IDs appear in the PLAN frontmatter and in REQUIREMENTS.md; REQUIREMENTS.md maps exactly ORG-01..04 and VER-02..05 to Phase 19 and no plan omits one. No orphaned requirements. (The REQUIREMENTS.md checkboxes and traceability rows still read Pending; the orchestrator updates them after verification.)
 
-No orphaned requirements: REQUIREMENTS.md maps exactly these eight IDs to Phase 19 and all are claimed by plans.
+| Requirement | Source Plans | Description | Status | Evidence |
+|---|---|---|---|---|
+| ORG-01 | 19-05, 19-08, 19-02 | Folder tree: create, rename, move; depth capped, cycles impossible | SATISFIED | Folder Actions, KP003 trigger, `FolderTree` move rule |
+| ORG-02 | 19-05, 19-08, 19-02 | A non-empty folder cannot be deleted | SATISFIED | `DeleteFolder` counts archived articles and subfolders; FK RESTRICT backstop |
+| ORG-03 | 19-01, 19-04, 19-08, 19-10, 19-02 | Articles filed in folders and tagged with a dedicated tag type | SATISFIED | `syncKnowledgeTags`, list filters, classification form |
+| ORG-04 | 19-04, 19-07, 19-10, 19-02 | Link to client and/or project; Knowledge tab on both pages | SATISFIED | classification columns, two relation managers |
+| VER-02 | 19-06 | Version history and view of an earlier version | SATISFIED | `ListArticleVersions`, `ViewArticleVersion` |
+| VER-03 | 19-01, 19-04, 19-09, 19-11 | Restore creates a new version and passes the guard again | SATISFIED | `RestoreVersion` through `SaveArticle::update()` |
+| VER-04 | 19-03, 19-06 | Difference between two versions | SATISFIED | `VersionDiff`, `CompareArticleVersions` |
+| VER-05 | 19-01, 19-09, 19-11, 19-12 | Redact a secret that reached a stored version | SATISFIED | `RedactVersion`, trigger, redaction record, concurrency test |
 
 ### Anti-Patterns Found
 
-| File | Line | Pattern | Severity | Impact |
-|---|---|---|---|---|
-| Phase 19 files listed under `gaps` | various | PHPStan level 8 errors (17) and Pint violations (5 files) | Blocker for CI (not for goal behaviour) | `hygiene.yml` runs `phpstan analyse`; the pipeline would fail |
-| Phase 19 code | n/a | TODO, FIXME, TBD, XXX markers | none found | n/a |
+None blocking. No TODO, FIXME, TBD, XXX or HACK markers in Phase 19 code; no stubs, placeholder returns or hardcoded-empty data flowing to the UI.
 
-### Known Plan Deviation (recorded, accepted)
+### Code Review Findings (advisory, not gaps)
 
-Plan 19-08 expected a danger notification for a forged folder move. Filament's `Select` rejects the forged value as a field error on `parent_id` before the Action runs, so the test was adjusted. The Action-level defence (`MoveFolder` re-validates and returns ModelNotFound or `FolderMoveRefused`) is still covered by the Action tests. No goal impact.
+`19-REVIEW.md` (0 critical, 3 warnings, 4 info) and `19-REVIEW-DISPOSITION.md` (all open) are accepted as advisory. None contradicts a roadmap success criterion or a requirement, so they do not change the status. They are listed so the owner can schedule them:
+
+| ID | Concern | Why it is not a gap |
+|---|---|---|
+| WR-01 | A stale editor can overwrite a classification-only change (folder, links, tags) made in another tab, because classification-only saves do not move `version_no` or `redaction_no` | Not a success criterion; history, content and secret guard are unaffected. Worth a follow-up, since it is a silent lost update in the Admin's own data. |
+| WR-02 | `FolderName` trims ASCII whitespace only; a Unicode-space-only name may reach the DB CHECK and surface as a 500 | Edge case on a backstop path; the Admin-facing refusal rules in the criteria hold. |
+| WR-03 | `CreateFolder` and `MoveFolder` do not map FK 23503 when the target parent is deleted concurrently | Needs two Admin tabs and a tiny window; refusal of the invalid state is still guaranteed by the database. |
+| IN-01..IN-04 | SQLSTATE literals duplicated, title secrets not redactable (recorded decision), tag spelling-only change reported as no change, post-commit rescan unguarded | Informational. |
 
 ### Human Verification Required
 
-See the `human_verification` list in the frontmatter (diff page timing at the budget, light and dark mode, long-line wrapping, sticky panel at 1280 px and disclosure at 800 px, keyboard row menus, loading indicator on the compare selects, the redactInstead link in the restore modal callout, Sentry and SPA long-edit hand-over OD-4).
+These items are visual, responsive, keyboard or live-session behaviour that code reading cannot prove. They are listed in the frontmatter `human_verification` list and also here:
+
+1. **Diff page timing at the work budget (OD-2).** Open the compare page for 5,000 fully different lines against 5,000 others. Expected: an acceptable page time. Why human: only the engine call was measured (1.57 s), not the rendered page, and acceptability is an owner decision.
+2. **Light and dark mode** of the folder tree, versions table, version view, diff and modals. Expected: readable in both, diff colours keep contrast, redaction callout legible.
+3. **Long-line wrapping** in the diff and the version view. Expected: wraps or scrolls inside the table without breaking page width.
+4. **Sticky folder panel at 1280 px and disclosure form at 800 px.** Expected: panel visible beside the list at 1280 px; collapsible chip/disclosure at 800 px.
+5. **Row menus by keyboard** (folder row menu, Další akce group on the versions table). Expected: open, move and close by keyboard, focus returns to the trigger.
+6. **Loading indicator on the compare selects.** Expected: a loading state until the diff is rendered.
+7. **redactInstead link in the restore modal callout.** Expected: the link switches to the redaction modal of the same version.
+8. **Sentry and SPA long-edit hand-over (OD-4).** Expected: leave warning, stale token and error reporting keep working after a navigation in a long SPA edit session.
 
 ### Gaps Summary
 
-Every success criterion and all eight requirements (ORG-01..04, VER-02..05) are delivered and wired, proven by 846 passing targeted tests (Unit, Arch, Feature, Schema, Isolation, Concurrency). The fail-closed Partner seam, the immutable history with the single setting-gated redaction exception, the reason-length-only record and the restore and redact lock ordering all hold in the code.
-
-The single gap is a quality gate rather than a behavioural one: PHPStan level 8 reports 17 errors and Pint reports 5 files, all in Phase 19 code. The project rule treats the post-merge static analysis result as part of the final verdict and CI runs PHPStan, so this should be closed with a small gap-closure plan (typed Tag collections, array-shape fixes, `never` return type, closure signatures of `restoreVersionAction()` and `redactVersionAction()`, then Pint) before the phase is shipped. After that, the remaining items are the human browser and owner checks above, which would make the phase `human_needed` rather than `passed`.
+No gaps. The quality-gate gap from the previous report is closed: PHPStan level 8 and Pint are both clean on the current tree, and the changed files (`RedactVersion`, `SaveArticle`, `ListKnowledgeArticles`) were re-read and behave as the success criteria require. Every success criterion and all eight requirements (ORG-01..04, VER-02..05) are delivered and wired, backed by the green full suite. The status is `human_needed` solely because of the eight browser and owner checks above; the three open review warnings are advisory follow-ups.
 
 ---
 
-_Verified: 2026-11-26_
+_Verified: 2026-11-28_
 _Verifier: Claude (gsd-verifier)_
