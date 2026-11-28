@@ -18,6 +18,7 @@ use App\Filament\Resources\KnowledgeArticleResource;
 use Carbon\CarbonImmutable;
 use Filament\Facades\Filament;
 use Filament\Navigation\NavigationItem;
+use Illuminate\Contracts\Support\Htmlable;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use Tests\Support\Canary;
@@ -418,4 +419,78 @@ it('opens an archived incident on its hub and answers 404 on its edit URL', func
 
     $this->get(IncidentResource::getUrl('view', ['record' => $archived->getKey()]))->assertOk();
     $this->get(IncidentResource::getUrl('edit', ['record' => $archived->getKey()]))->assertNotFound();
+});
+
+/**
+ * Every label of the navigation of the signed-in user: the groups and their items.
+ *
+ * @return list<string>
+ */
+function incidentScreensNavigationLabels(): array
+{
+    $labels = [];
+
+    foreach (Filament::getNavigation() as $group) {
+        $label = $group->getLabel();
+        $labels[] = $label instanceof Htmlable ? $label->toHtml() : (string) $label;
+
+        foreach ($group->getItems() as $item) {
+            $itemLabel = $item->getLabel();
+            $labels[] = $itemLabel instanceof Htmlable ? $itemLabel->toHtml() : (string) $itemLabel;
+        }
+    }
+
+    return $labels;
+}
+
+/**
+ * The URLs of the incident screens of one incident.
+ *
+ * @return array<string, string>
+ */
+function incidentScreensUrls(KnowledgeArticle $incident): array
+{
+    $record = ['record' => $incident->getKey()];
+
+    return [
+        'list' => IncidentResource::getUrl('index'),
+        'create' => IncidentResource::getUrl('create'),
+        'hub' => IncidentResource::getUrl('view', $record),
+        'edit' => IncidentResource::getUrl('edit', $record),
+        'versions' => IncidentResource::getUrl('versions', $record),
+        'version 1' => IncidentResource::getUrl('version', [...$record, 'version' => 1]),
+        'compare' => IncidentResource::getUrl('compare', $record),
+    ];
+}
+
+it('gives the Admin an Incidenty entry and a Partner none', function (): void {
+    expect(incidentScreensNavigationLabels())->toContain('Incidenty');
+
+    $this->actingAs(Canary::partnerFor(Canary::twoClients()[0]));
+
+    expect(incidentScreensNavigationLabels())->not->toContain('Incidenty')
+        ->and(incidentScreensNavigationLabels())->not->toContain('Znalosti');
+
+    $this->actingAs(Canary::partnerFor(null));
+
+    expect(incidentScreensNavigationLabels())->not->toContain('Incidenty');
+});
+
+it('answers a Partner, with and without a client, with 403 on every incident URL while the Admin opens them', function (): void {
+    $urls = incidentScreensUrls(KnowledgeFixtures::incident(['title' => Canary::canary('incident_screen'), 'body_md' => Canary::canary('incident_body')]));
+
+    foreach ($urls as $url) {
+        $this->get($url)->assertOk();
+    }
+
+    foreach ([Canary::partnerFor(Canary::twoClients()[0]), Canary::partnerFor(null)] as $partner) {
+        $this->actingAs($partner);
+
+        foreach ($urls as $url) {
+            $content = (string) $this->get($url)->assertForbidden()->getContent();
+
+            expect($content)->not->toContain(Canary::canary('incident_screen'))
+                ->and($content)->not->toContain(Canary::canary('incident_body'));
+        }
+    }
 });

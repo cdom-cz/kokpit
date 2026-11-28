@@ -110,6 +110,7 @@ use App\Filament\Resources\DocumentResource\Widgets\DocumentStorageByClient;
 use App\Filament\Resources\DocumentResource\Widgets\DocumentStorageStats;
 use App\Filament\Resources\ExchangeRateResource;
 use App\Filament\Resources\ExchangeRateResource\Widgets\ExchangeRateStats;
+use App\Filament\Resources\IncidentResource;
 use App\Filament\Resources\InvoiceResource;
 use App\Filament\Resources\InvoiceResource\RelationManagers\InvoiceEmailsRelationManager;
 use App\Filament\Resources\InvoiceResource\RelationManagers\InvoiceEntriesRelationManager;
@@ -211,6 +212,7 @@ final class PartnerMatrix
             DocumentArchiveResource::class => ['admin' => true, 'partner' => false, 'reason' => 'ZIP archives bundle files of every client.'],
             DocumentResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Central listing of the files of every client.'],
             ExchangeRateResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Exchange rates feed invoice amounts.'],
+            IncidentResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Incidents of the Admin and their post-mortem; a Partner never sees one.'],
             InvoiceResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Billing documents carry rates, payments and drafts.'],
             KnowledgeArticleResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Internal knowledge articles of the Admin; sharing arrives in Phase 23.'],
             ProjectResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Projects carry rates, prices and billing terms.'],
