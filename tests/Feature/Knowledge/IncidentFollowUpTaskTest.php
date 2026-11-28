@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Domain\Identity\Models\User;
 use App\Domain\Knowledge\Actions\CreateTaskFromFollowUp;
 use App\Domain\Knowledge\Actions\FollowUpTaskResult;
+use App\Domain\Knowledge\Enums\ArticleKind;
 use App\Domain\Knowledge\Models\IncidentFollowUp;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Projects\Models\Project;
@@ -14,6 +15,9 @@ use App\Domain\Tasks\Actions\UpdateTask;
 use App\Domain\Tasks\Models\Task;
 use App\Filament\Partner\Resources\PartnerTaskResource\Pages\ViewPartnerTask;
 use Filament\Facades\Filament;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Tests\Support\Canary;
 use Tests\Support\KnowledgeFixtures;
@@ -115,6 +119,23 @@ function followUpTaskPress(KnowledgeArticle $hub, IncidentFollowUp $row, Project
     assert($actor instanceof User);
 
     return app(CreateTaskFromFollowUp::class)->handle($actor, $hub, $row->getKey(), $project->getKey(), $title, $description, $dueDate);
+}
+
+/**
+ * The field keys of the validation error a press ends with, or null when it ends differently.
+ *
+ * @param  Closure(): mixed  $press
+ * @return list<string>|null
+ */
+function followUpTaskFieldErrors(Closure $press): ?array
+{
+    try {
+        $press();
+    } catch (ValidationException $e) {
+        return array_keys($e->errors());
+    }
+
+    return null;
 }
 
 beforeEach(function (): void {
@@ -235,4 +256,88 @@ it('gives the task no incident context and shows a Partner of the client only th
         ->assertSee('First paragraph.')
         ->assertDontSee('Distinctive incident title')
         ->assertDontSee($reference);
+});
+
+it('creates a new task and links it when the linked task row was deleted for good, and keeps the memory (D-14)', function (): void {
+    $first = followUpTaskPress($this->hub, $this->followUp, $this->project);
+    $linkedAt = followUpTaskReload($this->followUp)->task_linked_at;
+
+    followUpTaskSystem(static fn () => Task::query()->withTrashed()->findOrFail($first->task->getKey())->forceDelete());
+
+    $cleared = followUpTaskReload($this->followUp);
+
+    expect($cleared->task_id)->toBeNull()
+        ->and($cleared->task_linked_at?->format('Y-m-d H:i:s.u'))->toBe($linkedAt?->format('Y-m-d H:i:s.u'));
+
+    $second = followUpTaskPress($this->hub, $this->followUp, $this->project);
+
+    expect($second->created)->toBeTrue()
+        ->and($second->task->getKey())->not->toBe($first->task->getKey())
+        ->and(followUpTaskReload($this->followUp)->task_id)->toBe($second->task->getKey())
+        ->and(followUpTaskCount($this->project))->toBe(1)
+        ->and(followUpTaskActivity($this->hub))->toHaveCount(2);
+});
+
+it('keeps an archived task linked and returns it on the next press', function (): void {
+    $first = followUpTaskPress($this->hub, $this->followUp, $this->project);
+
+    followUpTaskSystem(static fn () => Task::query()->findOrFail($first->task->getKey())->delete());
+
+    $again = followUpTaskPress($this->hub, $this->followUp, $this->project);
+
+    expect($again->created)->toBeFalse()
+        ->and($again->task->getKey())->toBe($first->task->getKey())
+        ->and(followUpTaskReload($this->followUp)->task_id)->toBe($first->task->getKey())
+        ->and(followUpTaskCount($this->project))->toBe(1);
+});
+
+it('refuses a finished project, an archived project and an unknown project as a field error on project_id and creates no task', function (): void {
+    $done = followUpTaskProject(['status' => 'done']);
+    $archived = followUpTaskProject();
+    followUpTaskSystem(static fn () => $archived->delete());
+
+    expect(followUpTaskFieldErrors(fn () => followUpTaskPress($this->hub, $this->followUp, $done)))->toBe(['project_id'])
+        ->and(followUpTaskFieldErrors(fn () => followUpTaskPress($this->hub, $this->followUp, $archived)))->toBe(['project_id'])
+        ->and(followUpTaskFieldErrors(fn () => app(CreateTaskFromFollowUp::class)->handle($this->admin, $this->hub, $this->followUp->getKey(), 'not-a-uuid', 'Example title', null, null)))->toBe(['project_id'])
+        ->and(followUpTaskCount($done))->toBe(0)
+        ->and(followUpTaskCount($archived))->toBe(0)
+        ->and(followUpTaskReload($this->followUp)->task_id)->toBeNull()
+        ->and(followUpTaskActivity($this->hub))->toBe([]);
+});
+
+it('refuses a follow-up of another incident and a forged id as a field error on entry and creates no task', function (): void {
+    $other = KnowledgeFixtures::incident(['title' => 'Example other incident']);
+    $foreign = followUpTaskRow($other);
+
+    expect(followUpTaskFieldErrors(fn () => followUpTaskPress($this->hub, $foreign, $this->project)))->toBe(['entry'])
+        ->and(followUpTaskFieldErrors(fn () => app(CreateTaskFromFollowUp::class)->handle($this->admin, $this->hub, 'not-a-uuid', $this->project->getKey(), 'Example title', null, null)))->toBe(['entry'])
+        ->and(followUpTaskCount($this->project))->toBe(0)
+        ->and(followUpTaskReload($foreign)->task_id)->toBeNull();
+});
+
+it('refuses an archived incident, an article that is not an incident and creates no task (PD-4)', function (): void {
+    $archivedHub = KnowledgeFixtures::archived(['kind' => ArticleKind::Incident, 'title' => 'Example archived incident']);
+    $archivedRow = followUpTaskRow($archivedHub);
+    $general = KnowledgeFixtures::article(['title' => 'Example general article']);
+
+    expect(fn () => followUpTaskPress($archivedHub, $archivedRow, $this->project))->toThrow(ModelNotFoundException::class)
+        ->and(fn () => followUpTaskPress($general, $this->followUp, $this->project))->toThrow(ModelNotFoundException::class)
+        ->and(followUpTaskCount($this->project))->toBe(0)
+        ->and(followUpTaskReload($archivedRow)->task_id)->toBeNull();
+});
+
+it('refuses a Partner before any task is created', function (): void {
+    $partner = Canary::partnerFor($this->project->client_id);
+
+    expect(fn () => app(CreateTaskFromFollowUp::class)->handle($partner, $this->hub, $this->followUp->getKey(), $this->project->getKey(), 'Example title', null, null))
+        ->toThrow(AuthorizationException::class)
+        ->and(followUpTaskCount($this->project))->toBe(0)
+        ->and(followUpTaskReload($this->followUp)->task_id)->toBeNull();
+});
+
+it('reports a blank title and a bad due date as field errors of the task and creates no task', function (): void {
+    expect(followUpTaskFieldErrors(fn () => followUpTaskPress($this->hub, $this->followUp, $this->project, title: '  ')))->toBe(['title'])
+        ->and(followUpTaskFieldErrors(fn () => followUpTaskPress($this->hub, $this->followUp, $this->project, dueDate: '2026-02-30')))->toBe(['due_date'])
+        ->and(followUpTaskCount($this->project))->toBe(0)
+        ->and(followUpTaskReload($this->followUp)->task_id)->toBeNull();
 });
