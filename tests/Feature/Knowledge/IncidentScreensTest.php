@@ -2,14 +2,26 @@
 
 declare(strict_types=1);
 
+use App\Domain\Knowledge\Enums\ArticleKind;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
+use App\Domain\Knowledge\Models\KnowledgeArticleVersion;
 use App\Domain\Shared\Auth\PartnerContext;
 use App\Filament\Resources\IncidentResource;
+use App\Filament\Resources\IncidentResource\Pages\CompareIncidentVersions;
 use App\Filament\Resources\IncidentResource\Pages\CreateIncident;
+use App\Filament\Resources\IncidentResource\Pages\EditIncident;
+use App\Filament\Resources\IncidentResource\Pages\ListIncidents;
+use App\Filament\Resources\IncidentResource\Pages\ListIncidentVersions;
 use App\Filament\Resources\IncidentResource\Pages\ViewIncident;
+use App\Filament\Resources\IncidentResource\Pages\ViewIncidentVersion;
+use App\Filament\Resources\KnowledgeArticleResource;
+use Carbon\CarbonImmutable;
 use Filament\Facades\Filament;
+use Filament\Navigation\NavigationItem;
+use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use Tests\Support\Canary;
+use Tests\Support\KnowledgeFixtures;
 use Tests\Support\SecretFixtures;
 
 /*
@@ -192,4 +204,218 @@ it('has the details fields and no folder field on the create form', function ():
 
     expect($fields)->toContain('occurred_timezone', 'occurred_at', 'severity', 'incident_status', 'affected_system', 'title', 'body', 'client_id', 'project_id', 'tags')
         ->and($fields)->not->toContain('folder_id');
+});
+
+/**
+ * The number of version rows of an article.
+ */
+function incidentScreensVersionCount(string $id): int
+{
+    return incidentScreensSystem(static fn (): int => KnowledgeArticleVersion::query()->where('article_id', $id)->count());
+}
+
+/**
+ * The stored article row by id, archived ones included.
+ */
+function incidentScreensRow(string $id): KnowledgeArticle
+{
+    return incidentScreensSystem(static fn (): KnowledgeArticle => KnowledgeArticle::query()->withTrashed()->findOrFail($id));
+}
+
+/**
+ * The edit screen of an incident.
+ */
+function incidentScreensEditPage(KnowledgeArticle $incident): Testable
+{
+    return Livewire::test(EditIncident::class, ['record' => $incident->getRouteKey()]);
+}
+
+/**
+ * The labels of the sub-navigation a page of an incident shows.
+ *
+ * @return list<string>
+ */
+function incidentScreensSubNavigation(string $page, KnowledgeArticle $incident): array
+{
+    $items = Livewire::test($page, ['record' => $incident->getKey()])->instance()->getSubNavigation();
+
+    return array_values(array_map(
+        static fn (NavigationItem $item): string => (string) $item->getLabel(),
+        array_filter($items, static fn (mixed $item): bool => $item instanceof NavigationItem),
+    ));
+}
+
+it('lists incidents only, with the number, the time in the own zone, severity, status and affected system', function (): void {
+    $far = KnowledgeFixtures::incident([
+        'title' => 'Example far incident',
+        'occurred_at' => CarbonImmutable::parse('2026-11-27 01:05', 'UTC'),
+        'occurred_timezone' => 'Pacific/Auckland',
+        'severity' => 'sev1',
+        'incident_status' => 'resolved',
+        'affected_system' => 'Example far system',
+    ]);
+    $near = KnowledgeFixtures::incident(['title' => 'Example near incident', 'occurred_at' => CarbonImmutable::parse('2026-11-27 13:05', 'UTC')]);
+    $general = KnowledgeFixtures::article(['title' => 'Example general article']);
+    $page = KnowledgeFixtures::incidentPage($near);
+
+    Livewire::test(ListIncidents::class)
+        ->assertCanSeeTableRecords([$far, $near])
+        ->assertCanNotSeeTableRecords([$general, $page])
+        ->assertSee($far->incidentReference())
+        ->assertSee('Example far incident')
+        ->assertSee('27. 11. 2026 14:05 (Pacific/Auckland)')
+        ->assertSee('27. 11. 2026 14:05 (Europe/Prague)')
+        ->assertSee('SEV1')
+        ->assertSee('Vyřešený')
+        ->assertSee('Example far system');
+});
+
+it('lists the newest occurrence first and narrows the list by severity and status', function (): void {
+    $old = KnowledgeFixtures::incident(['title' => 'Example old incident', 'occurred_at' => CarbonImmutable::parse('2026-01-10 08:00', 'UTC'), 'severity' => 'sev4', 'incident_status' => 'closed']);
+    $new = KnowledgeFixtures::incident(['title' => 'Example new incident', 'occurred_at' => CarbonImmutable::parse('2026-11-10 08:00', 'UTC'), 'severity' => 'sev1', 'incident_status' => 'open']);
+
+    Livewire::test(ListIncidents::class)
+        ->assertCanSeeTableRecords([$new, $old], inOrder: true)
+        ->filterTable('severity', 'sev1')
+        ->assertCanSeeTableRecords([$new])
+        ->assertCanNotSeeTableRecords([$old])
+        ->removeTableFilter('severity')
+        ->filterTable('incident_status', 'closed')
+        ->assertCanSeeTableRecords([$old])
+        ->assertCanNotSeeTableRecords([$new]);
+});
+
+it('shows an archived incident only with the archived switch', function (): void {
+    $active = KnowledgeFixtures::incident(['title' => 'Example active incident']);
+    $archived = KnowledgeFixtures::archived(['kind' => ArticleKind::Incident, 'title' => 'Example archived incident']);
+
+    Livewire::test(ListIncidents::class)
+        ->assertCanSeeTableRecords([$active])
+        ->assertCanNotSeeTableRecords([$archived])
+        ->filterTable('show_archived')
+        ->assertCanSeeTableRecords([$active, $archived]);
+});
+
+it('offers the create action from the header and from the empty state of the list', function (): void {
+    $createUrl = IncidentResource::getUrl('create');
+
+    $empty = Livewire::test(ListIncidents::class)->assertSee('Nový incident')->assertSee('Zatím žádný incident');
+
+    expect(substr_count($empty->html(), 'href="'.$createUrl.'"'))->toBe(2);
+});
+
+it('saves a new title and description as version 2 and leaves the metadata alone', function (): void {
+    $incident = KnowledgeFixtures::incident([
+        'title' => 'Example original incident',
+        'body_md' => 'Example original description',
+        'occurred_at' => CarbonImmutable::parse('2026-11-27 13:05', 'UTC'),
+        'severity' => 'sev2',
+        'incident_status' => 'open',
+        'affected_system' => 'Example billing',
+    ]);
+
+    incidentScreensEditPage($incident)
+        ->fillForm(['title' => 'Example renamed incident', 'body' => 'Example new description'])
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    $stored = incidentScreensRow($incident->getKey());
+
+    expect($stored->version_no)->toBe(2)
+        ->and($stored->title)->toBe('Example renamed incident')
+        ->and($stored->body_md)->toBe('Example new description')
+        ->and($stored->incident_number)->toBe($incident->incident_number)
+        ->and($stored->occurred_at?->utc()->format('Y-m-d H:i'))->toBe('2026-11-27 13:05')
+        ->and($stored->occurred_timezone)->toBe('Europe/Prague')
+        ->and($stored->severity?->value)->toBe('sev2')
+        ->and($stored->incident_status?->value)->toBe('open')
+        ->and($stored->affected_system)->toBe('Example billing')
+        ->and(incidentScreensVersionCount($incident->getKey()))->toBe(2);
+});
+
+it('has no metadata field and no folder field on the edit form', function (): void {
+    $incident = KnowledgeFixtures::incident(['title' => 'Example form incident']);
+    $fields = array_keys(incidentScreensEditPage($incident)->instance()->form->getFlatFields());
+
+    expect($fields)->toContain('title', 'body', 'client_id', 'project_id', 'tags', 'sensitive')
+        ->and($fields)->not->toContain('folder_id', 'occurred_at', 'occurred_timezone', 'severity', 'incident_status', 'affected_system');
+});
+
+it('refuses a stale save of an incident as the general article does', function (): void {
+    $incident = KnowledgeFixtures::incident(['title' => 'Example contested incident', 'body_md' => 'Example original description']);
+
+    $first = incidentScreensEditPage($incident);
+    $second = incidentScreensEditPage($incident);
+
+    $first->fillForm(['body' => 'Example description A'])->call('save')->assertHasNoFormErrors();
+    $second->fillForm(['body' => 'Example description B'])->call('save')->assertNotified('Článek mezitím někdo změnil');
+
+    expect(incidentScreensRow($incident->getKey())->body_md)->toBe('Example description A')
+        ->and(incidentScreensRow($incident->getKey())->version_no)->toBe(2);
+});
+
+it('opens the versions list, one version and the compare screen under the incident URLs', function (): void {
+    $incident = KnowledgeFixtures::incident(['title' => 'Example history incident', 'body_md' => 'Example first description']);
+
+    incidentScreensEditPage($incident)->fillForm(['body' => 'Example second description'])->call('save')->assertHasNoFormErrors();
+
+    $versions = IncidentResource::getUrl('versions', ['record' => $incident]);
+    $version = IncidentResource::getUrl('version', ['record' => $incident, 'version' => 1]);
+    $compare = IncidentResource::getUrl('compare', ['record' => $incident, 'from' => 1, 'to' => 2]);
+
+    foreach ([$versions, $version, $compare] as $url) {
+        expect($url)->toContain('/incidents/');
+        $this->get($url)->assertOk();
+    }
+
+    $this->get($version)->assertSee('Example first description');
+});
+
+it('keeps Zobrazit, Upravit and Verze in the sub-navigation and Verze active on its own screens', function (): void {
+    $incident = KnowledgeFixtures::incident(['title' => 'Example navigation incident']);
+    $archived = KnowledgeFixtures::archived(['kind' => ArticleKind::Incident, 'title' => 'Example archived navigation incident']);
+
+    expect(incidentScreensSubNavigation(ViewIncident::class, $incident))->toBe(['Zobrazit', 'Upravit', 'Verze'])
+        ->and(incidentScreensSubNavigation(EditIncident::class, $incident))->toBe(['Zobrazit', 'Upravit', 'Verze'])
+        ->and(incidentScreensSubNavigation(ListIncidentVersions::class, $incident))->toBe(['Zobrazit', 'Upravit', 'Verze'])
+        ->and(incidentScreensSubNavigation(ViewIncident::class, $archived))->toBe(['Zobrazit', 'Verze']);
+
+    expect(ListIncidentVersions::getNavigationItemActiveRoutePattern())
+        ->toContain(ListIncidentVersions::getRouteName())
+        ->toContain(ViewIncidentVersion::getRouteName())
+        ->toContain(CompareIncidentVersions::getRouteName())
+        ->and(ListIncidentVersions::getRouteName())->toContain('.resources.incidents.');
+});
+
+it('restores a version and lands on the incident version URL', function (): void {
+    $incident = KnowledgeFixtures::incident(['title' => 'Example restored incident', 'body_md' => 'Example first description']);
+
+    incidentScreensEditPage($incident)->fillForm(['body' => 'Example second description'])->call('save')->assertHasNoFormErrors();
+
+    Livewire::test(ViewIncidentVersion::class, ['record' => $incident->getKey(), 'version' => '1'])
+        ->mountAction('restoreVersion')
+        ->callMountedAction()
+        ->assertRedirect(IncidentResource::getUrl('version', ['record' => $incident, 'version' => 3]));
+
+    expect(incidentScreensRow($incident->getKey())->body_md)->toBe('Example first description')
+        ->and(incidentScreensRow($incident->getKey())->version_no)->toBe(3);
+});
+
+it('answers 404 for another kind under the incident URLs and for an incident under the article URLs', function (): void {
+    $incident = KnowledgeFixtures::incident(['title' => 'Example kind incident']);
+    $general = KnowledgeFixtures::article(['title' => 'Example kind article']);
+    $page = KnowledgeFixtures::incidentPage($incident);
+
+    foreach (['view', 'edit', 'versions'] as $name) {
+        $this->get(IncidentResource::getUrl($name, ['record' => $general->getKey()]))->assertNotFound();
+        $this->get(IncidentResource::getUrl($name, ['record' => $page->getKey()]))->assertNotFound();
+        $this->get(KnowledgeArticleResource::getUrl($name, ['record' => $incident->getKey()]))->assertNotFound();
+    }
+});
+
+it('opens an archived incident on its hub and answers 404 on its edit URL', function (): void {
+    $archived = KnowledgeFixtures::archived(['kind' => ArticleKind::Incident, 'title' => 'Example archived hub incident']);
+
+    $this->get(IncidentResource::getUrl('view', ['record' => $archived->getKey()]))->assertOk();
+    $this->get(IncidentResource::getUrl('edit', ['record' => $archived->getKey()]))->assertNotFound();
 });
