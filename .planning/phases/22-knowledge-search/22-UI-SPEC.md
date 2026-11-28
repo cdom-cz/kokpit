@@ -1,7 +1,8 @@
 ---
 phase: "22"
 slug: "knowledge-search"
-status: draft
+status: approved
+reviewed_at: "2026-11-28"
 shadcn_initialized: false
 preset: none
 created: "2026-11-28"
@@ -44,7 +45,7 @@ The table is a non-exhaustive list of known-good components, never a closed allo
 | Section | `<x-filament::section>` | Cards for the search form and for the results list |
 | TextInput | `Filament\Forms\Components\TextInput` (or `<x-filament::input.wrapper>` with a plain input) | Query box, `type="search"`, leading magnifier icon, `maxlength=200` |
 | Select | `Filament\Forms\Components\Select` | Five filters: kind (multiple), tag (multiple, searchable), folder (searchable), client (searchable), project (searchable) |
-| Button | `<x-filament::button>` | "Hledat" submit (primary) and the reset link-button (gray) |
+| Button | `<x-filament::button>` | "Hledat v znalostech" submit (primary) and the reset link-button (gray) |
 | Badge | `<x-filament::badge>` | Kind badge, incident number and status badge, matched-section label |
 | Icon | `<x-filament::icon>` | Result meta icons, magnifier, empty-state icon |
 | Callout | `<x-filament::callout>` | Help block (info), short-query notice (info) |
@@ -63,7 +64,7 @@ Reuse, do not rebuild: `App\Domain\Knowledge\Enums\ArticleKind` (label), `Incide
 Single Filament page `Hledání ve znalostech`, content width Filament default (not full width), top to bottom:
 
 1. **Search card** (`x-filament::section`, no collapse, no heading; `<form role="search" wire:submit="search">`)
-   - Row 1: query input (flex-1) + "Hledat" button. Input is `type="search"` with a visible label "Hledaný text" above it (not placeholder-only). Enter submits.
+   - Row 1: query input (flex-1) + "Hledat v znalostech" button. The query input is the single focal point of the page in states A, B and D; in state C the first result title is the visual anchor once results are shown. Input is `type="search"` with a visible label "Hledaný text" above it (not placeholder-only). Enter submits.
    - Row 2: filter grid of five Selects. Columns: 1 at base, 2 at `md`, 3 at `lg`, 5 at `2xl` (default). Order: Druh, Štítky, Složka, Klient, Projekt.
    - Row 3 (only when the query or any filter is set): link-button "Zrušit hledání" aligned start.
 2. **Notice slot** (only when applicable): one `x-filament::callout` (info) directly under the search card: short-query notice (D-07) or no-usable-words notice.
@@ -77,7 +78,7 @@ Single Filament page `Hledání ve znalostech`, content width Filament default (
 The search card, the notice and the list card are separated by 24px.
 
 Interaction rules:
-- The search runs only on submit (Enter or "Hledat"); no live search, no debounce (D-13). Filter changes do not search by themselves either; they take effect on the next submit.
+- The search runs only on submit (Enter or "Hledat v znalostech"); no live search, no debounce (D-13). Filter changes do not search by themselves either; they take effect on the next submit.
 - Exception, not a search: choosing a client narrows the Projekt options to that client's projects (`->live()` on the client Select only). A project that no longer fits the chosen client is cleared.
 - Query and all filters are `#[Url]` properties (query string keys `q`, `kind[]`, `tag[]`, `folder`, `client`, `project`, `page`), so reload and a second tab reproduce the result (D-13). Submitting resets `page` to 1.
 - An unknown or forged filter value in the URL (stray id, wrong type) is dropped silently on mount and never produces an error or a different message from a valid-but-empty filter, so the page leaks no existence information (D-17). Mirrors `ReportFilters`.
@@ -154,7 +155,7 @@ Exactly 4 sizes (12, 14, 16, 24) and 2 weights (400, 600) in custom markup. Do n
 | Accent (10%) | `--primary-600` Amber `#d97706` (dark `--primary-400` `#fbbf24`) | See the reserved list below |
 | Destructive | `--danger-600` `#dc2626` (dark `--danger-400`) | No destructive action exists in this phase; used only by Filament's native validation error text and the "Otevřený" incident status badge |
 
-Accent reserved for: the "Hledat" submit button (Filament `color="primary"`), the `<mark>` highlight tint, the focus ring on the result rows and form controls, the title color on row hover and focus. Nothing else: kind badges, section label, links in the meta line, pagination current page and the help callout use gray/info/warning Filament tones, never the accent.
+Accent reserved for: the "Hledat v znalostech" submit button (Filament `color="primary"`), the `<mark>` highlight tint, the focus ring on the result rows and form controls, the title color on row hover and focus. Nothing else: kind badges, section label, links in the meta line, pagination current page and the help callout use gray/info/warning Filament tones, never the accent.
 
 Muted text uses `--gray-600` (dark `--gray-400`); both meet 4.5:1 on their surfaces.
 
@@ -170,7 +171,7 @@ Language: Czech (all strings in `lang/cs/knowledge.php` under `search`). English
 | Page heading | Hledání ve znalostech | Search in knowledge |
 | Query label | Hledaný text | Search text |
 | Query placeholder | Článek, incident, cesta nebo příkaz | Article, incident, path or command |
-| Primary CTA | Hledat | Search |
+| Primary CTA | Hledat v znalostech | Search in knowledge |
 | Reset link | Zrušit hledání | Clear search (clears query and all filters) |
 | Filter labels | Druh, Štítky, Složka, Klient, Projekt | Kind, Tags, Folder, Client, Project |
 | Filter placeholders | Všechny druhy, Všechny štítky, Všechny složky, Všichni klienti, Všechny projekty | All ... |
@@ -225,7 +226,7 @@ Applicable state considerations resolved: 8 covered, 2 backstop, 0 unresolved. E
 ## Accessibility and Responsive
 
 - The form is a `role="search"` landmark; the query input has a visible `<label>`; Selects have visible labels; the count line is `aria-live="polite"`; the result list is a real `<ul>`.
-- Keyboard: Tab order is query, Hledat, filters, reset, rows, pagination. Enter in the query input submits. Rows are links with a visible 2px focus ring. After a submit the focus stays on the query input.
+- Keyboard: Tab order is query, Hledat v znalostech, filters, reset, rows, pagination. Enter in the query input submits. Rows are links with a visible 2px focus ring. After a submit the focus stays on the query input.
 - `<mark>` is purely visual; the match is also findable without color because the full snippet text stays readable, and the "Shoda v:" label states the section in text.
 - Breakpoints follow Filament: below `md` the filter grid is one column and the button sits under the input at full width; the meta line wraps; rows keep full-width tap targets.
 - Light and dark mode both required; every color above names both values.
@@ -246,12 +247,12 @@ Packages: no new Composer or npm dependency is introduced by this contract; a st
 
 ## Checker Sign-Off
 
-- [ ] Dimension 1 Copywriting: PASS
-- [ ] Dimension 2 Visuals: PASS
-- [ ] Dimension 3 Color: PASS
-- [ ] Dimension 4 Typography: PASS
-- [ ] Dimension 5 Spacing: PASS
-- [ ] Dimension 6 Registry Safety: PASS
-- [ ] Dimension 7 Inventory Provenance: PASS
+- [x] Dimension 1 Copywriting: PASS
+- [x] Dimension 2 Visuals: PASS
+- [x] Dimension 3 Color: PASS
+- [x] Dimension 4 Typography: PASS
+- [x] Dimension 5 Spacing: PASS
+- [x] Dimension 6 Registry Safety: PASS
+- [x] Dimension 7 Inventory Provenance: PASS
 
-**Approval:** pending
+**Approval:** approved 2026-11-28 (2 non-blocking FLAGs resolved: CTA noun added, focal point declared)
