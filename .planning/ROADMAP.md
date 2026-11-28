@@ -191,7 +191,7 @@ Plans:
   3. Admin adds overview, report, changes, runbook, monitoring and tasks sub-pages to an incident; they open from the hub but never appear in the article or incident lists
   4. The Create retrospective button on a project opens a new retrospective with the four fixed sections (description and output, what went well, what we learned, what to do better); pressing it again, even from two tabs at once, opens the same live retrospective instead of creating a second one
   5. The retrospective shows a time overview (worked, billed, unbilled, estimate vs actual) built from tracked time with a Refresh action, without rates, prices or amounts and with none of it in the Markdown body; a Partner, even of the project's own client, sees no incident, sub-page, retrospective or time overview anywhere
-**Plans:** 10/16 plans executed (5 waves; every migration, Pest and PHPStan run happens through DDEV after the merge of its wave into the HEAD branch, one process at a time; after the wave 1 merge run `ddev exec php artisan migrate` and `ddev exec php artisan filament:assets` first)
+**Plans:** 11/16 plans executed (5 waves; every migration, Pest and PHPStan run happens through DDEV after the merge of its wave into the HEAD branch, one process at a time; after the wave 1 merge run `ddev exec php artisan migrate` and `ddev exec php artisan filament:assets` first)
 
 Plans:
 **Wave 1**
@@ -209,7 +209,7 @@ Plans:
 - [x] 21-10-PLAN.md — `CreateRetrospective` get-or-create under an advisory lock, the time-overview snapshot from the unchanged `TimeTotals` with Refresh, and the restore guard for live retrospectives (wave 2)
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 21-11-PLAN.md — Hub sections: four separate sections, each embedding its own relation manager, in the D-06 order with inline add, edit and delete; the screen side of the entry guard; the metadata dialog (embedded-manager spike; the fallback keeps four sections, never tabs) (wave 3)
+- [x] 21-11-PLAN.md — Hub sections: four separate sections, each embedding its own relation manager, in the D-06 order with inline add, edit and delete; the screen side of the entry guard; the metadata dialog (embedded-manager spike; the fallback keeps four sections, never tabs) (wave 3)
 
 **Wave 4** *(blocked on Wave 3 completion)*
 - [ ] 21-12-PLAN.md — Retrospectives section and the project button: create or open the live retrospective, view with the time overview and Přepočítat, version screens, restore refusal on screen; declarations (wave 4)
@@ -257,7 +257,7 @@ Phases execute in numeric order: 18 → 19 → 20 → 21 → 22 → 23
 | 18. Knowledge Articles and Secret Guard | v1.1 | 14/14 | In Progress | - |
 | 19. Folders, Tags and Version History | v1.1 | 0/12 | Planned | - |
 | 20. Image Attachments | v1.1 | 11/11 | In Progress | - |
-| 21. Incidents and Retrospectives | v1.1 | 10/16 | In Progress | - |
+| 21. Incidents and Retrospectives | v1.1 | 11/16 | In Progress | - |
 | 22. Knowledge Search | v1.1 | 0/TBD | Not started | - |
 | 23. Client Sharing and AI Export | v1.1 | 0/TBD | Not started | - |
 
