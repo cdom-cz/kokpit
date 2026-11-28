@@ -427,4 +427,262 @@ return [
         ],
     ],
 
+    // Phase 21 (NAV-01, INC-*, RETRO-*): the copy of the incident, retrospective and time-overview screens.
+    // Every string of the phase lives here and in lang/cs/enums.php and lang/cs/kokpit.php (R-21-03-1 to R-21-03-3).
+    'incidents' => [
+        'navigation_label' => 'Incidenty',
+        'model_label' => 'incident',
+        'plural_model_label' => 'incidenty',
+
+        'fields' => [
+            'occurred_at' => 'Čas výskytu',
+            'occurred_at_helper' => 'Místní čas ve zvoleném časovém pásmu.',
+            'occurred_timezone' => 'Časové pásmo',
+            'severity' => 'Závažnost',
+            'status' => 'Stav',
+            'affected_system' => 'Dotčený systém',
+            'affected_system_helper' => 'Krátký název, například Fakturace nebo Web.',
+        ],
+
+        'sections' => [
+            'details' => 'Údaje incidentu',
+            'causes' => 'Příčiny',
+            'timeline' => 'Časová osa',
+            'actions' => 'Provedené kroky',
+            'follow_ups' => 'Následné úkoly',
+            'pages' => 'Podstránky',
+            'description' => 'Popis',
+        ],
+
+        'columns' => [
+            'number' => 'Číslo',
+            'title' => 'Název',
+            'occurred_at' => 'Výskyt',
+            'severity' => 'Závažnost',
+            'status' => 'Stav',
+            'affected_system' => 'Systém',
+        ],
+
+        'filters' => [
+            'severity' => 'Závažnost',
+            'status' => 'Stav',
+        ],
+
+        'meta' => [
+            'occurred' => ':time (:zone)',
+        ],
+
+        'actions' => [
+            'create' => 'Nový incident',
+            'edit_details' => 'Upravit údaje',
+            'details_heading' => 'Údaje incidentu',
+            'details_submit' => 'Uložit údaje',
+        ],
+
+        'notifications' => [
+            'created' => 'Incident :number vytvořen',
+            'details_saved' => 'Údaje incidentu uloženy',
+            'details_unchanged' => 'Údaje se nezměnily',
+        ],
+
+        'empty' => [
+            'list_heading' => 'Zatím žádný incident',
+            'list_description' => 'Zapište první incident a jeho průběh.',
+            'archived_heading' => 'Žádný archivovaný incident',
+        ],
+
+        'errors' => [
+            'occurred_at_required' => 'Vyplňte čas výskytu.',
+            'occurred_at_invalid' => 'Čas výskytu není platné datum a čas.',
+            'timezone_unknown' => 'Zvolte časové pásmo ze seznamu.',
+            'severity_invalid' => 'Zvolte závažnost ze seznamu.',
+            'status_invalid' => 'Zvolte stav ze seznamu.',
+            'affected_system_required' => 'Vyplňte dotčený systém.',
+            'affected_system_too_long' => 'Dotčený systém může mít nejvýše :max znaků.',
+            'folder_not_allowed' => 'Incident nejde zařadit do složky.',
+            'archived' => 'Archivovaný incident nejde měnit. Nejdřív ho obnovte.',
+        ],
+    ],
+
+    'incident_entries' => [
+        'fields' => [
+            'state' => 'Stav',
+            'text' => 'Text',
+            'occurred_at' => 'Čas',
+            'taken_at' => 'Provedeno',
+            'title' => 'Úkol',
+            'details' => 'Podrobnosti',
+            'due_date' => 'Termín',
+            'status' => 'Stav',
+            'task' => 'Úkol v Kokpitu',
+        ],
+
+        'actions' => [
+            'add_cause' => 'Přidat příčinu',
+            'add_timeline' => 'Přidat záznam',
+            'add_action' => 'Přidat krok',
+            'add_follow_up' => 'Přidat následný úkol',
+            'edit' => 'Upravit',
+            'delete' => 'Smazat',
+            'delete_heading' => 'Smazat záznam?',
+            'delete_description' => 'Záznam se smaže a nejde vrátit. Historie incidentu si ponechá jen zmínku bez obsahu.',
+        ],
+
+        'empty' => [
+            'causes' => 'Zatím žádná příčina',
+            'timeline' => 'Zatím žádný záznam časové osy',
+            'actions' => 'Zatím žádný provedený krok',
+            'follow_ups' => 'Zatím žádný následný úkol',
+        ],
+
+        'notifications' => [
+            'added' => 'Záznam přidán',
+            'saved' => 'Záznam uložen',
+            'unchanged' => 'Záznam se nezměnil',
+            'deleted' => 'Záznam smazán',
+        ],
+
+        'errors' => [
+            'text_required' => 'Vyplňte text.',
+            'text_too_long' => 'Text může mít nejvýše :max znaků.',
+            'title_required' => 'Vyplňte název úkolu.',
+            'title_too_long' => 'Název úkolu může mít nejvýše :max znaků.',
+            'details_too_long' => 'Podrobnosti mohou mít nejvýše :max znaků.',
+            'time_required' => 'Vyplňte čas.',
+            'time_invalid' => 'Čas není platné datum a čas.',
+            'due_date_invalid' => 'Termín není platné datum.',
+            'state_invalid' => 'Zvolte stav ze seznamu.',
+            'not_found' => 'Záznam už neexistuje. Obnovte stránku.',
+        ],
+
+        'guard' => [
+            'blocking_heading' => 'Text obsahuje tajný údaj a nejde uložit',
+            'ambiguous_heading' => 'Text může obsahovat tajný údaj',
+            'ambiguous_body' => 'Zkontrolujte nálezy. Pokud text uložíte i tak, incident se označí jako citlivý.',
+            'finding' => ':field: :rule — řádek :line',
+            'acknowledge' => 'Uložit i tak a označit incident jako citlivý',
+        ],
+    ],
+
+    'follow_up_task' => [
+        'action' => 'Vytvořit úkol',
+        'heading' => 'Vytvořit úkol z následného úkolu',
+        'description' => 'Název, popis a termín se zkopírují jednou. Pozdější změny úkolu se do incidentu nepropíšou.',
+        'submit' => 'Vytvořit úkol',
+
+        'fields' => [
+            'project' => 'Projekt',
+            'title' => 'Název úkolu',
+            'description' => 'Popis úkolu',
+            'due_date' => 'Termín',
+        ],
+
+        'project_missing' => 'Projekt incidentu nejde vybrat (je dokončený nebo archivovaný). Zvolte projekt.',
+        'client_visible_warning' => 'Tento projekt vidí klient. Úkol uvidí i uživatelé klienta, proto do něj nepište interní podrobnosti incidentu.',
+        'open_task' => 'Úkol :reference',
+        'task_archived' => 'Úkol :reference je archivovaný',
+        'task_missing' => 'Úkol už neexistuje',
+
+        'notifications' => [
+            'created' => 'Úkol :reference vytvořen',
+            'already_linked' => 'Úkol už existuje: :reference',
+        ],
+    ],
+
+    'incident_pages' => [
+        'model_label' => 'podstránka incidentu',
+        'plural_model_label' => 'podstránky incidentu',
+
+        'actions' => [
+            'create' => 'Přidat podstránku',
+            'create_heading' => 'Nová podstránka',
+            'create_submit' => 'Vytvořit podstránku',
+        ],
+
+        'fields' => [
+            'type' => 'Typ',
+            'title' => 'Název',
+        ],
+
+        'empty' => 'Zatím žádná podstránka',
+        'breadcrumb_hub' => ':number · :title',
+
+        'errors' => [
+            'hub_archived' => 'K archivovanému incidentu nejde přidat podstránku.',
+            'type_invalid' => 'Zvolte typ ze seznamu.',
+        ],
+    ],
+
+    'retrospectives' => [
+        'navigation_label' => 'Retrospektivy',
+        'model_label' => 'retrospektiva',
+        'plural_model_label' => 'retrospektivy',
+        'default_title' => 'Retrospektiva :project',
+
+        // The four fixed sections (D-17). Stored bodies hold these headings as typed here; the constants of
+        // App\Domain\Knowledge\Support\RetrospectiveSections::HEADINGS are pinned to these strings by the language test.
+        'sections' => [
+            'description' => 'Popis a výstup',
+            'went_well' => 'Co se povedlo',
+            'learned' => 'Co jsme se naučili',
+            'do_better' => 'Co udělat lépe',
+        ],
+
+        'columns' => [
+            'project' => 'Projekt',
+            'title' => 'Název',
+            'edited_at' => 'Upraveno',
+        ],
+
+        'actions' => [
+            'create' => 'Vytvořit retrospektivu',
+            'open' => 'Otevřít retrospektivu',
+            'open_live' => 'Otevřít živou retrospektivu',
+        ],
+
+        'notifications' => [
+            'created' => 'Retrospektiva vytvořena',
+            'opened' => 'Projekt už má retrospektivu, otevírám ji',
+            'restore_refused_title' => 'Retrospektivu nejde obnovit',
+            'restore_refused_body' => 'Projekt už má živou retrospektivu. Archivujte ji, než obnovíte tuto.',
+        ],
+
+        'empty' => [
+            'list_heading' => 'Zatím žádná retrospektiva',
+            'list_description' => 'Retrospektivu vytvoříte tlačítkem na stránce projektu.',
+            'archived_heading' => 'Žádná archivovaná retrospektiva',
+        ],
+
+        'errors' => [
+            'project_not_selectable' => 'U archivovaného projektu nebo klienta nejde retrospektivu vytvořit.',
+            'heading_in_section' => 'Sekce nesmí obsahovat řádek s nadpisem některé sekce.',
+            'unclosed_fence' => 'Sekce obsahuje neuzavřený blok kódu. Uzavřete ho.',
+            'nul_character' => 'Text obsahuje neplatný znak (NUL). Odstraňte ho a uložte znovu.',
+            'too_long' => 'Retrospektiva je příliš dlouhá; zkraťte některou sekci.',
+        ],
+
+        'guard' => [
+            'finding' => ':rule — sekce „:section“, řádek :line',
+        ],
+    ],
+
+    // RETRO-03, D-18: the time overview of a retrospective speaks only of time, never of a rate, a price or an amount.
+    'overview' => [
+        'heading' => 'Přehled času',
+        'worked' => 'Odpracováno',
+        'billed' => 'Vyfakturováno',
+        'unbilled' => 'Nevyfakturováno',
+        'non_billable' => 'Nefakturovatelné',
+        'estimate' => 'Odhad',
+        'no_estimate' => 'Bez odhadu',
+        'difference' => 'Proti odhadu',
+        'over' => 'o :time více',
+        'under' => 'o :time méně',
+        'on_estimate' => 'přesně podle odhadu',
+        'computed_at' => 'Spočítáno :time (:age)',
+        'running_note' => 'Běžící časovač se započítá do okamžiku výpočtu.',
+        'refresh' => 'Přepočítat',
+        'refreshed' => 'Přehled času přepočítán',
+    ],
+
 ];
