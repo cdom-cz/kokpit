@@ -433,15 +433,15 @@ return new HtmlString($out);
 | A6 | Tag filter keeps the existing AND semantics (every selected tag), matching `ListKnowledgeArticles` | Filters | If OR is wanted, change one loop. |
 | A7 | PG `unaccent` and ICU `Latin-ASCII` agree for all realistic Czech/English text (verified on a sample, not exhaustively) | Pitfall 4 | A slightly misplaced trigram window; never a leak. |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
 1. **Sub-pages in states A and B, and sub-pages of an archived hub.**
    - Known: D-04 forbids hiding sub-pages inside the search query; INC-03 says they stay out of every list; D-15 lists "most recently changed knowledge" with an empty query and "matching knowledge by change date" for filters only. PD-4: archive is not cascaded.
    - Unclear: whether D-15's lists count as lists.
-   - Recommendation: state A excludes sub-pages; state B includes them only when the kind filter selects "Podstránka incidentu"; state C always includes them; sub-pages of an archived hub are excluded everywhere. Confirm with the owner or record as a planning decision.
-2. **Index `affected_system` of the hub?** Recommended yes (free in a generated column, a natural query); not in D-01's list. Decide in planning.
-3. **Bare-number rule wording.** "Kind filter is set to incidents" is read as: non-empty and only `incident` selected. Confirm.
-4. **Production rights check.** Add a `kokpit:deploy:verify` readiness check for `kokpit_cs` (the repo already gates on `CzechCollation::isAvailable()`), or keep the migration as the only gate? Recommended: add the check.
+   - Recommendation: state A excludes sub-pages; state B includes them only when the kind filter selects "Podstránka incidentu"; state C always includes them; sub-pages of an archived hub are excluded everywhere. RESOLVED: adopted as PD-22-1 and PD-22-2 in 22-01 (state A excludes sub-pages; state B includes them only for the sub-page kind; sub-pages of an archived hub are never found).
+2. **Index `affected_system` of the hub?** Recommended yes (free in a generated column, a natural query); not in D-01's list. RESOLVED: not indexed, PD-22-3 in 22-01 (D-01 names only title, body and the four row sections; adding it later is one migration).
+3. **Bare-number rule wording.** "Kind filter is set to incidents" is read as: non-empty and only `incident` selected. RESOLVED: adopted as PD-22-4 in 22-01.
+4. **Production rights check.** Add a `kokpit:deploy:verify` readiness check for `kokpit_cs` (the repo already gates on `CzechCollation::isAvailable()`), or keep the migration as the only gate? RESOLVED: the check is added in 22-06 (PD-22-9).
 
 ## Environment Availability
 

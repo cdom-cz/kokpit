@@ -231,7 +231,24 @@ Plans:
   3. Results show highlighted snippets in which any markup from the article body appears escaped, never rendered, and the list can be filtered by kind, tag, folder, client and project
   4. Search finds incident sub-pages (which still stay out of every list) and text inside code blocks, file paths and shell commands, such as a fictional `/Users/example/` path segment or a command-line flag
   5. Results follow the viewer's visibility, proven with canary articles: no account gets a result, title or snippet from an article it cannot open, and the search page is declared in the Partner permission matrix
-**Plans**: TBD
+**Plans:** 6 plans (5 waves; every migration, Pest and PHPStan run happens through DDEV after the merge of its wave into the HEAD branch, one process at a time; after the wave 1 and wave 2 merges run `ddev exec php artisan migrate` first, after the wave 3 merge `ddev exec php artisan filament:assets`)
+
+Plans:
+**Wave 1**
+- [ ] 22-01-PLAN.md — Tracer: `kokpit_cs` and the generated weighted `search_vector`, `SearchQuery`, `KnowledgeSearch` on the scoped builder with title-first ranking and pages of 20, the Admin-only Hledání page as the last Knowledge item, the Czech copy, the Partner matrix row (wave 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 22-02-PLAN.md — Incident row text kept on the hub by triggers (capped, backfilled), the always-on trigram leg for paths, commands and flags with six GIN indexes, short-query and no-words notices, `INC-NNNN` first (wave 2)
+- [ ] 22-06-PLAN.md — `kokpit:deploy:verify` checks `public.kokpit_cs` presence and folding; README and CONTRIBUTING name the configuration and the knowledge search convention (wave 2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 22-03-PLAN.md — Safe highlighted snippets: `ts_headline` for the visible page only with sentinels, escape-then-`<mark>` in `SearchSnippet`, section badge for row matches, trigram fragment windows, the full result row and its stylesheet (wave 3)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 22-04-PLAN.md — Filters kind, tag, folder subtree, client and project with silent drops of forged values, help and recent lists of an empty query, empty states, reset, loading and a content-free failure report (wave 4)
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 22-05-PLAN.md — Canary proof for every kind and account through query, lists, headlines and page; the search page with every needle in the Partner channel probe; phase gate (wave 5)
 **UI hint**: yes
 
 ### Phase 23: Client Sharing and AI Export
