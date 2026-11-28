@@ -73,8 +73,11 @@
         "7a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z' clip-rule='evenodd' /%3E%3C/svg%3E\")"
 
     var scheduled = false
-    var doneTimer = null
     var commitHooked = false
+
+    // The timer that clears the "done" text of one editor, keyed by the editor's root element: several editors on one
+    // page (the four fields of a retrospective) each keep their own status, so one editor never cancels the other's.
+    var statusTimers = new WeakMap()
 
     // The component roots whose upload queue is running: their submit buttons stay disabled, also after a re-render.
     var lockedRoots = []
@@ -249,14 +252,19 @@
             return
         }
 
-        window.clearTimeout(doneTimer)
+        window.clearTimeout(statusTimers.get(field))
+        statusTimers.delete(field)
         status.textContent = text
         status.classList.toggle(BUSY_CLASS, busy)
 
         if (!busy && text !== '') {
-            doneTimer = window.setTimeout(function () {
-                status.textContent = ''
-            }, DONE_MILLISECONDS)
+            statusTimers.set(
+                field,
+                window.setTimeout(function () {
+                    status.textContent = ''
+                    statusTimers.delete(field)
+                }, DONE_MILLISECONDS),
+            )
         }
     }
 
