@@ -11,13 +11,14 @@ use App\Domain\Projects\Models\Project;
 use App\Filament\Resources\KnowledgeArticleResource\Pages\ViewKnowledgeArticle;
 use App\Filament\Resources\RetrospectiveResource;
 use Filament\Actions\Action;
+use Filament\Actions\EditAction;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
 /**
  * The own screen of one retrospective: the meta line, the time overview with its Refresh action and the composed body
- * (RETRO-01, RETRO-03; D-17, D-18). The header has the archive and restore buttons only; the edit screen arrives with
- * the four-field editor. The Partner refusal is that of the reused article page.
+ * (RETRO-01, RETRO-03; D-17, D-18). The header has the edit, archive and restore buttons. The Partner refusal is that
+ * of the reused article page.
  */
 final class ViewRetrospective extends ViewKnowledgeArticle
 {
@@ -55,13 +56,14 @@ final class ViewRetrospective extends ViewKnowledgeArticle
     }
 
     /**
-     * Archive and restore only (R-21-12-3).
+     * Edit first, then archive and restore (R-21-12-3, R-21-15-4). An archived retrospective has no edit button.
      *
      * @return array<Action>
      */
     protected function getHeaderActions(): array
     {
         return [
+            RetrospectiveResource::editAction(EditAction::make())->color('primary'),
             RetrospectiveResource::archiveAction(),
             RetrospectiveResource::restoreAction(),
         ];
