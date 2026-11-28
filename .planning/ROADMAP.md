@@ -191,15 +191,15 @@ Plans:
   3. Admin adds overview, report, changes, runbook, monitoring and tasks sub-pages to an incident; they open from the hub but never appear in the article or incident lists
   4. The Create retrospective button on a project opens a new retrospective with the four fixed sections (description and output, what went well, what we learned, what to do better); pressing it again, even from two tabs at once, opens the same live retrospective instead of creating a second one
   5. The retrospective shows a time overview (worked, billed, unbilled, estimate vs actual) built from tracked time with a Refresh action, without rates, prices or amounts and with none of it in the Markdown body; a Partner, even of the project's own client, sees no incident, sub-page, retrospective or time overview anywhere
-**Plans:** 16 plans (5 waves; every migration, Pest and PHPStan run happens through DDEV after the merge of its wave into the HEAD branch, one process at a time; after the wave 1 merge run `ddev exec php artisan migrate` and `ddev exec php artisan filament:assets` first)
+**Plans:** 5/16 plans executed (5 waves; every migration, Pest and PHPStan run happens through DDEV after the merge of its wave into the HEAD branch, one process at a time; after the wave 1 merge run `ddev exec php artisan migrate` and `ddev exec php artisan filament:assets` first)
 
 Plans:
 **Wave 1**
-- [ ] 21-01-PLAN.md — Tracer: incident, sub-page and retrospective columns with kind-guarded CHECKs, composite parent FK and the one-live-retrospective index; `SaveArticle::createOfKind` with the INC number allocated in the creating transaction; enums, `IncidentDetails`, `IncidentTime`, fixtures (wave 1)
-- [ ] 21-02-PLAN.md — Article screens reusable by any knowledge resource: `ArticleScreens` trait, non-final view, edit and version pages resolved through `static::getResource()`, per-editor script state (Wave-1 spike groundwork for page reuse and several editors) (wave 1)
-- [ ] 21-03-PLAN.md — The complete Phase 21 Czech copy pinned by the language test, and `RetrospectiveSections` composing four fixed sections into one body and back (wave 1)
-- [ ] 21-04-PLAN.md — Tracer: causes, timeline, actions taken, follow-ups (task link SET NULL) and the time-overview snapshot tables with composite kind FKs; enums and five Partner-denying models (wave 1)
-- [ ] 21-05-PLAN.md — The five new models declared admin-only in every registry (policy, morph map, model declarations, Partner and channel matrix) and canary rows of every new kind and model (wave 1)
+- [x] 21-01-PLAN.md — Tracer: incident, sub-page and retrospective columns with kind-guarded CHECKs, composite parent FK and the one-live-retrospective index; `SaveArticle::createOfKind` with the INC number allocated in the creating transaction; enums, `IncidentDetails`, `IncidentTime`, fixtures (wave 1)
+- [x] 21-02-PLAN.md — Article screens reusable by any knowledge resource: `ArticleScreens` trait, non-final view, edit and version pages resolved through `static::getResource()`, per-editor script state (Wave-1 spike groundwork for page reuse and several editors) (wave 1)
+- [x] 21-03-PLAN.md — The complete Phase 21 Czech copy pinned by the language test, and `RetrospectiveSections` composing four fixed sections into one body and back (wave 1)
+- [x] 21-04-PLAN.md — Tracer: causes, timeline, actions taken, follow-ups (task link SET NULL) and the time-overview snapshot tables with composite kind FKs; enums and five Partner-denying models (wave 1)
+- [x] 21-05-PLAN.md — The five new models declared admin-only in every registry (policy, morph map, model declarations, Partner and channel matrix) and canary rows of every new kind and model (wave 1)
 
 **Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 21-06-PLAN.md — Incidents section: list, zone-aware create screen, hub view with the metadata block, description edit and version screens on the reused pages; Partner matrix and route walks (wave 2)
@@ -257,7 +257,7 @@ Phases execute in numeric order: 18 → 19 → 20 → 21 → 22 → 23
 | 18. Knowledge Articles and Secret Guard | v1.1 | 14/14 | In Progress | - |
 | 19. Folders, Tags and Version History | v1.1 | 0/12 | Planned | - |
 | 20. Image Attachments | v1.1 | 11/11 | In Progress | - |
-| 21. Incidents and Retrospectives | v1.1 | 0/TBD | Not started | - |
+| 21. Incidents and Retrospectives | v1.1 | 5/16 | In Progress | - |
 | 22. Knowledge Search | v1.1 | 0/TBD | Not started | - |
 | 23. Client Sharing and AI Export | v1.1 | 0/TBD | Not started | - |
 
