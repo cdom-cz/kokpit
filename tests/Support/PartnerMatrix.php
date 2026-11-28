@@ -111,6 +111,7 @@ use App\Filament\Resources\DocumentResource\Widgets\DocumentStorageStats;
 use App\Filament\Resources\ExchangeRateResource;
 use App\Filament\Resources\ExchangeRateResource\Widgets\ExchangeRateStats;
 use App\Filament\Resources\IncidentResource;
+use App\Filament\Resources\IncidentResource\RelationManagers\IncidentCausesRelationManager;
 use App\Filament\Resources\InvoiceResource;
 use App\Filament\Resources\InvoiceResource\RelationManagers\InvoiceEmailsRelationManager;
 use App\Filament\Resources\InvoiceResource\RelationManagers\InvoiceEntriesRelationManager;
@@ -260,6 +261,7 @@ final class PartnerMatrix
             ClientHistoryRelationManager::class => ['admin' => true, 'partner' => false, 'reason' => 'Change history of a client.'],
             InvoiceDocumentsRelationManager::class => ['admin' => true, 'partner' => false, 'reason' => 'Files of a billing document, its PDF first.'],
             InvoiceHistoryRelationManager::class => ['admin' => true, 'partner' => false, 'reason' => 'Change history of a billing document.'],
+            IncidentCausesRelationManager::class => ['admin' => true, 'partner' => false, 'reason' => 'Causes of an incident, edited in place on its hub.'],
             KnowledgeArticleHistoryRelationManager::class => ['admin' => true, 'partner' => false, 'reason' => 'Change history of a knowledge article.'],
             KnowledgeArticleImagesRelationManager::class => ['admin' => true, 'partner' => false, 'reason' => 'Images of a knowledge article and their deletion for good.'],
             ProjectDocumentsRelationManager::class => ['admin' => true, 'partner' => false, 'reason' => 'Admin management of every project file.'],

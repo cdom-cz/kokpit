@@ -161,6 +161,46 @@ final class KnowledgeArticle extends KokpitModel implements PartnerIsolated
     }
 
     /**
+     * The causes of an incident hub, unordered: the table of the hub orders them (R-21-11-1). Empty for any other kind.
+     *
+     * @return HasMany<IncidentCause, $this>
+     */
+    public function causes(): HasMany
+    {
+        return $this->hasMany(IncidentCause::class, 'incident_id');
+    }
+
+    /**
+     * The timeline entries of an incident hub, unordered.
+     *
+     * @return HasMany<IncidentTimelineEntry, $this>
+     */
+    public function timelineEntries(): HasMany
+    {
+        return $this->hasMany(IncidentTimelineEntry::class, 'incident_id');
+    }
+
+    /**
+     * The actions taken on an incident hub, unordered.
+     *
+     * @return HasMany<IncidentAction, $this>
+     */
+    public function actionsTaken(): HasMany
+    {
+        return $this->hasMany(IncidentAction::class, 'incident_id');
+    }
+
+    /**
+     * The follow-ups of an incident hub, unordered.
+     *
+     * @return HasMany<IncidentFollowUp, $this>
+     */
+    public function followUps(): HasMany
+    {
+        return $this->hasMany(IncidentFollowUp::class, 'incident_id');
+    }
+
+    /**
      * @return BelongsTo<Client, $this>
      */
     public function client(): BelongsTo

@@ -26,6 +26,10 @@ use App\Filament\Resources\IncidentResource\Pages\ListIncidents;
 use App\Filament\Resources\IncidentResource\Pages\ListIncidentVersions;
 use App\Filament\Resources\IncidentResource\Pages\ViewIncident;
 use App\Filament\Resources\IncidentResource\Pages\ViewIncidentVersion;
+use App\Filament\Resources\IncidentResource\RelationManagers\IncidentActionsRelationManager;
+use App\Filament\Resources\IncidentResource\RelationManagers\IncidentCausesRelationManager;
+use App\Filament\Resources\IncidentResource\RelationManagers\IncidentFollowUpsRelationManager;
+use App\Filament\Resources\IncidentResource\RelationManagers\IncidentTimelineRelationManager;
 use App\Filament\Resources\KnowledgeArticleResource\Concerns\ArticleScreens;
 use App\Filament\Resources\KnowledgeArticleResource\Concerns\ImageUploadForm;
 use App\Providers\LocalisationServiceProvider;
@@ -323,11 +327,25 @@ final class IncidentResource extends Resource
     }
 
     /**
-     * The hub of one incident: the metadata block on top, then the description rendered by the one renderer.
+     * The hub of one incident as one schema: the metadata block, then the description rendered by the one renderer. The
+     * hub page itself composes the same two builders around its four section managers (D-06).
      */
     public static function infolist(Schema $schema): Schema
     {
         return $schema->components([
+            ...static::metadataComponents(),
+            ...static::descriptionComponents(),
+        ]);
+    }
+
+    /**
+     * The metadata block on top of the hub.
+     *
+     * @return array<Component>
+     */
+    public static function metadataComponents(): array
+    {
+        return [
             View::make('filament.knowledge.incident-meta')
                 ->columnSpanFull()
                 ->viewData(static fn (KnowledgeArticle $record): array => [
@@ -346,6 +364,17 @@ final class IncidentResource extends Resource
                     'archived' => $record->trashed(),
                     ...static::classificationMeta($record),
                 ]),
+        ];
+    }
+
+    /**
+     * The description section of the hub, below the four post-mortem sections.
+     *
+     * @return array<Component>
+     */
+    public static function descriptionComponents(): array
+    {
+        return [
             Section::make(__('knowledge.incidents.sections.description'))
                 ->columnSpanFull()
                 ->schema([
@@ -362,14 +391,23 @@ final class IncidentResource extends Resource
                             'emptyActionLabel' => __('knowledge.actions.edit'),
                         ]),
                 ]),
-        ]);
+        ];
     }
 
+    /**
+     * History and images are the tabs below the hub; the four section managers are embedded in the hub itself, so the
+     * hub page lists only the first two as tabs (ViewIncident::getRelationManagers). They are listed here so the panel
+     * registry and the access audits see every component.
+     */
     public static function getRelations(): array
     {
         return [
             KnowledgeArticleHistoryRelationManager::class,
             KnowledgeArticleImagesRelationManager::class,
+            IncidentCausesRelationManager::class,
+            IncidentTimelineRelationManager::class,
+            IncidentActionsRelationManager::class,
+            IncidentFollowUpsRelationManager::class,
         ];
     }
 

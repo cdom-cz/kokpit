@@ -540,6 +540,7 @@ return [
             'saved' => 'Záznam uložen',
             'unchanged' => 'Záznam se nezměnil',
             'deleted' => 'Záznam smazán',
+            'failed' => 'Záznam se nepodařilo uložit. Nic se nezměnilo, zkuste to znovu.',
         ],
 
         'errors' => [

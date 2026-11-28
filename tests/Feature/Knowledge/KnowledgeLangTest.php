@@ -433,6 +433,7 @@ function phase21KnowledgeCopy(): array
         'knowledge.incident_entries.notifications.saved' => 'Záznam uložen',
         'knowledge.incident_entries.notifications.unchanged' => 'Záznam se nezměnil',
         'knowledge.incident_entries.notifications.deleted' => 'Záznam smazán',
+        'knowledge.incident_entries.notifications.failed' => 'Záznam se nepodařilo uložit. Nic se nezměnilo, zkuste to znovu.',
         'knowledge.incident_entries.errors.text_required' => 'Vyplňte text.',
         'knowledge.incident_entries.errors.text_too_long' => 'Text může mít nejvýše :max znaků.',
         'knowledge.incident_entries.errors.title_required' => 'Vyplňte název úkolu.',
