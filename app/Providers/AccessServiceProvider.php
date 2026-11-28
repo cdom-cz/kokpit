@@ -29,12 +29,17 @@ use App\Domain\Invoicing\Models\PaymentConfirmation;
 use App\Domain\Invoicing\Policies\CashReceiptPolicy;
 use App\Domain\Invoicing\Policies\InvoiceItemPolicy;
 use App\Domain\Invoicing\Policies\InvoicePolicy;
+use App\Domain\Knowledge\Models\IncidentAction;
+use App\Domain\Knowledge\Models\IncidentCause;
+use App\Domain\Knowledge\Models\IncidentFollowUp;
+use App\Domain\Knowledge\Models\IncidentTimelineEntry;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Knowledge\Models\KnowledgeArticleImage;
 use App\Domain\Knowledge\Models\KnowledgeArticleVersion;
 use App\Domain\Knowledge\Models\KnowledgeArticleVersionImage;
 use App\Domain\Knowledge\Models\KnowledgeFolder;
 use App\Domain\Knowledge\Models\KnowledgeVersionRedaction;
+use App\Domain\Knowledge\Models\RetrospectiveTimeOverview;
 use App\Domain\Payments\Models\CardPayment;
 use App\Domain\Payments\Models\PaymentLink;
 use App\Domain\Projects\Models\Project;
@@ -169,6 +174,15 @@ final class AccessServiceProvider extends ServiceProvider
         // Admin's alone until Phase 23: a Partner can never read, create, change or delete one (Phase 20, D-10).
         Gate::policy(KnowledgeArticleImage::class, AdminOnlyPolicy::class);
         Gate::policy(KnowledgeArticleVersionImage::class, AdminOnlyPolicy::class);
+
+        // The structured parts of an incident (causes, timeline, actions, follow-ups) and the stored time overview
+        // of a retrospective are the Admin's internal notes: a Partner can never read, create, change or delete
+        // one (Phase 21, D-19, INC-06, RETRO-04).
+        Gate::policy(IncidentCause::class, AdminOnlyPolicy::class);
+        Gate::policy(IncidentTimelineEntry::class, AdminOnlyPolicy::class);
+        Gate::policy(IncidentAction::class, AdminOnlyPolicy::class);
+        Gate::policy(IncidentFollowUp::class, AdminOnlyPolicy::class);
+        Gate::policy(RetrospectiveTimeOverview::class, AdminOnlyPolicy::class);
 
         // An export request names the clients and periods of one Admin: Admin-only, and the owner scope of the
         // model keeps even a second Admin away from it.
