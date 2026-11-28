@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace App\Filament\Resources\IncidentResource\Pages;
 
 use App\Domain\Identity\Models\User;
+use App\Domain\Knowledge\Actions\AddIncidentPage;
 use App\Domain\Knowledge\Actions\IncidentDetails;
 use App\Domain\Knowledge\Actions\UpdateIncidentDetails;
+use App\Domain\Knowledge\Enums\IncidentPageType;
 use App\Domain\Knowledge\Exceptions\ArticleWriteFailed;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
+use App\Filament\Resources\IncidentPageResource;
 use App\Filament\Resources\IncidentResource;
 use App\Filament\Resources\IncidentResource\RelationManagers\IncidentActionsRelationManager;
 use App\Filament\Resources\IncidentResource\RelationManagers\IncidentCausesRelationManager;
@@ -16,10 +19,15 @@ use App\Filament\Resources\IncidentResource\RelationManagers\IncidentFollowUpsRe
 use App\Filament\Resources\IncidentResource\RelationManagers\IncidentTimelineRelationManager;
 use App\Filament\Resources\KnowledgeArticleResource\Pages\ViewKnowledgeArticle;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Components\Livewire;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
+use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Filament\Support\Components\Attributes\Unexposed;
 use Filament\Support\Enums\Width;
@@ -29,10 +37,10 @@ use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\On;
 
 /**
- * The hub of one incident, the post-mortem screen (INC-02; D-06): the metadata block on top, then one section for each
- * of the causes, the timeline, the actions taken and the follow-ups, each embedding its own table component with an
- * inline add, edit and delete, then the Markdown description, and below it the history and the images as tabs. The
- * sections are never tabs. The edit, archive and restore buttons and the Partner refusal are those of the reused article
+ * The hub of one incident, the post-mortem screen (INC-02, INC-03; D-06, D-08 to D-10): the metadata block on top, then
+ * one section for each of the causes, the timeline, the actions taken and the follow-ups, each embedding its own table
+ * component with an inline add, edit and delete, then the Markdown description, then the sub-pages grouped by type with
+ * the add dialog, and below it the history and the images as tabs. The sections are never tabs. The edit, archive and restore buttons and the Partner refusal are those of the reused article
  * page; the heading leads with the number.
  */
 final class ViewIncident extends ViewKnowledgeArticle
@@ -79,6 +87,7 @@ final class ViewIncident extends ViewKnowledgeArticle
                 ...IncidentResource::metadataComponents(),
                 ...$sections,
                 ...IncidentResource::descriptionComponents(),
+                $this->pagesSection(),
                 $this->getRelationManagersContentComponent(),
             ]);
     }
@@ -191,6 +200,150 @@ final class ViewIncident extends ViewKnowledgeArticle
                     ->success()
                     ->title(trans()->string($changed ? 'knowledge.incidents.notifications.details_saved' : 'knowledge.incidents.notifications.details_unchanged'))
                     ->send();
+            });
+    }
+
+    /**
+     * The sub-pages of the incident (R-21-14-4, D-10): a section after the description with the add dialog in its header
+     * and the pages grouped by type below it. The section stays on an archived hub, which shows its pages read-only; only
+     * the add action is hidden there (PD-4).
+     */
+    private function pagesSection(): Section
+    {
+        return Section::make(__('knowledge.incidents.sections.pages'))
+            ->key('pages')
+            ->columnSpanFull()
+            ->headerActions([$this->addPageAction()])
+            ->schema([
+                View::make('filament.knowledge.incident-pages')
+                    ->viewData(fn (KnowledgeArticle $record): array => ['groups' => $this->pageGroups($record)]),
+            ]);
+    }
+
+    /**
+     * The sub-pages of the hub, archived ones included, in the fixed order of the page types (D-10), then by creation
+     * time within a type and then by id, grouped under the label of their type. The order is computed here from the
+     * enum, never from a request value, and every type without a page is left out.
+     *
+     * @return list<array{type: string, label: string, pages: list<array{title: string, url: string, archived: bool}>}>
+     */
+    private function pageGroups(KnowledgeArticle $hub): array
+    {
+        $pages = $hub->pages()->withTrashed()->get(['id', 'kind', 'title', 'page_type', 'created_at', 'deleted_at'])->all();
+
+        usort($pages, static fn (KnowledgeArticle $first, KnowledgeArticle $second): int => [
+            $first->page_type?->sortOrder() ?? PHP_INT_MAX,
+            $first->created_at?->format('Y-m-d H:i:s.u') ?? '',
+            (string) $first->getKey(),
+        ] <=> [
+            $second->page_type?->sortOrder() ?? PHP_INT_MAX,
+            $second->created_at?->format('Y-m-d H:i:s.u') ?? '',
+            (string) $second->getKey(),
+        ]);
+
+        $groups = [];
+
+        foreach ($pages as $page) {
+            if ($page->page_type === null) {
+                continue;
+            }
+
+            $key = $page->page_type->value;
+
+            $groups[$key] ??= ['type' => $key, 'label' => $page->page_type->getLabel(), 'pages' => []];
+            $groups[$key]['pages'][] = [
+                'title' => $page->title,
+                'url' => IncidentPageResource::getUrl('view', ['record' => $page]),
+                'archived' => $page->trashed(),
+            ];
+        }
+
+        return array_values($groups);
+    }
+
+    /**
+     * "Přidat podstránku" in the header of the section (R-21-14-5; D-08, D-09): the type and the title in a dialog, the
+     * title filled from the type until the Admin types one. It creates an empty sub-page through {@see AddIncidentPage}
+     * and opens its edit screen. An archived hub offers no new page (PD-4). The Livewire endpoint is public: the Admin
+     * check is repeated in the body, and the Action authorises again.
+     */
+    private function addPageAction(): Action
+    {
+        return Action::make('addPage')
+            ->label(__('knowledge.incident_pages.actions.create'))
+            ->icon(Heroicon::OutlinedPlus)
+            ->color('gray')
+            ->modalHeading(__('knowledge.incident_pages.actions.create_heading'))
+            ->modalSubmitActionLabel(__('knowledge.incident_pages.actions.create_submit'))
+            ->modalWidth(Width::Large)
+            ->hidden(function (): bool {
+                $record = $this->getRecord();
+
+                return $record instanceof KnowledgeArticle && $record->trashed();
+            })
+            ->fillForm([
+                'type' => IncidentPageType::Overview->value,
+                'title' => IncidentPageType::Overview->getLabel(),
+            ])
+            ->schema([
+                Select::make('type')
+                    ->label(__('knowledge.incident_pages.fields.type'))
+                    ->options(IncidentPageType::class)
+                    ->native(false)
+                    ->required()
+                    ->live()
+                    // The title follows the type while it is empty or still the label of the type chosen before; a title
+                    // the Admin typed stays (D-09).
+                    ->afterStateUpdated(static function (mixed $old, mixed $state, Get $get, Set $set): void {
+                        $next = is_string($state) ? IncidentPageType::tryFrom($state) : null;
+
+                        if ($next === null) {
+                            return;
+                        }
+
+                        $previous = is_string($old) ? IncidentPageType::tryFrom($old) : null;
+                        $title = $get('title');
+
+                        if (! is_string($title) || trim($title) === '' || ($previous !== null && $title === $previous->getLabel())) {
+                            $set('title', $next->getLabel());
+                        }
+                    }),
+                TextInput::make('title')
+                    ->label(__('knowledge.incident_pages.fields.title'))
+                    ->required()
+                    ->maxLength(KnowledgeArticle::MAX_TITLE_LENGTH)
+                    ->validationMessages(['required' => __('knowledge.errors.title_required')]),
+            ])
+            ->action(function (array $data, Action $action): void {
+                abort_unless(IncidentResource::canAccess(), 403);
+
+                $actor = auth()->user();
+                assert($actor instanceof User);
+
+                $record = $this->getRecord();
+                assert($record instanceof KnowledgeArticle);
+
+                try {
+                    $page = app(AddIncidentPage::class)->handle($actor, $record, $data['type'] ?? null, $data['title'] ?? null);
+                } catch (ValidationException $invalid) {
+                    $messages = [];
+
+                    foreach ($invalid->errors() as $field => $errors) {
+                        $messages['mountedActions.0.data.'.$field] = $errors;
+                    }
+
+                    throw ValidationException::withMessages($messages);
+                } catch (ArticleWriteFailed $failed) {
+                    report($failed);
+
+                    Notification::make()->danger()->title(trans()->string('knowledge.incident_entries.notifications.failed'))->send();
+
+                    $action->halt();
+
+                    return;
+                }
+
+                $action->redirect(IncidentPageResource::getUrl('edit', ['record' => $page]));
             });
     }
 
