@@ -154,6 +154,93 @@ describe('a body match', function (): void {
     });
 });
 
+describe('a fragment found only by the substring leg', function (): void {
+    it('marks nginx inside the path of a config include', function (): void {
+        $corpus = KnowledgeSearchCorpus::technical();
+
+        $document = knowledgeSearchSnippetDocument('nginx');
+        $snippets = knowledgeSearchSnippetElements($document);
+
+        expect($snippets)->toHaveCount(1)
+            ->and($snippets[0]->textContent)->toContain('/etc/nginx/nginx.conf');
+
+        $marks = $snippets[0]->querySelectorAll('mark');
+
+        expect($marks->length)->toBeGreaterThan(0);
+
+        foreach ($marks as $mark) {
+            expect(mb_strtolower($mark->textContent))->toBe('nginx');
+        }
+
+        expect(knowledgeSearchSnippetHits('nginx')[0]->article->getKey())->toBe($corpus['nginx']->getKey());
+    });
+
+    it('marks the path of an environment file for a query that is a path', function (): void {
+        $corpus = KnowledgeSearchCorpus::technical();
+
+        $hits = knowledgeSearchSnippetHits('/Users/example/');
+        $snippets = knowledgeSearchSnippetElements(knowledgeSearchSnippetDocument('/Users/example/'));
+
+        expect($hits)->toHaveCount(1)
+            ->and($hits[0]->article->getKey())->toBe($corpus['env']->getKey())
+            ->and($snippets)->toHaveCount(1)
+            ->and($snippets[0]->textContent)->toContain('/Users/example/')
+            ->and($snippets[0]->querySelectorAll('mark')->length)->toBeGreaterThan(0);
+    });
+
+    it('names the section of a hub whose row holds the path', function (): void {
+        $corpus = KnowledgeSearchCorpus::hubWithRows(['cause' => '/etc/nginx/nginx.conf']);
+
+        $hit = knowledgeSearchSnippetHits('nginx')[0];
+
+        expect($hit->article->getKey())->toBe($corpus['hub']->getKey())
+            ->and($hit->matchedSection)->toBe('causes')
+            ->and($hit->snippet->toHtml())->toContain('<'.'mark>nginx</'.'mark>');
+    });
+
+    it('shows the opening words of the body without a highlight for a hit through the title only', function (): void {
+        $article = KnowledgeFixtures::article([
+            'title' => 'Example nginx guide',
+            'body_md' => 'Opening words of the body that never name the searched word.',
+        ]);
+
+        $hit = knowledgeSearchSnippetHits('nginx')[0];
+        $snippets = knowledgeSearchSnippetElements(knowledgeSearchSnippetDocument('nginx'));
+
+        expect($hit->article->getKey())->toBe($article->getKey())
+            ->and($hit->matchedSection)->toBeNull()
+            ->and($snippets)->toHaveCount(1)
+            ->and($snippets[0]->textContent)->toContain('Opening words')
+            ->and($snippets[0]->querySelectorAll('mark')->length)->toBe(0);
+    });
+
+    it('shows the opening words of the body for a title hit of a query without a full-text token', function (): void {
+        KnowledgeFixtures::article([
+            'title' => 'Example --- punctuation guide',
+            'body_md' => 'Opening words of the body that hold no rule at all.',
+        ]);
+
+        $snippets = knowledgeSearchSnippetElements(knowledgeSearchSnippetDocument('---'));
+
+        expect($snippets)->toHaveCount(1)
+            ->and($snippets[0]->textContent)->toContain('Opening words')
+            ->and($snippets[0]->querySelectorAll('mark')->length)->toBe(0);
+    });
+
+    it('marks a query without a full-text token where the body holds it', function (): void {
+        KnowledgeFixtures::article([
+            'title' => 'Example rule guide',
+            'body_md' => 'Opening words of the body, then a lone --- rule further on.',
+        ]);
+
+        $snippets = knowledgeSearchSnippetElements(knowledgeSearchSnippetDocument('---'));
+
+        expect($snippets)->toHaveCount(1)
+            ->and($snippets[0]->textContent)->toContain('Opening words')
+            ->and($snippets[0]->querySelectorAll('mark')->length)->toBeGreaterThan(0);
+    });
+});
+
 describe('the headline phase', function (): void {
     it('runs one headline query for the ids of the visible page only', function (): void {
         KnowledgeSearchCorpus::many(45, 'Example omega');

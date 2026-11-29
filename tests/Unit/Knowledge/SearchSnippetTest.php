@@ -162,3 +162,108 @@ describe('leading', function (): void {
         expect($leading['cutEnd'])->toBeFalse();
     });
 });
+
+/**
+ * The highlighted runs of a snippet, in order.
+ *
+ * @return list<string>
+ */
+function searchSnippetMarks(string $html): array
+{
+    preg_match_all('/<mark>(.*?)<\/mark>/su', $html, $matches);
+
+    return $matches[1];
+}
+
+describe('fromFragment', function (): void {
+    it('marks both nginx occurrences inside a path, cuts about 200 characters around it and reports both cuts', function (): void {
+        $text = KnowledgeHostileCorpus::longParagraph(450).' include /etc/nginx/nginx.conf; '.KnowledgeHostileCorpus::longParagraph(450);
+        $fragment = SearchSnippet::fromFragment($text, ['nginx']);
+
+        expect($fragment)->not->toBeNull();
+
+        $html = $fragment['snippet']->toHtml();
+        $plain = html_entity_decode(strip_tags($html));
+
+        expect($html)->toContain('/etc/<mark>nginx</mark>/<mark>nginx</mark>.conf')
+            ->and(searchSnippetMarks($html))->toBe(['nginx', 'nginx'])
+            ->and(mb_strlen($plain))->toBeLessThanOrEqual(SearchSnippet::WINDOW + 5)
+            ->and(mb_strlen($plain))->toBeGreaterThan(80)
+            ->and($fragment['cutStart'])->toBeTrue()
+            ->and($fragment['cutEnd'])->toBeTrue()
+            ->and(str_contains($text, $plain))->toBeTrue();
+    });
+
+    it('reports no cut at the side where the window reaches the end of the text', function (): void {
+        $fragment = SearchSnippet::fromFragment('Start of the file /etc/nginx/nginx.conf and the end', ['nginx']);
+
+        expect($fragment)->not->toBeNull()
+            ->and($fragment['snippet']->toHtml())->toBe('Start of the file /etc/<mark>nginx</mark>/<mark>nginx</mark>.conf and the end')
+            ->and($fragment['cutStart'])->toBeFalse()
+            ->and($fragment['cutEnd'])->toBeFalse();
+    });
+
+    it('marks exactly the matched original characters after typographic quotes and ligatures', function (): void {
+        $text = 'Úvod „test“ … – © ß æ ﬁ konec';
+
+        expect(SearchSnippet::fromFragment($text, ['test'])['snippet']->toHtml())->toBe('Úvod „<mark>test</mark>“ … – © ß æ ﬁ konec')
+            ->and(SearchSnippet::fromFragment($text, ['ss'])['snippet']->toHtml())->toBe('Úvod „test“ … – © <mark>ß</mark> æ ﬁ konec')
+            ->and(SearchSnippet::fromFragment($text, ['fi'])['snippet']->toHtml())->toBe('Úvod „test“ … – © ß æ <mark>ﬁ</mark> konec')
+            ->and(SearchSnippet::fromFragment($text, ['konec'])['snippet']->toHtml())->toBe('Úvod „test“ … – © ß æ ﬁ <mark>konec</mark>');
+    });
+
+    it('finds a word typed without diacritics, in any case, in an accented text', function (): void {
+        $fragment = SearchSnippet::fromFragment('Příliš žluťoučký kůň úpěl.', ['ZLUTOUCKY']);
+
+        expect($fragment['snippet']->toHtml())->toBe('Příliš <mark>žluťoučký</mark> kůň úpěl.');
+    });
+
+    it('matches a decomposed letter and marks it with its combining mark', function (): void {
+        $text = (string) Normalizer::normalize('Příliš žluťoučký kůň', Normalizer::FORM_D);
+        $fragment = SearchSnippet::fromFragment($text, ['zlut']);
+
+        expect($fragment)->not->toBeNull();
+
+        $marks = searchSnippetMarks($fragment['snippet']->toHtml());
+
+        expect($marks)->toHaveCount(1)
+            ->and(Normalizer::normalize($marks[0], Normalizer::FORM_C))->toBe('žluť');
+    });
+
+    it('marks an occurrence of a dotted capital I', function (): void {
+        $fragment = SearchSnippet::fromFragment('Welcome to İstanbul today', ['istanbul']);
+
+        expect(searchSnippetMarks($fragment['snippet']->toHtml()))->toHaveCount(1);
+    });
+
+    it('returns null when no word occurs and for text or words without anything to find', function (): void {
+        expect(SearchSnippet::fromFragment('Nothing to see here', ['nginx']))->toBeNull()
+            ->and(SearchSnippet::fromFragment('', ['nginx']))->toBeNull()
+            ->and(SearchSnippet::fromFragment('Some text', []))->toBeNull()
+            ->and(SearchSnippet::fromFragment('Some text', ['']))->toBeNull();
+    });
+
+    it('marks every word that occurs inside the window', function (): void {
+        $fragment = SearchSnippet::fromFragment('Run grep --max-count=5 on the log and grep again', ['grep', '--max-count']);
+
+        expect(searchSnippetMarks($fragment['snippet']->toHtml()))->toBe(['grep', '--max-count', 'grep']);
+    });
+
+    it('escapes the markup around a match and never lets a stored marker character highlight anything', function (): void {
+        $lt = '<';
+        $text = SearchSnippet::START.'forged'.SearchSnippet::STOP.' '.$lt.'b>'.$lt.'/b> nginx '.$lt.'i>';
+        $html = SearchSnippet::fromFragment($text, ['nginx'])['snippet']->toHtml();
+
+        expect(searchSnippetMarks($html))->toBe(['nginx'])
+            ->and($html)->toBe('forged &lt;b&gt;&lt;/b&gt; <mark>nginx</mark> &lt;i&gt;')
+            ->and(searchSnippetTags($html))->toBe(['<mark>', '</mark>']);
+    });
+
+    it('keeps a long unbroken token whole when there is no space to cut at', function (): void {
+        $token = str_repeat('a', 300).'nginx'.str_repeat('b', 300);
+        $fragment = SearchSnippet::fromFragment($token, ['nginx']);
+
+        expect($fragment)->not->toBeNull()
+            ->and(searchSnippetMarks($fragment['snippet']->toHtml()))->toBe(['nginx']);
+    });
+});
