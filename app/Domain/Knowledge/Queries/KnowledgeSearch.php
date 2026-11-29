@@ -148,7 +148,7 @@ final class KnowledgeSearch
         // The snippets are computed for the ids of this page only, on the same scoped builder (D-10, D-17).
         $snippets = SearchHeadlines::for(
             $this->scoped,
-            array_map(static fn (KnowledgeArticle $article): string => (string) $article->getKey(), $articles->items()),
+            array_values(array_map(static fn (KnowledgeArticle $article): string => (string) $article->getKey(), $articles->items())),
             $query,
         );
 
@@ -350,6 +350,7 @@ final class KnowledgeSearch
         }
 
         if ($titleTests !== []) {
+            // @phpstan-ignore argument.type (columns qualified by the model, the words are bound)
             $builder->orderByRaw('('.implode(' AND ', $titleTests).') DESC', $titleBindings);
         }
 

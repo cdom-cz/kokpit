@@ -137,10 +137,13 @@ final class SearchHeadlines
 
             if ($rank !== null) {
                 $builder->selectRaw(
+                    // @phpstan-ignore argument.type (the column is a constant, the query is bound)
                     "ts_headline('public.kokpit_cs', {$source}, to_tsquery('public.kokpit_cs', ?), 'StartSel=' || chr(2) || ', StopSel=' || chr(3) || ', MinWords=15, MaxWords=35, MaxFragments=0') as h{$index}",
                     [$rank],
                 );
+                // @phpstan-ignore argument.type (the column is a constant, nothing is input)
                 $builder->selectRaw('left('.$source.', '.self::EDGE.") as head{$index}");
+                // @phpstan-ignore argument.type (the column is a constant, nothing is input)
                 $builder->selectRaw('right('.$source.', '.self::EDGE.") as tail{$index}");
             }
 
@@ -150,6 +153,7 @@ final class SearchHeadlines
                     $patterns,
                 );
 
+                // @phpstan-ignore argument.type (the column is a constant, the patterns are bound)
                 $builder->selectRaw('('.implode(' or ', $tests).") as tg{$index}", $patterns);
             }
         }

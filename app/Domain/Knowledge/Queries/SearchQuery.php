@@ -62,9 +62,9 @@ final readonly class SearchQuery
         }
 
         // Whitespace first (a tab or a line break is a space), then every control character that is left.
-        $text = preg_replace('/[\s\p{Z}]+/u', ' ', $normalised) ?? '';
-        $text = preg_replace('/[\x00-\x1F\x7F]/', '', $text) ?? '';
-        $text = trim(mb_substr(trim($text), 0, self::MAX_LENGTH));
+        $spaced = preg_replace('/[\s\p{Z}]+/u', ' ', $normalised);
+        $clean = is_string($spaced) ? preg_replace('/[\x00-\x1F\x7F]/', '', $spaced) : null;
+        $text = trim(mb_substr(trim(is_string($clean) ? $clean : ''), 0, self::MAX_LENGTH));
 
         if ($text === '') {
             return new self('', [], null, false);
@@ -94,7 +94,7 @@ final readonly class SearchQuery
     {
         preg_match_all('/[\p{L}\p{N}\p{M}]+/u', $word, $matches);
 
-        return array_values($matches[0]);
+        return $matches[0];
     }
 
     /**
