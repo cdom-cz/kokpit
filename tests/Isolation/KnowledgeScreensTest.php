@@ -17,8 +17,9 @@ use Tests\Support\Canary;
 use Tests\Support\KnowledgeFixtures;
 
 /*
- * The Admin knowledge screens are closed to a Partner (ROADMAP success criterion 5): no navigation group, no
- * entry, and a 403 (not a 404) on the list, the create URL, every view URL (an archived article included) and the
+ * The Admin knowledge screens are closed to a Partner (ROADMAP success criterion 5): no Admin navigation group, no
+ * Admin entry (the Partner of a client has only the one ungrouped Znalosti item of Phase 23, which opens the Partner
+ * screens, not these), and a 403 (not a 404) on the list, the create URL, every view URL (an archived article included) and the
  * edit URL of an active and of an archived article. Each refusal is
  * paired with the Admin opening the same URL, and a guest is sent to the login page. Every text is fictional.
  */
@@ -70,15 +71,83 @@ function knowledgeScreensNavigationLabels(): array
     return $labels;
 }
 
+/**
+ * Every navigation item of the signed-in user with the label of its group ('' for an item outside every group), so a
+ * group label and an item label are told apart: the Admin group and the Partner item share the word Znalosti.
+ *
+ * @return list<array{group: string, item: string}>
+ */
+function knowledgeScreensNavigationEntries(): array
+{
+    $entries = [];
+
+    foreach (Filament::getNavigation() as $group) {
+        $label = $group->getLabel();
+        $groupLabel = $label instanceof Htmlable ? $label->toHtml() : (string) ($label ?? '');
+
+        foreach ($group->getItems() as $item) {
+            $itemLabel = $item->getLabel();
+            $entries[] = ['group' => $groupLabel, 'item' => $itemLabel instanceof Htmlable ? $itemLabel->toHtml() : (string) $itemLabel];
+        }
+    }
+
+    return $entries;
+}
+
+/**
+ * The labels of the navigation groups of the signed-in user (an unlabelled group is left out).
+ *
+ * @return list<string>
+ */
+function knowledgeScreensNavigationGroupLabels(): array
+{
+    $groups = [];
+
+    foreach (Filament::getNavigation() as $group) {
+        $label = $group->getLabel();
+        $text = $label instanceof Htmlable ? $label->toHtml() : (string) ($label ?? '');
+
+        if ($text !== '') {
+            $groups[] = $text;
+        }
+    }
+
+    return $groups;
+}
+
 beforeEach(function (): void {
     Filament::setCurrentPanel(Filament::getPanel('admin'));
 });
 
-it('gives a Partner no Znalosti group and no knowledge entry in the menu', function (): void {
+it('gives a Partner of a client the one ungrouped Znalosti item and nothing of the Admin knowledge menu', function (): void {
     $this->actingAs(Canary::partnerFor(Canary::twoClients()[0]));
 
-    expect(knowledgeScreensNavigationLabels())->not->toContain('Znalosti')
-        ->and(knowledgeScreensNavigationLabels())->not->toContain('Obecné znalosti');
+    $entries = knowledgeScreensNavigationEntries();
+    $items = array_column($entries, 'item');
+    $ungrouped = array_column(array_filter($entries, static fn (array $entry): bool => $entry['group'] === ''), 'item');
+
+    // The Phase 23 Partner entry: exactly one item labelled Znalosti, outside every group (D-07).
+    expect(array_values(array_filter($items, static fn (string $label): bool => $label === 'Znalosti')))->toHaveCount(1)
+        ->and(array_values(array_filter($ungrouped, static fn (string $label): bool => $label === 'Znalosti')))->toHaveCount(1)
+        // No Admin knowledge group and none of the four Admin entries.
+        ->and(in_array('Znalosti', knowledgeScreensNavigationGroupLabels(), true))->toBeFalse()
+        ->and($items)->not->toContain('Obecné znalosti')
+        ->and($items)->not->toContain('Incidenty')
+        ->and($items)->not->toContain('Retrospektivy')
+        ->and($items)->not->toContain('Hledání');
+});
+
+it('gives a Partner without a client no Znalosti item and no knowledge entry in the menu', function (): void {
+    $this->actingAs(Canary::partnerFor(null));
+
+    $items = array_column(knowledgeScreensNavigationEntries(), 'item');
+
+    expect(in_array('Znalosti', knowledgeScreensNavigationGroupLabels(), true))->toBeFalse()
+        ->and(in_array('Znalosti', $items, true))->toBeFalse()
+        ->and($items)->not->toContain('Obecné znalosti')
+        ->and($items)->not->toContain('Incidenty')
+        ->and($items)->not->toContain('Retrospektivy')
+        ->and($items)->not->toContain('Hledání');
 });
 
 it('gives the Admin the Znalosti group with the General knowledge entry', function (): void {

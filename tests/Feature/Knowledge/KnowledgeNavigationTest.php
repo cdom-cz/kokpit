@@ -9,10 +9,12 @@ use Tests\Support\Canary;
 
 /*
  * The Knowledge menu of the Admin panel (NAV-01, D-19; SRCH-01, D-16): the group "Znalosti" holds exactly General
- * knowledge, Incidents, Retrospectives and the search page "Hledání" in that order for the Admin, a Partner sees
- * neither the group nor any of the four entries, and no knowledge resource is globally searchable, so the header search
- * never shows an incident or a retrospective (knowledge is searched on its own page, KnowledgeSearchPage). Helpers carry
- * the prefix `knowledgeNavigation`, because Pest loads every test file into one namespace.
+ * knowledge, Incidents, Retrospectives and the search page "Hledání" in that order for the Admin. A Partner sees neither
+ * the group nor any of the four entries; the Partner of a client has exactly one item "Znalosti" outside every group
+ * (the Partner list of the articles shared with the own client, Phase 23, D-07), a Partner without a client has none.
+ * No knowledge resource is globally searchable, so the header search never shows an incident, a retrospective or a
+ * shared article (knowledge is searched on its own page, KnowledgeSearchPage). Helpers carry the prefix
+ * `knowledgeNavigation`, because Pest loads every test file into one namespace.
  */
 
 beforeEach(function (): void {
@@ -73,6 +75,48 @@ function knowledgeNavigationAllLabels(): array
 }
 
 /**
+ * The labels of the navigation items of the signed-in user that sit outside every group, in menu order.
+ *
+ * @return list<string>
+ */
+function knowledgeNavigationUngroupedItems(): array
+{
+    $items = [];
+
+    foreach (Filament::getNavigation() as $group) {
+        if (knowledgeNavigationText($group->getLabel() ?? '') !== '') {
+            continue;
+        }
+
+        foreach ($group->getItems() as $item) {
+            $items[] = knowledgeNavigationText($item->getLabel());
+        }
+    }
+
+    return $items;
+}
+
+/**
+ * The labels of the navigation groups of the signed-in user (an unlabelled group is left out).
+ *
+ * @return list<string>
+ */
+function knowledgeNavigationGroupLabels(): array
+{
+    $groups = [];
+
+    foreach (Filament::getNavigation() as $group) {
+        $label = knowledgeNavigationText($group->getLabel() ?? '');
+
+        if ($label !== '') {
+            $groups[] = $label;
+        }
+    }
+
+    return $groups;
+}
+
+/**
  * Every resource of the admin panel whose model is the knowledge article, found at runtime so a resource added later
  * is covered without an edit here.
  *
@@ -97,25 +141,30 @@ it('gives the Admin the Znalosti group with General knowledge, Incidents, Retros
     expect(knowledgeNavigationGroupItems('Znalosti'))->toBe(['Obecné znalosti', 'Incidenty', 'Retrospektivy', 'Hledání']);
 });
 
-it('gives a Partner of a client neither the Znalosti group nor any of its four entries', function (): void {
+it('gives a Partner of a client the one ungrouped Znalosti item and none of the Admin group or its four entries', function (): void {
     $this->actingAs(Canary::partnerFor(Canary::twoClients()[0]));
 
     $labels = knowledgeNavigationAllLabels();
+    $ungrouped = knowledgeNavigationUngroupedItems();
 
+    // The group label and the item label are told apart: the Admin group and the Partner item share the word.
     expect(knowledgeNavigationGroupItems('Znalosti'))->toBeNull()
-        ->and($labels)->not->toContain('Znalosti')
+        ->and(in_array('Znalosti', knowledgeNavigationGroupLabels(), true))->toBeFalse()
+        ->and(array_values(array_filter($ungrouped, static fn (string $label): bool => $label === 'Znalosti')))->toHaveCount(1)
+        ->and(array_values(array_filter($labels, static fn (string $label): bool => $label === 'Znalosti')))->toHaveCount(1)
         ->and($labels)->not->toContain('Obecné znalosti')
         ->and($labels)->not->toContain('Incidenty')
         ->and($labels)->not->toContain('Retrospektivy')
         ->and($labels)->not->toContain('Hledání');
 });
 
-it('gives a Partner without a client neither the Znalosti group nor any of its four entries', function (): void {
+it('gives a Partner without a client no Znalosti item and none of the Admin group or its four entries', function (): void {
     $this->actingAs(Canary::partnerFor(null));
 
     $labels = knowledgeNavigationAllLabels();
 
     expect(knowledgeNavigationGroupItems('Znalosti'))->toBeNull()
+        ->and(in_array('Znalosti', $labels, true))->toBeFalse()
         ->and($labels)->not->toContain('Obecné znalosti')
         ->and($labels)->not->toContain('Incidenty')
         ->and($labels)->not->toContain('Retrospektivy')
@@ -126,13 +175,17 @@ it('finds at least the three knowledge resources of the panel', function (): voi
     expect(count(knowledgeNavigationKnowledgeResources()))->toBeGreaterThanOrEqual(3);
 });
 
-it('makes no resource of the knowledge article globally searchable and lets none declare a search flag', function (): void {
-    $this->actingAs(Canary::admin());
+it('makes no resource of the knowledge article globally searchable for the Admin or a Partner and lets none declare the flag true', function (): void {
+    // The Partner resource (Phase 23) names a record title attribute for its breadcrumbs, so it declares the flag
+    // explicitly as false; no resource may ever declare it true.
+    foreach ([Canary::admin(), Canary::partnerFor(Canary::twoClients()[0])] as $user) {
+        $this->actingAs($user);
 
-    foreach (knowledgeNavigationKnowledgeResources() as $resource) {
-        $source = (string) file_get_contents((string) (new ReflectionClass($resource))->getFileName());
+        foreach (knowledgeNavigationKnowledgeResources() as $resource) {
+            $source = (string) file_get_contents((string) (new ReflectionClass($resource))->getFileName());
 
-        expect($resource::canGloballySearch())->toBeFalse($resource)
-            ->and(preg_match('/\$isGloballySearchable\b/', $source))->toBe(0, "{$resource} declares its own search flag");
+            expect($resource::canGloballySearch())->toBeFalse($resource)
+                ->and(preg_match('/\$isGloballySearchable\s*=\s*(?!false\b)/', $source))->toBe(0, "{$resource} declares a search flag other than false");
+        }
     }
 });
