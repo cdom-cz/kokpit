@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Domain\Knowledge\Images\GdCapability;
+use App\Domain\Knowledge\Support\SearchConfiguration;
 use App\Domain\Shared\Auth\PartnerContext;
 use App\Domain\Shared\Database\CzechCollation;
 use Closure;
@@ -20,7 +21,9 @@ use Throwable;
  * Czech collation (a server without ICU would sort Czech names wrongly, so it
  * never goes live; there is no fallback to the default collation) and PHP has
  * a GD that reads and writes PNG, JPEG, WebP and GIF (the fifth check; image
- * attachments cannot work without it).
+ * attachments cannot work without it) and the database has the full-text
+ * configuration public.kokpit_cs and it folds Czech diacritics (the sixth check;
+ * the knowledge search would miss accented text without it).
  *
  * It runs as an init command of every container, right after the execOnce
  * migration. Zerops ends the deploy at the first failing init command, so a
@@ -59,6 +62,7 @@ class DeployVerifyCommand extends Command
             $this->check('redis', fn (): ?string => $this->pingRedis()),
             $this->check('collation', fn (): ?string => $this->czechCollation()),
             $this->check('gd', fn (): ?string => $this->imageLibrary()),
+            $this->check('search', fn (): ?string => $this->searchConfiguration()),
         ];
 
         if (in_array(false, $results, true)) {
@@ -140,6 +144,20 @@ class DeployVerifyCommand extends Command
     private function czechCollation(): ?string
     {
         return CzechCollation::isAvailable() ? null : (string) __('kokpit.deploy_verify.collation_missing', ['collation' => CzechCollation::NAME]);
+    }
+
+    /**
+     * Fails when the database has no full-text configuration public.kokpit_cs or the configuration does
+     * not fold Czech diacritics (a mapping without unaccent). The reason names the configuration, a
+     * fixed constant, and no connection value.
+     */
+    private function searchConfiguration(): ?string
+    {
+        if (SearchConfiguration::isAvailable() && SearchConfiguration::foldsCzech()) {
+            return null;
+        }
+
+        return (string) __('kokpit.deploy_verify.search_config_missing', ['config' => SearchConfiguration::QUALIFIED]);
     }
 
     /**

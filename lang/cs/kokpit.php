@@ -58,6 +58,7 @@ return [
             'redis' => 'Redis',
             'collation' => 'České řazení',
             'gd' => 'Knihovna obrázků GD',
+            'search' => 'Fulltextové hledání',
         ],
         'step_ok' => ':check: v pořádku',
         'step_failed' => ':check: selhalo, příčina: :reason',
@@ -65,8 +66,9 @@ return [
         'no_answer' => 'ping nevrátil platnou odpověď',
         'collation_missing' => 'databázový server nemá kolaci :collation (potřebuje PostgreSQL s podporou ICU)',
         'gd_missing' => 'PHP GD nepodporuje :formats',
+        'search_config_missing' => 'databáze nemá konfiguraci fulltextu :config nebo ji nemapuje přes unaccent (vytvoří ji migrace; bez práva CREATE ve schématu public ji předem založí vlastník databáze)',
         'failed' => 'Kontrola nasazení selhala, nová verze nepřevezme provoz.',
-        'passed' => 'Nasazení je připravené, všech pět kontrol prošlo.',
+        'passed' => 'Nasazení je připravené, všech šest kontrol prošlo.',
     ],
 
     'overrun_timers' => [
