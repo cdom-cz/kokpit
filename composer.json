@@ -42,6 +42,7 @@
         "spatie/laravel-webhook-client": "^3.7",
         "stripe/stripe-php": "^22.0",
         "symfony/html-sanitizer": "^8.1",
+        "symfony/yaml": "^8.1",
         "tempest/highlight": "^2.30"
     },
     "require-dev": {
@@ -55,8 +56,7 @@
         "nunomaduro/collision": "^8.6",
         "pestphp/pest": "^5.3",
         "pestphp/pest-plugin-laravel": "^5.0",
-        "phpunit/phpunit": "^13.3",
-        "symfony/yaml": "^8.1"
+        "phpunit/phpunit": "^13.3"
     },
     "autoload": {
         "psr-4": {
