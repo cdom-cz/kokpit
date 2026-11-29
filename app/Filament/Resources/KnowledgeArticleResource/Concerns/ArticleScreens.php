@@ -12,7 +12,9 @@ use App\Domain\Knowledge\Actions\RestoreArticle;
 use App\Domain\Knowledge\Actions\ShareArticle;
 use App\Domain\Knowledge\Actions\StopSharingArticle;
 use App\Domain\Knowledge\Exceptions\RetrospectiveAlreadyLive;
+use App\Domain\Knowledge\Exceptions\SensitiveArticleNotExportable;
 use App\Domain\Knowledge\Exceptions\SharingNotAllowed;
+use App\Domain\Knowledge\Export\ArticleMarkdownExport;
 use App\Domain\Knowledge\Guard\Severity;
 use App\Domain\Knowledge\Images\ImagePipeline;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
@@ -32,8 +34,10 @@ use Filament\Actions\EditAction;
 use Filament\Forms\Components\MarkdownEditor;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TagsInput;
+use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Html;
@@ -44,6 +48,7 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Components\View;
 use Filament\Support\Enums\Width;
+use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -510,6 +515,76 @@ trait ArticleScreens
 
                 $action->success();
             });
+    }
+
+    /**
+     * The AI export action of every knowledge view screen (AI-02, D-16, D-17): a modal with a read-only preview of the
+     * canonical export and a button that copies exactly that text, the pattern of the task copy modal. Nothing is
+     * written, no file is made and no route exists. The export is composed on the server by ArticleMarkdownExport and
+     * only when the modal is mounted, so a sensitive article never puts its text into the page or the component state.
+     *
+     * The action is visible for the Admin on every article, an archived one included, and disabled with a reason for a
+     * sensitive article (a disabled action cannot be mounted). `/livewire/update` is public, so the fill checks the
+     * access again and aborts 404 for every non-Admin (D-18 as owner-resolved). An article that became sensitive after
+     * the page rendered is refused by the exporter: the Admin gets a notification and the modal never opens.
+     */
+    public static function copyMarkdownForAiAction(): Action
+    {
+        return Action::make('copyMarkdownForAi')
+            ->label(__('knowledge.export.action'))
+            ->icon(Heroicon::OutlinedClipboardDocument)
+            ->color('gray')
+            ->modalHeading(__('knowledge.export.heading'))
+            ->modalDescription(__('knowledge.export.description'))
+            ->modalWidth(Width::ThreeExtraLarge)
+            ->modalSubmitAction(false)
+            ->modalCancelActionLabel(__('knowledge.export.close'))
+            ->visible(static fn (Model $record): bool => $record instanceof KnowledgeArticle && static::canAccess())
+            ->disabled(static fn (Model $record): bool => $record instanceof KnowledgeArticle && $record->sensitive)
+            ->tooltip(static fn (Model $record): ?string => $record instanceof KnowledgeArticle && $record->sensitive
+                ? trans()->string('knowledge.export.disabled_tooltip')
+                : null)
+            ->fillForm(static function (Model $record): array {
+                abort_unless(static::canAccess(), 404);
+
+                try {
+                    $markdown = app(ArticleMarkdownExport::class)->handle(static::actor(), (string) $record->getKey());
+                } catch (SensitiveArticleNotExportable) {
+                    // The article became sensitive after the page rendered: nothing is exported and the modal stays closed.
+                    Notification::make()
+                        ->danger()
+                        ->title(trans()->string('knowledge.export.refused_title'))
+                        ->body(trans()->string('knowledge.export.refused_body'))
+                        ->send();
+
+                    throw new Halt;
+                }
+
+                return ['markdown' => $markdown];
+            })
+            ->schema([
+                Textarea::make('markdown')
+                    ->label(__('knowledge.export.label'))
+                    ->readOnly()
+                    ->dehydrated(false)
+                    ->rows(16)
+                    ->extraInputAttributes([
+                        'class' => 'font-mono',
+                        'x-on:focus' => '$el.select()',
+                        'x-on:click' => '$el.select()',
+                    ]),
+                Actions::make([
+                    Action::make('copyMarkdownForAiToClipboard')
+                        ->label(__('knowledge.export.copy'))
+                        ->icon(Heroicon::OutlinedClipboard)
+                        ->color('primary')
+                        ->alpineClickHandler(
+                            'navigator.clipboard?.writeText($wire.mountedActions[0].data.markdown).then(() => new FilamentNotification().title('
+                            .json_encode(__('knowledge.export.copied'), JSON_THROW_ON_ERROR | JSON_HEX_APOS | JSON_HEX_QUOT)
+                            .').success().send())',
+                        ),
+                ]),
+            ]);
     }
 
     /**
