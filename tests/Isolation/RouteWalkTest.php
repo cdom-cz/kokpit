@@ -279,12 +279,29 @@ function walkedArchive(string $side): DocumentArchive
 }
 
 /**
+ * The four Admin view routes that carry the Copy as Markdown for AI action. A non-Admin gets 404 on them, decided
+ * before any lookup (D-18, owner resolution of 2026-11-29); every other Admin-only record route keeps the 403.
+ *
+ * @return list<string>
+ */
+function walkedExportPathViewRoutes(): array
+{
+    return [
+        'filament.admin.resources.knowledge-articles.view',
+        'filament.admin.resources.incidents.view',
+        'filament.admin.resources.incident-pages.view',
+        'filament.admin.resources.retrospectives.view',
+    ];
+}
+
+/**
  * Every resource that has record routes: who may open its record routes and the
  * record id to request for each side (client A is the signed-in Partner, client B
  * the other client). The walk fails on a resource that is not listed, so a new
  * resource is looked at on purpose. The Partner resources (`my-projects`, `my-tasks`, `my-invoices` and `my-knowledge`, the
  * last one addressed by the id of the shared general canary article) are listed with `partner => true`. Admin-only resources (`projects`, `clients`, `tasks`, `time-entries`, `transactions`, `invoices`, `card-payments`, `knowledge-articles`, `incidents`, `incident-pages` and `retrospectives`) are listed with `partner => false`: a Partner
- * must get 403 on all their routes, whatever record is requested.
+ * gets 403 on every route of an Admin-only resource, whatever record is requested, except the four view routes of the
+ * export path (`walkedExportPathViewRoutes()`), which answer 404 (D-18: the screens that carry the AI copy action).
  *
  * @return array<string, array{partner: bool, a: string, b: string}>
  */
@@ -450,7 +467,7 @@ it('shows Partner A nothing of client B on any panel route', function (): void {
     }
 });
 
-it('serves Partner A the record routes of Partner-allowed resources for a client A record and refuses the Admin-only ones', function (): void {
+it('serves Partner A the record routes of Partner-allowed resources for a client A record and refuses the Admin-only ones with 403, the four export-path view routes with 404', function (): void {
     $this->actingAs(Canary::partnerFor($this->clientA));
 
     $served = 0;
@@ -464,7 +481,9 @@ it('serves Partner A the record routes of Partner-allowed resources for a client
         $response = $this->get($url);
 
         if (! walkedPartnerMayOpen($route, $this->resources)) {
-            $response->assertForbidden();
+            in_array($route->getName(), walkedExportPathViewRoutes(), true)
+                ? $response->assertNotFound()
+                : $response->assertForbidden();
 
             continue;
         }
@@ -475,6 +494,17 @@ it('serves Partner A the record routes of Partner-allowed resources for a client
     }
 
     expect($served)->toBeGreaterThanOrEqual(1);
+});
+
+it('finds each of the four export-path view routes in the route table, so a rename fails the walk', function (): void {
+    $walked = array_map(static fn (LaravelRoute $route): ?string => $route->getName(), walkedRoutes());
+
+    expect(walkedExportPathViewRoutes())->toHaveCount(4);
+
+    foreach (walkedExportPathViewRoutes() as $name) {
+        expect(Route::getRoutes()->getByName($name))->not->toBeNull("route {$name} is gone")
+            ->and($walked)->toContain($name);
+    }
 });
 
 it('shows the own canary on the list page, so the walk sees data', function (): void {

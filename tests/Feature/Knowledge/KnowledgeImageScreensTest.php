@@ -391,11 +391,11 @@ it('puts no bucket host, presigned query or temporary upload path in the view, t
     }
 });
 
-it('refuses a Partner on the view screen and the version view', function (): void {
+it('refuses a Partner with 404 on the view screen (export path, D-18) and with 403 on the version view', function (): void {
     ['article' => $article] = knowledgeImageScreensHistory($this->admin);
 
     $this->actingAs(Canary::partnerFor(Canary::twoClients()[0]));
 
-    Livewire::test(ViewKnowledgeArticle::class, ['record' => $article->getRouteKey()])->assertForbidden();
+    Livewire::test(ViewKnowledgeArticle::class, ['record' => $article->getRouteKey()])->assertNotFound();
     Livewire::test(ViewArticleVersion::class, ['record' => $article->getKey(), 'version' => '1'])->assertForbidden();
 });
