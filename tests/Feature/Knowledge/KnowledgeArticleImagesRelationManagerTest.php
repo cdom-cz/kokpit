@@ -276,7 +276,7 @@ it('lists the delete in the history tab of the article without the reason', func
         ->assertDontSee('screenshot-example.png');
 });
 
-it('refuses a Partner: no tab, no component and no view screen', function (): void {
+it('refuses a Partner: no tab, the component with 403 and the view screen with 404 (export path, D-18)', function (): void {
     $article = KnowledgeFixtures::article();
     $image = KnowledgeFixtures::image($article, $this->admin);
 
@@ -288,7 +288,7 @@ it('refuses a Partner: no tab, no component and no view screen', function (): vo
         ->assertForbidden();
 
     Livewire::test(ViewKnowledgeArticle::class, ['record' => $article->getRouteKey()])
-        ->assertForbidden();
+        ->assertNotFound();
 
     expect(KnowledgeArticleResource::getRelations())->toContain(KnowledgeArticleImagesRelationManager::class)
         ->and(Storage::disk()->exists($image->storagePath()))->toBeTrue()
