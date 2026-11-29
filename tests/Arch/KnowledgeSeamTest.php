@@ -34,6 +34,18 @@ const KNOWLEDGE_SEAM_WRITERS = [
 ];
 
 /**
+ * The reviewed writers of the share flag of an article (R-23-04-7, research Pitfall 8): the Action that turns it on, the
+ * Action that turns it off and the model hook that withdraws it when the article stops qualifying (D-04). A file counts
+ * as a writer of the article flag only when it names the model `KnowledgeArticle`: the projects carry a `client_visible`
+ * column of their own and never name the article model. Add a file only after it was reviewed.
+ */
+const KNOWLEDGE_SEAM_SHARE_WRITERS = [
+    'app/Domain/Knowledge/Actions/ShareArticle.php',
+    'app/Domain/Knowledge/Actions/StopSharingArticle.php',
+    'app/Domain/Knowledge/Models/KnowledgeArticle.php',
+];
+
+/**
  * The reviewed writers of the image reference table `knowledge_article_version_images` (R-20-06-4, D-16, D-17): the
  * save step that indexes a new version, the redaction that removes the references its rewrite dropped and the delete of
  * an image for good (R-20-10-4, D-19) that removes every reference of the image it deletes. The cleanup decides what to
@@ -252,7 +264,7 @@ function knowledgeSeamWrites(string $source, array $columns = ['body_md', 'versi
         $afterNext = $tokens[$i + 2]['text'] ?? '';
         $key = trim($text, '\'"');
 
-        if (in_array($key, $columns, true) && in_array($text[0], ['\'', '"'], true) && $next === '=>' && $afterNext !== "'integer'") {
+        if (in_array($key, $columns, true) && in_array($text[0], ['\'', '"'], true) && $next === '=>' && ! in_array($afterNext, ["'integer'", "'boolean'"], true)) {
             $found[] = "'".$key."' => (line ".$token['line'].')';
         }
 
@@ -262,6 +274,21 @@ function knowledgeSeamWrites(string $source, array $columns = ['body_md', 'versi
     }
 
     return $found;
+}
+
+/**
+ * Whether a PHP source names the model `KnowledgeArticle`: a code token whose last name segment is that class name, a
+ * `use` line included. A comment and a string never count, and `KnowledgeArticleResource` is another name.
+ */
+function knowledgeSeamNamesArticle(string $source): bool
+{
+    foreach (knowledgeSeamTokens($source) as $token) {
+        if (knowledgeSeamLastSegment($token['text']) === 'KnowledgeArticle') {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 /**
@@ -634,6 +661,75 @@ it('reports a write of the body, the version number or the redaction number in a
     expect(knowledgeSeamWrites($violations))->toHaveCount(7)
         ->and(knowledgeSeamWrites($violations, ['redaction_no']))->toHaveCount(2)
         ->and(knowledgeSeamWrites($clean))->toBe([]);
+});
+
+it('writes the share flag of an article only in the reviewed writers', function (): void {
+    $files = knowledgeSeamAppFiles();
+    $found = [];
+
+    foreach ($files as $path => $source) {
+        if (in_array($path, KNOWLEDGE_SEAM_SHARE_WRITERS, true) || ! knowledgeSeamNamesArticle($source)) {
+            continue;
+        }
+
+        foreach (knowledgeSeamWrites($source, ['client_visible']) as $place) {
+            $found[] = $path.': '.$place;
+        }
+    }
+
+    expect($found)->toBe([]);
+
+    // Every reviewed writer still names the model and writes the flag, so no entry outlives its reason.
+    foreach (KNOWLEDGE_SEAM_SHARE_WRITERS as $writer) {
+        $source = $files[$writer] ?? '';
+
+        expect(knowledgeSeamNamesArticle($source))->toBeTrue($writer.' no longer names the article model')
+            ->and(knowledgeSeamWrites($source, ['client_visible']))->not->toBe([], $writer.' no longer writes client_visible: remove it from the list');
+    }
+});
+
+it('reports a share flag write in a file that names the article model, and ignores a project writer, the cast and a comment', function (): void {
+    $violation = <<<'PHP'
+        <?php
+
+        use App\Domain\Knowledge\Models\KnowledgeArticle;
+
+        KnowledgeArticle::query()->update(['client_visible' => true]);
+        $article->client_visible = true;
+        PHP;
+    $project = <<<'PHP'
+        <?php
+
+        use App\Domain\Projects\Models\Project;
+
+        $project->forceFill(['client_visible' => true]);
+        PHP;
+    $clean = <<<'PHP'
+        <?php
+
+        use App\Domain\Knowledge\Models\KnowledgeArticle;
+
+        // $article->client_visible = true; and 'client_visible' => true
+        $casts = ['client_visible' => 'boolean'];
+        $shared = $article->client_visible;
+        $query->where('client_visible', true);
+        PHP;
+    $resource = <<<'PHP'
+        <?php
+
+        use App\Filament\Resources\KnowledgeArticleResource;
+
+        $x = ['client_visible' => true];
+        PHP;
+
+    expect(knowledgeSeamNamesArticle($violation))->toBeTrue()
+        ->and(knowledgeSeamWrites($violation, ['client_visible']))->toHaveCount(2)
+        ->and(knowledgeSeamNamesArticle($project))->toBeFalse()
+        ->and(knowledgeSeamWrites($project, ['client_visible']))->toHaveCount(1)
+        ->and(knowledgeSeamNamesArticle($clean))->toBeTrue()
+        ->and(knowledgeSeamWrites($clean, ['client_visible']))->toBe([])
+        ->and(knowledgeSeamNamesArticle($resource))->toBeFalse()
+        ->and(knowledgeSeamNamesArticle("<?php\n// KnowledgeArticle in a comment\n\$x = 'KnowledgeArticle';\n"))->toBeFalse();
 });
 
 it('writes the image reference table only in the reviewed writers', function (): void {

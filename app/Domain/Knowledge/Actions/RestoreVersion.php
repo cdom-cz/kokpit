@@ -90,6 +90,6 @@ final class RestoreVersion
         // The caller's instance shows the stored value, whatever it showed before.
         $article->refresh();
 
-        return new SaveResult($result->outcome, $article, $result->markedSensitive);
+        return new SaveResult($result->outcome, $article, $result->markedSensitive, $result->withdrawn);
     }
 }

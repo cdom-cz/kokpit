@@ -20,6 +20,7 @@ use App\Domain\Knowledge\Models\KnowledgeArticleVersion;
 use App\Domain\Knowledge\Support\MarkdownNormaliser;
 use App\Domain\Knowledge\Support\VersionDiff;
 use App\Domain\Knowledge\Support\VersionDiffResult;
+use App\Filament\Support\SharingWithdrawalNotification;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Radio;
@@ -335,6 +336,9 @@ trait ManagesVersionActions
 
             return;
         }
+
+        // D-04: a restore that ends sensitive on a shared article ends the sharing and says so once.
+        SharingWithdrawalNotification::send($result->withdrawn);
 
         Notification::make()
             ->success()
