@@ -127,6 +127,30 @@ final class KnowledgeArticle extends KokpitModel implements PartnerIsolated
     protected $hidden = ['search_vector', 'search_causes', 'search_timeline', 'search_actions', 'search_follow_ups'];
 
     /**
+     * The sharing withdrawal (D-04, PD-23-14): a stored shared row that becomes sensitive, or whose client link is
+     * removed or changed, stops being shared in the same write. The hook flips `client_visible` before the UPDATE, so
+     * the two CHECK constraints (a shared row needs a client, a sensitive row is never shared) stay the backstop and
+     * are never the error path, and the activity row of the save logs the flag next to the change that caused it.
+     *
+     * It covers every writer of an existing row: the four write branches of `SaveArticle::update()`, the incident
+     * entry Actions that set `sensitive`, fixtures and future code. A new row is never touched, so a row written
+     * shared in one insert stays shared. There is no kind branch: the trigger `knowledge_articles_kind_frozen` refuses
+     * any change of kind (PD-23-1).
+     */
+    protected static function booted(): void
+    {
+        self::saving(static function (KnowledgeArticle $article): void {
+            if (! $article->exists || ! $article->getOriginal('client_visible')) {
+                return;
+            }
+
+            if ($article->sensitive || $article->isDirty('client_id')) {
+                $article->client_visible = false;
+            }
+        });
+    }
+
+    /**
      * The Partner share rule (D-05, D-09, D-10, PD-23-2). Every column is qualified with the table name, because the
      * scope also runs inside subqueries (the image scope and the policy re-check).
      *

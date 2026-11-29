@@ -21,6 +21,7 @@ use App\Filament\Resources\KnowledgeArticleResource\Concerns\HandlesImageUploads
 use App\Filament\Resources\KnowledgeArticleResource\Concerns\ImageUploadForm;
 use App\Filament\Resources\KnowledgeArticleResource\Concerns\RefusesFailedSaves;
 use App\Filament\Resources\KnowledgeArticleResource\Concerns\SecretGuardForm;
+use App\Filament\Support\SharingWithdrawalNotification;
 use Filament\Actions\Action;
 use Filament\Actions\ViewAction;
 use Filament\Notifications\Notification;
@@ -275,6 +276,9 @@ class EditKnowledgeArticle extends EditRecord implements ImageUploadForm, Secret
         }
 
         $this->saveResult = $result;
+
+        // D-04: a save that ended the sharing tells the Admin once and why, next to the usual save notification.
+        SharingWithdrawalNotification::send($result->withdrawn);
 
         return $result->article;
     }
