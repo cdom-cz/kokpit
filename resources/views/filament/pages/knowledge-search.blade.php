@@ -42,33 +42,23 @@
                     {{ trans_choice('knowledge.search.count', $results->total(), ['count' => $results->total()]) }}
                 </p>
 
-                <ul style="list-style: none; margin: 0; padding: 0;">
+                <ul class="kokpit-search-list" style="list-style: none; margin: 0; padding: 0;">
                     @foreach ($results->items() as $hit)
                         @php
                             /** @var SearchHit $hit */
                             $article = $hit->article;
-                            $badgeColor = match ($article->kind) {
+                        @endphp
+
+                        @include('filament.knowledge.search-result', ['row' => [
+                            'hit' => $hit,
+                            'url' => KnowledgeSearchPage::resultUrl($article),
+                            'kindLabel' => $article->kind->getLabel(),
+                            'kindColor' => match ($article->kind) {
                                 ArticleKind::General => 'gray',
                                 ArticleKind::Retrospective => 'info',
                                 default => 'warning',
-                            };
-                        @endphp
-
-                        <li wire:key="knowledge-hit-{{ $article->getKey() }}" style="border-top: 1px solid rgba(128, 128, 128, 0.25);">
-                            <a
-                                href="{{ KnowledgeSearchPage::resultUrl($article) }}"
-                                style="display: block; padding: 1rem; overflow-wrap: anywhere;"
-                            >
-                                <x-filament::badge :color="$badgeColor">
-                                    {{ $article->kind->getLabel() }}
-                                </x-filament::badge>
-
-                                <span
-                                    title="{{ $article->title }}"
-                                    style="display: block; margin-top: 0.5rem; font-size: 1rem; font-weight: 600; line-height: 1.2;"
-                                >{{ $article->title }}</span>
-                            </a>
-                        </li>
+                            },
+                        ]])
                     @endforeach
                 </ul>
 
