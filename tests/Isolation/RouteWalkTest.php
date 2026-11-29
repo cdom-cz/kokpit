@@ -282,7 +282,8 @@ function walkedArchive(string $side): DocumentArchive
  * Every resource that has record routes: who may open its record routes and the
  * record id to request for each side (client A is the signed-in Partner, client B
  * the other client). The walk fails on a resource that is not listed, so a new
- * resource is looked at on purpose. Admin-only resources (`projects`, `clients`, `tasks`, `time-entries`, `transactions`, `invoices`, `card-payments`, `knowledge-articles`, `incidents`, `incident-pages` and `retrospectives`) are listed with `partner => false`: a Partner
+ * resource is looked at on purpose. The Partner resources (`my-projects`, `my-tasks`, `my-invoices` and `my-knowledge`, the
+ * last one addressed by the id of the shared general canary article) are listed with `partner => true`. Admin-only resources (`projects`, `clients`, `tasks`, `time-entries`, `transactions`, `invoices`, `card-payments`, `knowledge-articles`, `incidents`, `incident-pages` and `retrospectives`) are listed with `partner => false`: a Partner
  * must get 403 on all their routes, whatever record is requested.
  *
  * @return array<string, array{partner: bool, a: string, b: string}>
@@ -352,6 +353,7 @@ function walkedResourceMap(string $canaryRecordA, string $canaryRecordB, string 
         'retrospectives' => ['partner' => false, 'a' => $retrospectiveId($canaryA), 'b' => $retrospectiveId($canaryB)],
         'my-invoices' => ['partner' => true, 'a' => $invoiceId($canaryA), 'b' => $invoiceId($canaryB)],
         'my-tasks' => ['partner' => true, 'a' => $taskReference($canaryA), 'b' => $taskReference($canaryB)],
+        'my-knowledge' => ['partner' => true, 'a' => $articleId($canaryA), 'b' => $articleId($canaryB)],
     ];
 }
 
