@@ -12,6 +12,7 @@ use App\Domain\Knowledge\Queries\FolderTree;
 use App\Domain\Shared\Models\Tag;
 use App\Domain\Shared\Tags\TagType;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
@@ -202,7 +203,7 @@ final class ArticleMarkdownExport
 
         $node = FolderTree::load()->node((string) $article->folder_id);
 
-        return $node === null ? [] : array_values(array_map(strval(...), $node['path']));
+        return $node === null ? [] : array_map(strval(...), $node['path']);
     }
 
     /**
@@ -225,6 +226,9 @@ final class ArticleMarkdownExport
         return $names;
     }
 
+    /**
+     * @return ModelNotFoundException<Model>
+     */
     private function notFound(string $id): ModelNotFoundException
     {
         return (new ModelNotFoundException)->setModel(KnowledgeArticle::class, [$id]);

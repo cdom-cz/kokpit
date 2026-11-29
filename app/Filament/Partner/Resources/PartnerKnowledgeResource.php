@@ -111,6 +111,7 @@ final class PartnerKnowledgeResource extends Resource
                     ->with('project:id,name')
                     ->orderByDesc('knowledge_articles.edited_at');
 
+                // @phpstan-ignore argument.templateType (the Filament closure types the builder without its model)
                 CzechCollation::orderBy($query, 'knowledge_articles.title');
 
                 return $query->orderBy('knowledge_articles.id');

@@ -29,7 +29,7 @@ final class ViewPartnerKnowledge extends ViewRecord
     /**
      * The title wraps fully, an unbroken string included, and is escaped.
      */
-    public function getHeading(): string|Htmlable
+    public function getHeading(): Htmlable
     {
         return new HtmlString('<span style="overflow-wrap:anywhere">'.e($this->getTitle()).'</span>');
     }
