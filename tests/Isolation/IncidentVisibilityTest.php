@@ -224,6 +224,9 @@ it('grants a Partner of the client only viewAny on knowledge articles, refuses e
 
     foreach ($records as $class => $instances) {
         foreach ($actors as $label => $actor) {
+            // The policy re-asks the scoped query, which reads the authenticated user.
+            $this->actingAs($actor);
+
             // The one Phase 23 grant: a Partner of a client may list articles. The scope admits kind general only, so
             // view on a hub, a sub-page or a retrospective is refused below.
             $mayList = $class === KnowledgeArticle::class && $label === 'partner of the client';

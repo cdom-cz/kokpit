@@ -67,6 +67,7 @@ it('grants a Partner viewAny and view of the shared article and denies view of t
     $shared = KnowledgeFixtures::shared($this->clientA);
     $unshared = KnowledgeFixtures::article(['client_id' => $this->clientA]);
     $partner = Canary::partnerFor($this->clientA);
+    $this->actingAs($partner);
 
     expect(Gate::forUser($partner)->allows('viewAny', KnowledgeArticle::class))->toBeTrue()
         ->and(Gate::forUser($partner)->allows('view', $shared))->toBeTrue()
@@ -147,7 +148,7 @@ it('hides a sensitive article, an incident, a sub-page, a retrospective, an arch
 
     KnowledgeFixtures::article(['title' => Canary::canary('sensitive'), 'client_id' => $this->clientA, 'sensitive' => true]);
     $hub = KnowledgeFixtures::incident(['title' => Canary::canary('incident'), 'client_id' => $this->clientA]);
-    KnowledgeFixtures::incidentPage($hub, attributes: ['title' => Canary::canary('page'), 'client_id' => $this->clientA]);
+    KnowledgeFixtures::incidentPage($hub, attributes: ['title' => Canary::canary('page')]);
     KnowledgeFixtures::retrospective($project, ['title' => Canary::canary('retrospective')]);
     KnowledgeFixtures::archived(['title' => Canary::canary('archived'), 'client_id' => $this->clientA, 'client_visible' => true]);
     KnowledgeFixtures::shared($this->clientB, ['title' => Canary::canary('other_client')]);
@@ -229,6 +230,7 @@ it('shows a Partner of client B only the shared article of B and every other acc
 it('grants a Partner of the client only viewAny and view of a visible shared article and the Admin every ability', function (): void {
     $shared = KnowledgeFixtures::shared($this->clientA);
     $partner = Canary::partnerFor($this->clientA);
+    $this->actingAs($partner);
 
     expect(Gate::forUser($partner)->allows('viewAny', KnowledgeArticle::class))->toBeTrue()
         ->and(Gate::forUser($partner)->allows('view', $shared))->toBeTrue()
@@ -260,6 +262,7 @@ it('refuses view of the shared article to a Partner of another client, a Partner
 it('re-asks the scope on view, so an instance whose sharing was withdrawn after it was loaded is refused', function (): void {
     $shared = KnowledgeFixtures::shared($this->clientA);
     $partner = Canary::partnerFor($this->clientA);
+    $this->actingAs($partner);
 
     expect(Gate::forUser($partner)->allows('view', $shared))->toBeTrue();
 
