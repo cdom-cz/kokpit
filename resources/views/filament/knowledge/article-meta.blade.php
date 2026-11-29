@@ -8,6 +8,7 @@
     $projectLabel = $projectLabel ?? null;
     $projectUrl = $projectUrl ?? null;
     $tags = $tags ?? [];
+    $shared = $shared ?? false;
     $hasClassification = $folderPath !== null || $clientName !== null || $projectLabel !== null || $tags !== [];
 @endphp
 <div style="display:flex;flex-wrap:wrap;align-items:center;gap:0.5rem;font-size:0.875rem;line-height:1.25rem;font-weight:600;color:var(--gray-500);">
@@ -25,6 +26,10 @@
 
     @if ($archived)
         <x-filament::badge color="gray">{{ __('knowledge.badges.archived') }}</x-filament::badge>
+    @endif
+
+    @if ($shared)
+        <x-filament::badge color="success" icon="heroicon-o-share">{{ __('knowledge.sharing.badge') }}</x-filament::badge>
     @endif
 </div>
 

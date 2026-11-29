@@ -45,6 +45,7 @@ class ViewKnowledgeArticle extends ViewRecord
         return [
             static::getResource()::editAction(EditAction::make())->color('primary'),
             static::getResource()::shareAction(),
+            static::getResource()::stopSharingAction(),
             static::getResource()::archiveAction(),
             static::getResource()::restoreAction(),
         ];

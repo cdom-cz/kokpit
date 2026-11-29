@@ -158,7 +158,7 @@ final class KnowledgeArticleResource extends Resource
             // The body is large and private: the list never loads it. The archived switch is applied here and not in
             // the filter, because a filter callback runs only while the filter is on, and the default is the other way.
             ->modifyQueryUsing(static function (Builder $query, HasTable $livewire, bool $isResolvingRecord): Builder {
-                $query->select(['id', 'kind', 'title', 'version_no', 'edited_at', 'sensitive', 'deleted_at']);
+                $query->select(['id', 'kind', 'title', 'version_no', 'edited_at', 'sensitive', 'client_visible', 'deleted_at']);
 
                 $showArchived = (bool) data_get($livewire->getTableFilterState('show_archived'), 'isActive', false);
 
@@ -190,6 +190,13 @@ final class KnowledgeArticleResource extends Resource
                     ->trueColor('warning')
                     ->falseIcon(false)
                     ->tooltip(static fn (bool $state): ?string => $state ? trans()->string('knowledge.columns.sensitive_tooltip') : null),
+                IconColumn::make('client_visible')
+                    ->label(__('knowledge.sharing.column'))
+                    ->boolean()
+                    ->trueIcon(Heroicon::OutlinedShare)
+                    ->trueColor('success')
+                    ->falseIcon(false)
+                    ->tooltip(static fn (bool $state): ?string => $state ? trans()->string('knowledge.sharing.column_tooltip') : null),
             ])
             ->filters([
                 Filter::make('show_archived')
@@ -230,6 +237,7 @@ final class KnowledgeArticleResource extends Resource
                     'editedAt' => $record->edited_at->setTimezone('Europe/Prague')->format(LocalisationServiceProvider::DATE_TIME_FORMAT),
                     'sensitive' => $record->sensitive,
                     'archived' => $record->trashed(),
+                    'shared' => $record->client_visible,
                     ...self::classificationMeta($record),
                 ]),
             Section::make()

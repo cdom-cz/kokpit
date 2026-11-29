@@ -3,12 +3,21 @@
 declare(strict_types=1);
 
 use App\Domain\Clients\Models\Client;
+use App\Domain\Knowledge\Enums\IncidentPageType;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
+use App\Domain\Projects\Actions\CreateProject;
 use App\Domain\Shared\Auth\PartnerContext;
+use App\Filament\Resources\IncidentPageResource\Pages\ViewIncidentPage;
+use App\Filament\Resources\IncidentResource\Pages\ViewIncident;
 use App\Filament\Resources\KnowledgeArticleResource;
+use App\Filament\Resources\KnowledgeArticleResource\Pages\ListKnowledgeArticles;
 use App\Filament\Resources\KnowledgeArticleResource\Pages\ViewKnowledgeArticle;
+use App\Filament\Resources\RetrospectiveResource\Pages\ViewRetrospective;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
+use Filament\Notifications\Notification;
+use Filament\Support\Exceptions\Cancel;
+use Illuminate\Contracts\Pagination\Paginator;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use Tests\Support\Canary;
@@ -116,4 +125,172 @@ it('does not offer the share action to a Partner, a Partner without a client or 
 
         expect(KnowledgeArticleResource::shareAction()->record($article)->isVisible())->toBeFalse();
     }
+});
+
+it('hides the share action for an article without a client, a sensitive one and an archived one, and hides stop sharing for each', function (): void {
+    $client = shareActionScreenClient();
+
+    $cases = [
+        KnowledgeFixtures::article(['title' => 'Example article without a client']),
+        shareActionScreenArticle($client, ['sensitive' => true]),
+        KnowledgeFixtures::archived(['title' => 'Example archived article', 'client_id' => $client->getKey()]),
+    ];
+
+    foreach ($cases as $article) {
+        Livewire::test(ViewKnowledgeArticle::class, ['record' => $article->getRouteKey()])
+            ->assertActionHidden('shareWithClient')
+            ->assertActionHidden('stopSharing');
+    }
+});
+
+it('hides the share action on the screens of an incident hub, an incident sub-page and a retrospective', function (): void {
+    $client = shareActionScreenClient();
+    $hub = KnowledgeFixtures::incident(['client_id' => $client->getKey()]);
+    $page = KnowledgeFixtures::incidentPage($hub, IncidentPageType::Overview);
+    $project = shareActionScreenSystem(static fn () => app(CreateProject::class)->handle($client, [
+        'name' => 'Example web',
+        'key' => 'WEB',
+        'billing_type' => 'hourly',
+    ]));
+    $retrospective = KnowledgeFixtures::retrospective($project);
+
+    Livewire::test(ViewIncident::class, ['record' => $hub->getKey()])
+        ->assertActionHidden('shareWithClient')
+        ->assertActionHidden('stopSharing');
+
+    Livewire::test(ViewIncidentPage::class, ['record' => $page->getKey()])
+        ->assertActionHidden('shareWithClient')
+        ->assertActionHidden('stopSharing');
+
+    Livewire::test(ViewRetrospective::class, ['record' => $retrospective->getRouteKey()])
+        ->assertActionDoesNotExist('shareWithClient')
+        ->assertActionDoesNotExist('stopSharing');
+});
+
+it('shows the shared state in place after sharing and removes it after stopping', function (): void {
+    $client = shareActionScreenClient();
+    $article = shareActionScreenArticle($client);
+
+    $page = Livewire::test(ViewKnowledgeArticle::class, ['record' => $article->getRouteKey()])
+        ->assertActionVisible('shareWithClient')
+        ->assertActionHidden('stopSharing')
+        ->assertDontSee('Sdíleno s klientem')
+        ->callAction('shareWithClient')
+        ->assertSee('Sdíleno s klientem')
+        ->assertActionHidden('shareWithClient')
+        ->assertActionVisible('stopSharing')
+        ->assertActionHasLabel('stopSharing', 'Ukončit sdílení');
+
+    expect(shareActionScreenHeader($page))->toBe(['edit', 'stopSharing', 'archive']);
+
+    $page->mountAction('stopSharing')
+        ->assertMountedActionModalSee(['Ukončit sdílení článku?', 'Example Client s.r.o.', 'Sdílení můžete kdykoli zapnout znovu.'])
+        ->callMountedAction()
+        ->assertNotified('Sdílení článku bylo ukončeno')
+        ->assertDontSee('Sdíleno s klientem')
+        ->assertActionVisible('shareWithClient')
+        ->assertActionHidden('stopSharing');
+
+    expect(shareActionScreenRow($article->getKey())->client_visible)->toBeFalse();
+});
+
+it('does not style the stop-sharing action as destructive', function (): void {
+    $article = shareActionScreenArticle(shareActionScreenClient(), ['client_visible' => true]);
+
+    $action = KnowledgeArticleResource::stopSharingAction()->record($article);
+
+    expect($action->getColor())->toBe('gray')
+        ->and($action->isVisible())->toBeTrue();
+});
+
+it('writes nothing and sends a danger notification when the article was marked sensitive after the dialog was rendered', function (): void {
+    $client = shareActionScreenClient();
+    $article = shareActionScreenArticle($client);
+    $page = Livewire::test(ViewKnowledgeArticle::class, ['record' => $article->getRouteKey()]);
+
+    // The screen holds this instance: unshared and not sensitive, so the action is offered and runs.
+    $stale = shareActionScreenRow($article->getKey());
+
+    shareActionScreenSystem(static function () use ($article): void {
+        KnowledgeArticle::query()->whereKey($article->getKey())->firstOrFail()->forceFill(['sensitive' => true])->save();
+    });
+
+    $action = KnowledgeArticleResource::shareAction()->livewire($page->instance())->record($stale);
+
+    try {
+        $action->call();
+    } catch (Cancel) {
+        // The action cancels itself after the notification.
+    }
+
+    Notification::assertNotified('Sdílení se nepodařilo zapnout');
+
+    expect(shareActionScreenRow($article->getKey())->client_visible)->toBeFalse();
+});
+
+it('writes nothing and sends a danger notification when the article was archived after the dialog was rendered', function (): void {
+    $client = shareActionScreenClient();
+    $article = shareActionScreenArticle($client);
+    $page = Livewire::test(ViewKnowledgeArticle::class, ['record' => $article->getRouteKey()]);
+    $stale = shareActionScreenRow($article->getKey());
+
+    shareActionScreenSystem(static function () use ($article): void {
+        KnowledgeArticle::query()->whereKey($article->getKey())->firstOrFail()->delete();
+    });
+
+    $action = KnowledgeArticleResource::shareAction()->livewire($page->instance())->record($stale);
+
+    try {
+        $action->call();
+    } catch (Cancel) {
+        // The action cancels itself after the notification.
+    }
+
+    Notification::assertNotified('Sdílení se nepodařilo zapnout');
+
+    expect(shareActionScreenRow($article->getKey())->client_visible)->toBeFalse();
+});
+
+it('warns and writes nothing when a shared article was archived after the stop dialog was rendered', function (): void {
+    $client = shareActionScreenClient();
+    $article = shareActionScreenArticle($client, ['client_visible' => true]);
+    $page = Livewire::test(ViewKnowledgeArticle::class, ['record' => $article->getRouteKey()]);
+    $stale = shareActionScreenRow($article->getKey());
+
+    shareActionScreenSystem(static function () use ($article): void {
+        KnowledgeArticle::query()->whereKey($article->getKey())->firstOrFail()->delete();
+    });
+
+    $action = KnowledgeArticleResource::stopSharingAction()->livewire($page->instance())->record($stale);
+
+    try {
+        $action->call();
+    } catch (Cancel) {
+        // The action cancels itself after the notification.
+    }
+
+    Notification::assertNotified('Článek byl mezitím archivován');
+
+    expect(shareActionScreenRow($article->getKey())->client_visible)->toBeTrue();
+});
+
+it('shows the shared icon with its tooltip for a shared row and nothing for an unshared row', function (): void {
+    $client = shareActionScreenClient();
+    $shared = shareActionScreenArticle($client, ['title' => 'Example shared article', 'client_visible' => true]);
+    $unshared = shareActionScreenArticle($client, ['title' => 'Example unshared article']);
+
+    $component = Livewire::test(ListKnowledgeArticles::class)
+        ->assertCanSeeTableRecords([$shared, $unshared])
+        ->assertTableColumnStateSet('client_visible', true, $shared)
+        ->assertTableColumnStateSet('client_visible', false, $unshared);
+
+    $column = $component->instance()->getTable()->getColumn('client_visible');
+    $loaded = $component->instance()->getTableRecords();
+    $records = $loaded instanceof Paginator ? collect($loaded->items()) : collect($loaded);
+
+    expect($column?->getLabel())->toBe('Sdíleno')
+        ->and($column?->record($shared)->getTooltip())->toBe('Sdíleno s klientem')
+        ->and($column?->record($unshared)->getTooltip())->toBeNull()
+        ->and($records->firstWhere('id', $shared->getKey())?->client_visible)->toBeTrue()
+        ->and($records->firstWhere('id', $unshared->getKey())?->client_visible)->toBeFalse();
 });

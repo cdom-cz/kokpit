@@ -10,6 +10,7 @@ use App\Domain\Knowledge\Actions\ArchiveArticle;
 use App\Domain\Knowledge\Actions\ArticleClassification;
 use App\Domain\Knowledge\Actions\RestoreArticle;
 use App\Domain\Knowledge\Actions\ShareArticle;
+use App\Domain\Knowledge\Actions\StopSharingArticle;
 use App\Domain\Knowledge\Exceptions\RetrospectiveAlreadyLive;
 use App\Domain\Knowledge\Exceptions\SharingNotAllowed;
 use App\Domain\Knowledge\Guard\Severity;
@@ -451,6 +452,51 @@ trait ArticleScreens
                         ->danger()
                         ->title(trans()->string('knowledge.sharing.share_failed_title'))
                         ->body(trans()->string('knowledge.sharing.share_failed_body'))
+                        ->send();
+
+                    $action->cancel();
+
+                    return;
+                }
+
+                $action->success();
+            });
+    }
+
+    /**
+     * The stop-sharing action of the view header (SHARE-01, D-01): a confirmation, then the locked-row write that
+     * switches the flag off. It is offered for a live shared article only. Stopping is reversible, so the dialog is
+     * neutral and the action is not styled as destructive. A notification names neither the title nor the client.
+     */
+    public static function stopSharingAction(): Action
+    {
+        return Action::make('stopSharing')
+            ->label(__('knowledge.sharing.stop_action'))
+            ->icon(Heroicon::OutlinedEyeSlash)
+            ->color('gray')
+            ->requiresConfirmation()
+            ->modalWidth(Width::Large)
+            ->modalIcon(Heroicon::OutlinedEyeSlash)
+            ->modalHeading(__('knowledge.sharing.stop_heading'))
+            ->modalDescription(static fn (Model $record): string => trans()->string('knowledge.sharing.stop_description', [
+                'client' => static::sharingClientName($record),
+            ]))
+            ->modalSubmitActionLabel(__('knowledge.sharing.stop_submit'))
+            ->successNotificationTitle(__('knowledge.sharing.stopped'))
+            ->visible(static fn (Model $record): bool => $record instanceof KnowledgeArticle
+                && static::canAccess()
+                && $record->client_visible
+                && ! $record->trashed())
+            ->action(static function (Model $record, Action $action): void {
+                assert($record instanceof KnowledgeArticle);
+
+                try {
+                    app(StopSharingArticle::class)->handle(static::actor(), $record);
+                } catch (ModelNotFoundException) {
+                    // The article was archived meanwhile: nothing was written.
+                    Notification::make()
+                        ->warning()
+                        ->title(trans()->string('knowledge.notifications.archived_meanwhile_title'))
                         ->send();
 
                     $action->cancel();
