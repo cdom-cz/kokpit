@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Domain\Knowledge\Queries\KnowledgeSearch;
+use App\Domain\Knowledge\Queries\SearchFilters;
 use App\Domain\Knowledge\Queries\SearchQuery;
 use App\Domain\Shared\Auth\PartnerContext;
 use App\Domain\Tasks\Models\Task;
@@ -506,11 +507,11 @@ describe('the backfill and the rollback of the row text', function (): void {
 
         $titles = array_map(
             static fn ($hit): string => $hit->article->title,
-            KnowledgeSearch::forViewer()->search(SearchQuery::parse('zlutoucky'))->items(),
+            KnowledgeSearch::forViewer()->search(SearchQuery::parse('zlutoucky'), SearchFilters::none())->items(),
         );
         $rowWord = array_map(
             static fn ($hit): string => $hit->article->title,
-            KnowledgeSearch::forViewer()->search(SearchQuery::parse('quokkafollowup'))->items(),
+            KnowledgeSearch::forViewer()->search(SearchQuery::parse('quokkafollowup'), SearchFilters::none())->items(),
         );
 
         expect(knowledgeSearchSchemaColumns())->toBe(['search_actions', 'search_causes', 'search_follow_ups', 'search_timeline', 'search_vector'])
@@ -527,7 +528,7 @@ describe('the indexes are used by the query the application builds', function ()
 
         DB::flushQueryLog();
         DB::enableQueryLog();
-        KnowledgeSearch::forViewer()->search(SearchQuery::parse('nginx'));
+        KnowledgeSearch::forViewer()->search(SearchQuery::parse('nginx'), SearchFilters::none());
         $log = DB::getQueryLog();
         DB::disableQueryLog();
 

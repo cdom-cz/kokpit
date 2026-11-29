@@ -6,7 +6,9 @@ namespace App\Domain\Knowledge\Queries;
 
 use App\Domain\Knowledge\Enums\ArticleKind;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
+use App\Domain\Knowledge\Support\SearchSnippet;
 use App\Domain\Shared\Database\AccentInsensitiveSearch;
+use App\Domain\Shared\Tags\TagType;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
 
@@ -71,6 +73,11 @@ final class KnowledgeSearch
     private const int MAX_PAGE = 100000;
 
     /**
+     * How many characters of the body the lists of an empty query read for their opening words (PD-22-7).
+     */
+    private const int OPENING_LENGTH = 400;
+
+    /**
      * @param  Builder<KnowledgeArticle>  $scoped
      */
     private function __construct(private readonly Builder $scoped) {}
@@ -94,11 +101,11 @@ final class KnowledgeSearch
     }
 
     /**
-     * One page of hits, 20 to a page; an empty query gives an empty paginator without a query.
+     * One page of hits, 20 to a page, narrowed by the filters; an empty query gives an empty paginator without a query.
      *
      * @return LengthAwarePaginator<int, SearchHit>
      */
-    public function search(SearchQuery $query, int $page = 1): LengthAwarePaginator
+    public function search(SearchQuery $query, SearchFilters $filters, int $page = 1): LengthAwarePaginator
     {
         if ($query->isEmpty()) {
             return new LengthAwarePaginator([], 0, self::PER_PAGE, 1, ['pageName' => 'page']);
@@ -107,10 +114,7 @@ final class KnowledgeSearch
         $page = max(1, min($page, self::MAX_PAGE));
 
         $builder = clone $this->scoped;
-        $builder->select(array_map(
-            static fn (string $column): string => 'knowledge_articles.'.$column,
-            self::DISPLAY_COLUMNS,
-        ));
+        $builder->select(self::displayColumns());
 
         // The words AND each other; the incident number, when the text names one, is an alternative to all of them.
         $builder->where(static function (Builder $match) use ($query): void {
@@ -130,11 +134,10 @@ final class KnowledgeSearch
             }
         });
 
+        $this->applyFilters($builder, $filters);
+
         // A sub-page of an archived hub is not found: the scoped parent relation drops an archived hub (PD-22-2).
-        $builder->where(static function (Builder $scope): void {
-            $scope->where('knowledge_articles.kind', '<>', ArticleKind::IncidentPage->value)
-                ->orWhere(static fn (Builder $pages): Builder => $pages->whereHas('parent'));
-        });
+        $this->restrictSubPages($builder, true);
 
         $this->orderHits($builder, $query);
         $builder->with('parent:id,kind,title,incident_number,client_id,project_id');
@@ -156,6 +159,123 @@ final class KnowledgeSearch
                 ? new SearchHit($article)
                 : new SearchHit($article, $snippet['snippet'], $snippet['section'], $snippet['cutStart'], $snippet['cutEnd']);
         });
+    }
+
+    /**
+     * One page of the knowledge by change date, newest first, 20 to a page, narrowed by the filters (D-15): the list of
+     * an empty query. A sub-page is listed only when `$filters` asks for the sub-page kind (PD-22-1): the lists are an
+     * overview of articles, hubs and retrospectives, and a sub-page is reached through its hub. Each hit carries the
+     * opening words of the body as its snippet, escaped and without a highlight (PD-22-7); no `ts_headline` runs.
+     *
+     * @return LengthAwarePaginator<int, SearchHit>
+     */
+    public function recent(SearchFilters $filters, int $page = 1): LengthAwarePaginator
+    {
+        $page = max(1, min($page, self::MAX_PAGE));
+
+        $builder = clone $this->scoped;
+        $builder->select(self::displayColumns())
+            ->selectRaw('left(knowledge_articles.body_md, '.self::OPENING_LENGTH.') as body_opening');
+
+        $this->applyFilters($builder, $filters);
+        $this->restrictSubPages($builder, $filters->listsSubPages());
+
+        $builder->orderByDesc('knowledge_articles.edited_at')->orderByDesc('knowledge_articles.id');
+        $builder->with('parent:id,kind,title,incident_number,client_id,project_id');
+
+        /** @var LengthAwarePaginator<int, KnowledgeArticle> $articles */
+        $articles = $builder->paginate(self::PER_PAGE, ['*'], 'page', $page);
+
+        return $articles->through(static function (KnowledgeArticle $article): SearchHit {
+            $opening = SearchSnippet::leading((string) $article->getAttribute('body_opening'));
+
+            return new SearchHit($article, $opening['snippet'], null, false, $opening['cutEnd']);
+        });
+    }
+
+    /**
+     * The display columns, qualified by the table.
+     *
+     * @return list<string>
+     */
+    private static function displayColumns(): array
+    {
+        return array_map(
+            static fn (string $column): string => 'knowledge_articles.'.$column,
+            self::DISPLAY_COLUMNS,
+        );
+    }
+
+    /**
+     * What a list may hold of the sub-pages of incidents. A sub-page of an archived hub is never listed: the scoped
+     * parent relation drops an archived hub (PD-22-2). When sub-pages are not wanted none is listed at all (PD-22-1).
+     *
+     * @param  Builder<KnowledgeArticle>  $builder
+     */
+    private function restrictSubPages(Builder $builder, bool $subPagesWanted): void
+    {
+        $builder->where(static function (Builder $scope) use ($subPagesWanted): void {
+            $scope->where('knowledge_articles.kind', '<>', ArticleKind::IncidentPage->value);
+
+            if ($subPagesWanted) {
+                $scope->orWhere(static fn (Builder $pages): Builder => $pages->whereHas('parent'));
+            }
+        });
+    }
+
+    /**
+     * The filters of the page, ANDed with each other and with the query (D-14). Every relation goes through the scoped
+     * `parent` and `tags` relations of the model, so the visibility of the model stays what it is (D-17).
+     *
+     * A sub-page has no tag, client or project of its own (the database keeps those columns null), so the tag, client
+     * and project filters match it through its incident hub (PD-22-8). A folder holds general articles only, so the
+     * folder filter never returns an incident, a sub-page or a retrospective. The folder ids come from the folder tree
+     * through SearchFilters, never from the URL. Inside a `parent` callback the hub is a self-relation with its own table
+     * alias, so its columns are qualified through the callback's builder, never by the table name.
+     *
+     * @param  Builder<KnowledgeArticle>  $builder
+     */
+    private function applyFilters(Builder $builder, SearchFilters $filters): void
+    {
+        if ($filters->kinds !== []) {
+            $builder->whereIn(
+                'knowledge_articles.kind',
+                array_map(static fn (ArticleKind $kind): string => $kind->value, $filters->kinds),
+            );
+        }
+
+        // Every selected tag is required: one group per tag, "the knowledge has it, or it is a sub-page whose hub has it".
+        foreach ($filters->tagIds as $tagId) {
+            $hasTag = static fn (Builder $tags): Builder => $tags
+                ->where('tags.id', $tagId)
+                ->where('tags.type', TagType::Knowledge->value);
+
+            $builder->where(static function (Builder $group) use ($hasTag): void {
+                $group->whereHas('tags', $hasTag)
+                    ->orWhere(static function (Builder $page) use ($hasTag): void {
+                        $page->where('knowledge_articles.kind', ArticleKind::IncidentPage->value)
+                            ->whereHas('parent', static fn (Builder $hub): Builder => $hub->whereHas('tags', $hasTag));
+                    });
+            });
+        }
+
+        if ($filters->folderId !== null) {
+            $builder->whereIn('knowledge_articles.folder_id', $filters->folderIds);
+        }
+
+        foreach (['client_id' => $filters->clientId, 'project_id' => $filters->projectId] as $column => $id) {
+            if ($id === null) {
+                continue;
+            }
+
+            $builder->where(static function (Builder $group) use ($column, $id): void {
+                $group->where('knowledge_articles.'.$column, $id)
+                    ->orWhere(static function (Builder $page) use ($column, $id): void {
+                        $page->where('knowledge_articles.kind', ArticleKind::IncidentPage->value)
+                            ->whereHas('parent', static fn (Builder $hub): Builder => $hub->where($hub->qualifyColumn($column), $id));
+                    });
+            });
+        }
     }
 
     /**

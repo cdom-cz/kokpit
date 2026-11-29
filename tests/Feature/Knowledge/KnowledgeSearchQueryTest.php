@@ -2,12 +2,21 @@
 
 declare(strict_types=1);
 
+use App\Domain\Clients\Models\Client;
 use App\Domain\Knowledge\Enums\ArticleKind;
+use App\Domain\Knowledge\Enums\IncidentPageType;
+use App\Domain\Knowledge\Exceptions\KnowledgeSearchFailed;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Knowledge\Queries\KnowledgeSearch;
+use App\Domain\Knowledge\Queries\SearchFilters;
 use App\Domain\Knowledge\Queries\SearchHit;
 use App\Domain\Knowledge\Queries\SearchQuery;
+use App\Domain\Projects\Models\Project;
+use App\Domain\Shared\Auth\PartnerContext;
+use App\Domain\Shared\Models\Tag;
+use App\Domain\Shared\Tags\TagType;
 use Filament\Facades\Filament;
+use Illuminate\Database\QueryException;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Tests\Support\Canary;
 use Tests\Support\KnowledgeFixtures;
@@ -29,12 +38,15 @@ beforeEach(function (): void {
 /**
  * The one place of this file that calls the search class (R-22-01-8): the page of hits of a typed text.
  *
- * @param  list<ArticleKind>  $kinds
+ * @param  list<ArticleKind>  $kinds  what the bare number rule of the parser sees; defaults to the kinds of the filters
+ * @param  SearchFilters|null  $filters  null means no filter
  * @return LengthAwarePaginator<int, SearchHit>
  */
-function knowledgeSearchQueryHits(string $text, array $kinds = [], int $page = 1): LengthAwarePaginator
+function knowledgeSearchQueryHits(string $text, array $kinds = [], int $page = 1, ?SearchFilters $filters = null): LengthAwarePaginator
 {
-    return KnowledgeSearch::forViewer()->search(SearchQuery::parse($text, $kinds), $page);
+    $filters ??= SearchFilters::none();
+
+    return KnowledgeSearch::forViewer()->search(SearchQuery::parse($text, $kinds === [] ? $filters->kinds : $kinds), $filters, $page);
 }
 
 /**
@@ -43,11 +55,34 @@ function knowledgeSearchQueryHits(string $text, array $kinds = [], int $page = 1
  * @param  list<ArticleKind>  $kinds
  * @return list<string>
  */
-function knowledgeSearchQueryTitles(string $text, array $kinds = [], int $page = 1): array
+function knowledgeSearchQueryTitles(string $text, array $kinds = [], int $page = 1, ?SearchFilters $filters = null): array
 {
     return array_values(array_map(
         static fn ($hit): string => $hit->article->title,
-        knowledgeSearchQueryHits($text, $kinds, $page)->items(),
+        knowledgeSearchQueryHits($text, $kinds, $page, $filters)->items(),
+    ));
+}
+
+/**
+ * The one call of this file to the list of an empty query (R-22-04-6): the page of hits by change date.
+ *
+ * @return LengthAwarePaginator<int, SearchHit>
+ */
+function knowledgeSearchQueryRecent(?SearchFilters $filters = null, int $page = 1): LengthAwarePaginator
+{
+    return KnowledgeSearch::forViewer()->recent($filters ?? SearchFilters::none(), $page);
+}
+
+/**
+ * The titles of the recent list, in the order of the page.
+ *
+ * @return list<string>
+ */
+function knowledgeSearchQueryRecentTitles(?SearchFilters $filters = null, int $page = 1): array
+{
+    return array_values(array_map(
+        static fn ($hit): string => $hit->article->title,
+        knowledgeSearchQueryRecent($filters, $page)->items(),
     ));
 }
 
@@ -214,6 +249,29 @@ describe('the source of the search class', function (): void {
 });
 
 /**
+ * The id of the knowledge tag of the name, created when missing, in a system run.
+ */
+function knowledgeSearchQueryTagId(string $name): string
+{
+    return app(PartnerContext::class)->runAsSystem(static fn (): string => (string) Tag::findOrCreate($name, TagType::Knowledge->value)->getKey());
+}
+
+/**
+ * A fictional client and one of its projects, written in a system run.
+ *
+ * @return array{client: Client, project: Project}
+ */
+function knowledgeSearchQueryParties(string $clientName, string $projectName): array
+{
+    return app(PartnerContext::class)->runAsSystem(static function () use ($clientName, $projectName): array {
+        $client = Client::factory()->create(['name' => $clientName]);
+        $project = Project::factory()->create(['client_id' => $client->id, 'name' => $projectName]);
+
+        return ['client' => $client, 'project' => $project];
+    });
+}
+
+/**
  * A hub numbered 42 whose text holds no 42, and a general article that mentions INC-0042 and is newer.
  *
  * @return array{hub: KnowledgeArticle, mention: KnowledgeArticle}
@@ -234,6 +292,208 @@ function knowledgeSearchQueryNumberCorpus(): array
         ]),
     ];
 }
+
+describe('the kind filter (D-14, PD-22-4)', function (): void {
+    it('lists only the kinds asked for and everything for no kind', function (): void {
+        $corpus = KnowledgeSearchCorpus::allKinds('Example kappa');
+        $titles = static fn (array $kinds): array => knowledgeSearchQueryTitles('Example kappa', [], 1, SearchFilters::fromInput(['kind' => $kinds]));
+
+        expect($titles(['incident']))->toBe([$corpus['hub']->title])
+            ->and($titles(['general', 'retrospective']))->toEqualCanonicalizing([$corpus['general']->title, $corpus['retrospective']->title])
+            ->and($titles(['incident_page']))->toBe([$corpus['page']->title])
+            ->and($titles([]))->toHaveCount(4);
+    });
+
+    it('drops a kind it does not know and a nested array without an error', function (): void {
+        $corpus = KnowledgeSearchCorpus::allKinds('Example kappa');
+        $filters = SearchFilters::fromInput(['kind' => ['no_such_kind', ['incident'], 7, 'incident']]);
+
+        expect($filters->kinds)->toBe([ArticleKind::Incident])
+            ->and(knowledgeSearchQueryTitles('Example kappa', [], 1, $filters))->toBe([$corpus['hub']->title])
+            ->and(SearchFilters::fromInput(['kind' => ['no_such_kind']])->isEmpty())->toBeTrue();
+    });
+
+    it('lists incident 42 first for the bare number under the incident kind, and has no number tier without it', function (): void {
+        $corpus = knowledgeSearchQueryNumberCorpus();
+        $newer = KnowledgeFixtures::incident([
+            'title' => 'Example incident 42 notes',
+            'body_md' => 'Nothing relevant here.',
+            'incident_number' => 7,
+            'edited_at' => now(),
+        ]);
+        $filters = SearchFilters::fromInput(['kind' => ['incident']]);
+
+        expect(knowledgeSearchQueryTitles('42', [], 1, $filters))->toBe([$corpus['hub']->title, $newer->title])
+            ->and(knowledgeSearchQueryTitles('42'))->toBe([$newer->title]);
+    });
+});
+
+describe('the tag, folder, client and project filters (D-14, PD-22-8)', function (): void {
+    it('requires every selected tag', function (): void {
+        $both = KnowledgeFixtures::taggedArticle(['example-red', 'example-blue'], ['title' => 'Example sigma both tags']);
+        $red = KnowledgeFixtures::taggedArticle(['example-red'], ['title' => 'Example sigma red only']);
+        KnowledgeFixtures::article(['title' => 'Example sigma untagged']);
+
+        $titles = static fn (array $tags): array => knowledgeSearchQueryTitles('Example sigma', [], 1, SearchFilters::fromInput(['tag' => array_map(knowledgeSearchQueryTagId(...), $tags)]));
+
+        expect($titles(['example-red']))->toEqualCanonicalizing([$both->title, $red->title])
+            ->and($titles(['example-red', 'example-blue']))->toBe([$both->title])
+            ->and($titles([]))->toHaveCount(3);
+    });
+
+    it('returns the articles of the folder and of its subfolders and never a hub, a sub-page or a retrospective', function (): void {
+        $chain = KnowledgeFixtures::folderChain(2);
+        $root = KnowledgeFixtures::article(['title' => 'Example sigma in the root', 'folder_id' => $chain[0]->getKey()]);
+        $child = KnowledgeFixtures::article(['title' => 'Example sigma in the child', 'folder_id' => $chain[1]->getKey()]);
+        KnowledgeFixtures::article(['title' => 'Example sigma without a folder']);
+        KnowledgeSearchCorpus::allKinds('Example sigma');
+
+        $titles = static fn (int $level): array => knowledgeSearchQueryTitles('Example sigma', [], 1, SearchFilters::fromInput(['folder' => (string) $chain[$level]->getKey()]));
+
+        expect($titles(0))->toEqualCanonicalizing([$root->title, $child->title])
+            ->and($titles(1))->toBe([$child->title]);
+    });
+
+    it('matches the client through the hub for a sub-page and keeps the clients apart', function (): void {
+        $alpha = knowledgeSearchQueryParties('Example client alpha', 'Example project alpha');
+        $beta = knowledgeSearchQueryParties('Example client beta', 'Example project beta');
+
+        $own = KnowledgeFixtures::article(['title' => 'Example sigma own article', 'client_id' => $alpha['client']->id]);
+        $hub = KnowledgeFixtures::incident(['title' => 'Example sigma alpha hub', 'client_id' => $alpha['client']->id, 'project_id' => $alpha['project']->id]);
+        $page = KnowledgeFixtures::incidentPage($hub, IncidentPageType::Report, ['title' => 'Example sigma alpha page']);
+        KnowledgeFixtures::incident(['title' => 'Example sigma beta hub', 'client_id' => $beta['client']->id, 'project_id' => $beta['project']->id]);
+        KnowledgeFixtures::article(['title' => 'Example sigma without a client']);
+
+        $filters = SearchFilters::fromInput(['client' => $alpha['client']->id]);
+
+        expect($filters->clientId)->toBe($alpha['client']->id)
+            ->and(knowledgeSearchQueryTitles('Example sigma', [], 1, $filters))->toEqualCanonicalizing([$own->title, $hub->title, $page->title]);
+    });
+
+    it('matches the project through the hub for a sub-page and keeps the projects apart', function (): void {
+        $alpha = knowledgeSearchQueryParties('Example client alpha', 'Example project alpha');
+        $beta = knowledgeSearchQueryParties('Example client beta', 'Example project beta');
+
+        $hub = KnowledgeFixtures::incident(['title' => 'Example sigma alpha hub', 'client_id' => $alpha['client']->id, 'project_id' => $alpha['project']->id]);
+        $page = KnowledgeFixtures::incidentPage($hub, IncidentPageType::Report, ['title' => 'Example sigma alpha page']);
+        KnowledgeFixtures::article(['title' => 'Example sigma client only', 'client_id' => $alpha['client']->id]);
+        KnowledgeFixtures::incident(['title' => 'Example sigma beta hub', 'client_id' => $beta['client']->id, 'project_id' => $beta['project']->id]);
+
+        $filters = SearchFilters::fromInput(['client' => $alpha['client']->id, 'project' => $alpha['project']->id]);
+
+        expect(knowledgeSearchQueryTitles('Example sigma', [], 1, $filters))->toEqualCanonicalizing([$hub->title, $page->title]);
+    });
+
+    it('matches a tag of a hub for the hub and for its sub-page', function (): void {
+        $hub = KnowledgeFixtures::taggedArticle(['example-red'], ['kind' => ArticleKind::Incident, 'title' => 'Example sigma tagged hub']);
+        $page = KnowledgeFixtures::incidentPage($hub, IncidentPageType::Report, ['title' => 'Example sigma tagged hub page']);
+        KnowledgeFixtures::incident(['title' => 'Example sigma untagged hub']);
+        $tag = knowledgeSearchQueryTagId('example-red');
+
+        $titles = static fn (array $kinds): array => knowledgeSearchQueryTitles('Example sigma', [], 1, SearchFilters::fromInput(['tag' => [$tag], 'kind' => $kinds]));
+
+        expect($titles([]))->toEqualCanonicalizing([$hub->title, $page->title])
+            ->and($titles(['incident']))->toBe([$hub->title])
+            ->and($titles(['incident_page']))->toBe([$page->title]);
+    });
+
+    it('combines the filters with each other and with the words', function (): void {
+        $alpha = knowledgeSearchQueryParties('Example client alpha', 'Example project alpha');
+        $match = KnowledgeFixtures::taggedArticle(['example-red'], ['title' => 'Example sigma match', 'client_id' => $alpha['client']->id]);
+        KnowledgeFixtures::taggedArticle(['example-red'], ['title' => 'Example sigma other client']);
+        KnowledgeFixtures::article(['title' => 'Example sigma not tagged', 'client_id' => $alpha['client']->id]);
+
+        $filters = SearchFilters::fromInput(['tag' => [knowledgeSearchQueryTagId('example-red')], 'client' => $alpha['client']->id, 'kind' => ['general']]);
+
+        expect(knowledgeSearchQueryTitles('Example sigma', [], 1, $filters))->toBe([$match->title])
+            ->and(knowledgeSearchQueryTitles('Example nomatchword', [], 1, $filters))->toBe([]);
+    });
+});
+
+describe('the recent list of an empty query (D-15, PD-22-1, PD-22-7)', function (): void {
+    it('lists articles, hubs and retrospectives newest change first, never a sub-page, never an archived article', function (): void {
+        $project = knowledgeSearchQueryParties('Example client', 'Example project')['project'];
+        $general = KnowledgeFixtures::article(['title' => 'Example general', 'edited_at' => now()->subDays(3)]);
+        $hub = KnowledgeFixtures::incident(['title' => 'Example hub', 'edited_at' => now()->subDays(2)]);
+        $retrospective = KnowledgeFixtures::retrospective($project, ['title' => 'Example retrospective', 'edited_at' => now()->subDay()]);
+        KnowledgeFixtures::incidentPage($hub, IncidentPageType::Report, ['title' => 'Example sub-page', 'edited_at' => now()]);
+        KnowledgeFixtures::archived(['title' => 'Example archived', 'edited_at' => now()]);
+
+        expect(knowledgeSearchQueryRecentTitles())->toBe([$retrospective->title, $hub->title, $general->title]);
+    });
+
+    it('lists the sub-pages only when the kind filter contains the sub-page kind, never one of an archived hub', function (): void {
+        $corpus = KnowledgeSearchCorpus::allKinds('Example kappa');
+
+        $pages = knowledgeSearchQueryRecentTitles(SearchFilters::fromInput(['kind' => ['incident_page']]));
+        $both = knowledgeSearchQueryRecentTitles(SearchFilters::fromInput(['kind' => ['incident_page', 'incident']]));
+
+        expect($pages)->toBe([$corpus['page']->title])
+            ->and($both)->toEqualCanonicalizing([$corpus['page']->title, $corpus['hub']->title])
+            ->and(knowledgeSearchQueryRecentTitles())->not->toContain($corpus['page']->title)
+            ->and(knowledgeSearchQueryRecentTitles())->not->toContain($corpus['orphanPage']->title)
+            ->and(knowledgeSearchQueryRecentTitles())->not->toContain($corpus['archived']->title);
+    });
+
+    it('applies the filters and pages of 20', function (): void {
+        $parties = knowledgeSearchQueryParties('Example client alpha', 'Example project alpha');
+        $own = KnowledgeFixtures::article(['title' => 'Example own', 'client_id' => $parties['client']->id]);
+        KnowledgeFixtures::article(['title' => 'Example foreign']);
+
+        expect(knowledgeSearchQueryRecentTitles(SearchFilters::fromInput(['client' => $parties['client']->id])))->toBe([$own->title]);
+
+        KnowledgeSearchCorpus::many(25, 'Example theta');
+
+        $first = knowledgeSearchQueryRecent();
+        $second = knowledgeSearchQueryRecent(null, 2);
+
+        expect($first->total())->toBe(27)
+            ->and($first->items())->toHaveCount(20)
+            ->and($second->items())->toHaveCount(7);
+    });
+
+    it('gives the opening words of the body as an escaped snippet without a highlight', function (): void {
+        KnowledgeFixtures::article(['title' => 'Example markup', 'body_md' => 'Opening <b>words</b> & more of the body.']);
+        KnowledgeFixtures::article(['title' => 'Example long', 'body_md' => str_repeat('lorem ipsum dolor ', 100)]);
+        KnowledgeFixtures::article(['title' => 'Example empty body', 'body_md' => '']);
+
+        $hits = [];
+
+        foreach (knowledgeSearchQueryRecent()->items() as $hit) {
+            $hits[$hit->article->title] = $hit;
+        }
+
+        expect((string) $hits['Example markup']->snippet)->toBe('Opening &lt;b&gt;words&lt;/b&gt; &amp; more of the body.')
+            ->and($hits['Example markup']->cutEnd)->toBeFalse()
+            ->and($hits['Example markup']->matchedSection)->toBeNull()
+            ->and($hits['Example long']->cutEnd)->toBeTrue()
+            ->and((string) $hits['Example long']->snippet)->toStartWith('lorem ipsum')
+            ->and((string) $hits['Example empty body']->snippet)->toBe('')
+            ->and(array_map(static fn (SearchHit $hit): string => (string) $hit->snippet, array_values($hits)))->each->not->toContain('<mark');
+    });
+});
+
+describe('the report of a failed search (PD-22-10, T-22-14)', function (): void {
+    it('carries the class and the SQLSTATE of a database failure and no content, and no previous exception', function (): void {
+        $canary = 'canary'.'query'.'zzz';
+        $driver = new PDOException('detail '.$canary);
+        $driver->errorInfo = ['22021', 7, 'detail '.$canary];
+
+        $report = KnowledgeSearchFailed::from(new QueryException('pgsql', 'select ?', [$canary], $driver));
+
+        expect($report->getMessage())->toBe('The knowledge search failed: Illuminate\\Database\\QueryException (SQLSTATE 22021)')
+            ->and($report->getPrevious())->toBeNull()
+            ->and($report->getMessage())->not->toContain($canary);
+    });
+
+    it('names an unknown SQLSTATE for any other failure and never trusts a state that is not five characters', function (): void {
+        $driver = new PDOException('x');
+        $driver->errorInfo = ['not a state '.'canaryquery', 1, 'x'];
+
+        expect(KnowledgeSearchFailed::from(new RuntimeException('canaryquery'))->getMessage())->toBe('The knowledge search failed: RuntimeException (SQLSTATE unknown)')
+            ->and(KnowledgeSearchFailed::from($driver)->getMessage())->toBe('The knowledge search failed: PDOException (SQLSTATE unknown)');
+    });
+});
 
 describe('the rows of an incident (D-01)', function (): void {
     it('returns the hub, and never a row, for a word that only one of its rows holds', function (string $word): void {

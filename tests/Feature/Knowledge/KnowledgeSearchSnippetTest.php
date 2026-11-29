@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Domain\Knowledge\Queries\KnowledgeSearch;
+use App\Domain\Knowledge\Queries\SearchFilters;
 use App\Domain\Knowledge\Queries\SearchHit;
 use App\Domain\Knowledge\Queries\SearchQuery;
 use App\Filament\Pages\KnowledgeSearchPage;
@@ -33,9 +34,9 @@ beforeEach(function (): void {
  *
  * @return list<SearchHit>
  */
-function knowledgeSearchSnippetHits(string $text, int $page = 1): array
+function knowledgeSearchSnippetHits(string $text, int $page = 1, ?SearchFilters $filters = null): array
 {
-    return array_values(KnowledgeSearch::forViewer()->search(SearchQuery::parse($text), $page)->items());
+    return array_values(KnowledgeSearch::forViewer()->search(SearchQuery::parse($text), $filters ?? SearchFilters::none(), $page)->items());
 }
 
 /**
