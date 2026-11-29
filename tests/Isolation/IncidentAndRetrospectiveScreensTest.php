@@ -18,13 +18,17 @@ use Filament\Facades\Filament;
 use Livewire\Livewire;
 use Tests\Support\Canary;
 use Tests\Support\KnowledgeFixtures;
+use Tests\TestCase;
 
 /*
  * The screens of incidents and retrospectives are closed to a Partner (D-19, INC-06, RETRO-04; ROADMAP success
- * criterion 5): a 403 (not a 404) on every incident and retrospective URL for a Partner of the very client the data
- * belongs to and for a Partner without a client, each refusal paired with the Admin opening the same URL, a guest sent
- * to the login page, every post-mortem section component of the hub refused when mounted directly, and nothing of a
- * retrospective or an incident on the Partner's own project page. Every text is fictional or a runtime canary.
+ * criterion 5). Since Phase 23 (D-18 as owner-resolved 2026-11-29, PD-23-7, PD-23-17) the three view URLs (incident hub,
+ * archived incident hub and retrospective view), which carry the copy action for AI, answer every non-Admin 404, so a
+ * Partner cannot tell an existing record from a missing one; every other incident and retrospective URL keeps the
+ * project-wide 403 of the Admin-only rule. Both hold for a Partner of the very client the data belongs to, for a Partner
+ * without a client and for a user without a role, each refusal paired with the Admin opening the same URL, a guest sent
+ * to the login page, every post-mortem section component of the hub refused with 403 when mounted directly, and nothing
+ * of a retrospective or an incident on the Partner's own project page. Every text is fictional or a runtime canary.
  * Helpers carry the prefix `incidentAndRetrospectiveScreens`, because Pest loads every test file into one namespace.
  */
 
@@ -129,6 +133,33 @@ function incidentAndRetrospectiveScreensArchivedUrls(array $rows): array
     ];
 }
 
+/**
+ * The labels of the URLs that serve a view screen, which answer a non-Admin 404 (the export path, PD-23-17); every other
+ * label of the three URL lists keeps 403.
+ *
+ * @return list<string>
+ */
+function incidentAndRetrospectiveScreensNotFoundLabels(): array
+{
+    return ['incident hub', 'archived incident hub', 'retrospective view'];
+}
+
+/**
+ * Asserts the refusal a non-Admin gets on a URL: 404 on a view URL, 403 on every other one. Returns the response body.
+ */
+function incidentAndRetrospectiveScreensAssertRefused(TestCase $test, string $label, string $url): string
+{
+    $response = $test->get($url);
+
+    if (in_array($label, incidentAndRetrospectiveScreensNotFoundLabels(), true)) {
+        $response->assertNotFound();
+    } else {
+        $response->assertForbidden();
+    }
+
+    return (string) $response->getContent();
+}
+
 it('lets the Admin open every incident and retrospective URL', function (): void {
     $rows = incidentAndRetrospectiveScreensRows();
 
@@ -139,7 +170,7 @@ it('lets the Admin open every incident and retrospective URL', function (): void
     }
 });
 
-it('answers a Partner of the client of the data with 403 on every incident and retrospective URL and shows no text of them', function (): void {
+it('answers a Partner of the client of the data with 404 on the view URLs and 403 on every other incident and retrospective URL and shows no text of them', function (): void {
     $rows = incidentAndRetrospectiveScreensRows();
     $urls = [
         ...incidentAndRetrospectiveScreensIncidentUrls($rows),
@@ -150,7 +181,7 @@ it('answers a Partner of the client of the data with 403 on every incident and r
     $this->actingAs(Canary::partnerFor((string) $rows['project']->client_id));
 
     foreach ($urls as $label => $url) {
-        $content = (string) $this->get($url)->assertForbidden()->getContent();
+        $content = incidentAndRetrospectiveScreensAssertRefused($this, $label, $url);
 
         expect(str_contains($content, (string) $rows['hub']->incidentReference()))->toBeFalse("{$label} leaks the incident number");
 
@@ -160,7 +191,7 @@ it('answers a Partner of the client of the data with 403 on every incident and r
     }
 });
 
-it('answers a Partner without a client with 403 on every incident and retrospective URL', function (): void {
+it('answers a Partner without a client with 404 on the view URLs and 403 on every other incident and retrospective URL', function (): void {
     $rows = incidentAndRetrospectiveScreensRows();
     $urls = [
         ...incidentAndRetrospectiveScreensIncidentUrls($rows),
@@ -170,19 +201,31 @@ it('answers a Partner without a client with 403 on every incident and retrospect
 
     $this->actingAs(Canary::partnerFor(null));
 
-    foreach ($urls as $url) {
-        $this->get($url)->assertForbidden();
+    foreach ($urls as $label => $url) {
+        $content = incidentAndRetrospectiveScreensAssertRefused($this, $label, $url);
+
+        expect(str_contains($content, (string) $rows['hub']->incidentReference()))->toBeFalse("{$label} leaks the incident number");
+
+        foreach (['incident_screen', 'incident_body', 'incident_archived_screen', 'incident_archived_body', 'retrospective_screen', 'retrospective_body'] as $name) {
+            expect(str_contains($content, 'CANARY_'.$name.'_'))->toBeFalse("{$label} leaks {$name}");
+        }
     }
 });
 
-it('answers a user without a role with 403 on every incident and retrospective URL', function (): void {
+it('answers a user without a role with 404 on the view URLs and 403 on every other incident and retrospective URL', function (): void {
     $rows = incidentAndRetrospectiveScreensRows();
     $urls = [...incidentAndRetrospectiveScreensIncidentUrls($rows), ...incidentAndRetrospectiveScreensRetrospectiveUrls($rows)];
 
     $this->actingAs(Canary::userWithoutRole((string) $rows['project']->client_id));
 
-    foreach ($urls as $url) {
-        $this->get($url)->assertForbidden();
+    foreach ($urls as $label => $url) {
+        $content = incidentAndRetrospectiveScreensAssertRefused($this, $label, $url);
+
+        expect(str_contains($content, (string) $rows['hub']->incidentReference()))->toBeFalse("{$label} leaks the incident number");
+
+        foreach (['incident_screen', 'incident_body', 'incident_archived_screen', 'incident_archived_body', 'retrospective_screen', 'retrospective_body'] as $name) {
+            expect(str_contains($content, 'CANARY_'.$name.'_'))->toBeFalse("{$label} leaks {$name}");
+        }
     }
 });
 

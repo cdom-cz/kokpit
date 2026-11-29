@@ -470,7 +470,7 @@ function incidentPagesUrls(KnowledgeArticle $page): array
     ];
 }
 
-it('answers a Partner, with and without a client, with 403 on every sub-page URL while the Admin opens them and a guest is sent to the login page', function (): void {
+it('answers a Partner, with and without a client, with 404 on the sub-page view URL and 403 on every other sub-page URL while the Admin opens them and a guest is sent to the login page', function (): void {
     $hub = KnowledgeFixtures::incident(['title' => Canary::canary('incident_page_hub')]);
     $page = KnowledgeFixtures::incidentPage($hub, IncidentPageType::Runbook, [
         'title' => Canary::canary('incident_page_screen'),
@@ -486,8 +486,18 @@ it('answers a Partner, with and without a client, with 403 on every sub-page URL
         Auth::forgetGuards();
         $this->actingAs($partner);
 
-        foreach ($urls as $url) {
-            $content = (string) $this->get($url)->assertForbidden()->getContent();
+        foreach ($urls as $label => $url) {
+            $response = $this->get($url);
+
+            // The view screen is on the export path (D-18 as owner-resolved 2026-11-29, PD-23-17): 404 for a
+            // non-Admin; every other sub-page screen keeps the project-wide 403.
+            if ($label === 'view') {
+                $response->assertNotFound();
+            } else {
+                $response->assertForbidden();
+            }
+
+            $content = (string) $response->getContent();
 
             expect($content)->not->toContain(Canary::canary('incident_page_screen'))
                 ->and($content)->not->toContain(Canary::canary('incident_page_body'))
@@ -502,18 +512,22 @@ it('answers a Partner, with and without a client, with 403 on every sub-page URL
     }
 });
 
-it('refuses a Partner on every sub-page screen when it is mounted and on the hub that holds the add dialog', function (): void {
+it('answers a Partner 404 on the mounted sub-page and hub view screens and 403 on every other mounted sub-page screen, and adds no sub-page', function (): void {
     $hub = KnowledgeFixtures::incident(['title' => 'Example guarded hub']);
     $page = KnowledgeFixtures::incidentPage($hub, IncidentPageType::Runbook, ['title' => 'Example guarded page']);
 
     $this->actingAs(Canary::partnerFor(Canary::twoClients()[0]));
 
-    foreach ([ViewIncidentPage::class, EditIncidentPage::class, ListIncidentPageVersions::class, CompareIncidentPageVersions::class] as $screen) {
+    // The view screens are on the export path (D-18 as owner-resolved 2026-11-29, PD-23-17): 404 for a non-Admin, so
+    // the add dialog of the hub can never be opened either.
+    Livewire::test(ViewIncidentPage::class, ['record' => $page->getKey()])->assertNotFound();
+    Livewire::test(ViewIncident::class, ['record' => $hub->getKey()])->assertNotFound();
+
+    foreach ([EditIncidentPage::class, ListIncidentPageVersions::class, CompareIncidentPageVersions::class] as $screen) {
         Livewire::test($screen, ['record' => $page->getKey()])->assertForbidden();
     }
 
     Livewire::test(ViewIncidentPageVersion::class, ['record' => $page->getKey(), 'version' => '1'])->assertForbidden();
-    Livewire::test(ViewIncident::class, ['record' => $hub->getKey()])->assertForbidden();
 
     expect(incidentPagesOf($hub->getKey()))->toHaveCount(1);
 });
