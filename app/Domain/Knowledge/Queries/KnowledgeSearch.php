@@ -94,11 +94,11 @@ final class KnowledgeSearch
     }
 
     /**
-     * One page of hits, 20 to a page; an empty query gives an empty paginator without a query.
+     * One page of hits, 20 to a page, narrowed by the filters; an empty query gives an empty paginator without a query.
      *
      * @return LengthAwarePaginator<int, SearchHit>
      */
-    public function search(SearchQuery $query, int $page = 1): LengthAwarePaginator
+    public function search(SearchQuery $query, SearchFilters $filters, int $page = 1): LengthAwarePaginator
     {
         if ($query->isEmpty()) {
             return new LengthAwarePaginator([], 0, self::PER_PAGE, 1, ['pageName' => 'page']);
@@ -130,6 +130,8 @@ final class KnowledgeSearch
             }
         });
 
+        $this->applyFilters($builder, $filters);
+
         // A sub-page of an archived hub is not found: the scoped parent relation drops an archived hub (PD-22-2).
         $builder->where(static function (Builder $scope): void {
             $scope->where('knowledge_articles.kind', '<>', ArticleKind::IncidentPage->value)
@@ -156,6 +158,21 @@ final class KnowledgeSearch
                 ? new SearchHit($article)
                 : new SearchHit($article, $snippet['snippet'], $snippet['section'], $snippet['cutStart'], $snippet['cutEnd']);
         });
+    }
+
+    /**
+     * The filters of the page, ANDed with each other and with the query (D-14).
+     *
+     * @param  Builder<KnowledgeArticle>  $builder
+     */
+    private function applyFilters(Builder $builder, SearchFilters $filters): void
+    {
+        if ($filters->kinds !== []) {
+            $builder->whereIn(
+                'knowledge_articles.kind',
+                array_map(static fn (ArticleKind $kind): string => $kind->value, $filters->kinds),
+            );
+        }
     }
 
     /**

@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Domain\Knowledge\Enums\ArticleKind;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Knowledge\Queries\KnowledgeSearch;
+use App\Domain\Knowledge\Queries\SearchFilters;
 use App\Domain\Knowledge\Queries\SearchHit;
 use App\Domain\Knowledge\Queries\SearchQuery;
 use Filament\Facades\Filament;
@@ -29,12 +30,15 @@ beforeEach(function (): void {
 /**
  * The one place of this file that calls the search class (R-22-01-8): the page of hits of a typed text.
  *
- * @param  list<ArticleKind>  $kinds
+ * @param  list<ArticleKind>  $kinds  what the bare number rule of the parser sees; defaults to the kinds of the filters
+ * @param  SearchFilters|null  $filters  null means no filter
  * @return LengthAwarePaginator<int, SearchHit>
  */
-function knowledgeSearchQueryHits(string $text, array $kinds = [], int $page = 1): LengthAwarePaginator
+function knowledgeSearchQueryHits(string $text, array $kinds = [], int $page = 1, ?SearchFilters $filters = null): LengthAwarePaginator
 {
-    return KnowledgeSearch::forViewer()->search(SearchQuery::parse($text, $kinds), $page);
+    $filters ??= SearchFilters::none();
+
+    return KnowledgeSearch::forViewer()->search(SearchQuery::parse($text, $kinds === [] ? $filters->kinds : $kinds), $filters, $page);
 }
 
 /**
@@ -43,11 +47,11 @@ function knowledgeSearchQueryHits(string $text, array $kinds = [], int $page = 1
  * @param  list<ArticleKind>  $kinds
  * @return list<string>
  */
-function knowledgeSearchQueryTitles(string $text, array $kinds = [], int $page = 1): array
+function knowledgeSearchQueryTitles(string $text, array $kinds = [], int $page = 1, ?SearchFilters $filters = null): array
 {
     return array_values(array_map(
         static fn ($hit): string => $hit->article->title,
-        knowledgeSearchQueryHits($text, $kinds, $page)->items(),
+        knowledgeSearchQueryHits($text, $kinds, $page, $filters)->items(),
     ));
 }
 
@@ -234,6 +238,41 @@ function knowledgeSearchQueryNumberCorpus(): array
         ]),
     ];
 }
+
+describe('the kind filter (D-14, PD-22-4)', function (): void {
+    it('lists only the kinds asked for and everything for no kind', function (): void {
+        $corpus = KnowledgeSearchCorpus::allKinds('Example kappa');
+        $titles = static fn (array $kinds): array => knowledgeSearchQueryTitles('Example kappa', [], 1, SearchFilters::fromInput(['kind' => $kinds]));
+
+        expect($titles(['incident']))->toBe([$corpus['hub']->title])
+            ->and($titles(['general', 'retrospective']))->toEqualCanonicalizing([$corpus['general']->title, $corpus['retrospective']->title])
+            ->and($titles(['incident_page']))->toBe([$corpus['page']->title])
+            ->and($titles([]))->toHaveCount(4);
+    });
+
+    it('drops a kind it does not know and a nested array without an error', function (): void {
+        $corpus = KnowledgeSearchCorpus::allKinds('Example kappa');
+        $filters = SearchFilters::fromInput(['kind' => ['no_such_kind', ['incident'], 7, 'incident']]);
+
+        expect($filters->kinds)->toBe([ArticleKind::Incident])
+            ->and(knowledgeSearchQueryTitles('Example kappa', [], 1, $filters))->toBe([$corpus['hub']->title])
+            ->and(SearchFilters::fromInput(['kind' => ['no_such_kind']])->isEmpty())->toBeTrue();
+    });
+
+    it('lists incident 42 first for the bare number under the incident kind, and has no number tier without it', function (): void {
+        $corpus = knowledgeSearchQueryNumberCorpus();
+        $newer = KnowledgeFixtures::incident([
+            'title' => 'Example incident 42 notes',
+            'body_md' => 'Nothing relevant here.',
+            'incident_number' => 7,
+            'edited_at' => now(),
+        ]);
+        $filters = SearchFilters::fromInput(['kind' => ['incident']]);
+
+        expect(knowledgeSearchQueryTitles('42', [], 1, $filters))->toBe([$corpus['hub']->title, $newer->title])
+            ->and(knowledgeSearchQueryTitles('42'))->toBe([$newer->title]);
+    });
+});
 
 describe('the rows of an incident (D-01)', function (): void {
     it('returns the hub, and never a row, for a word that only one of its rows holds', function (string $word): void {

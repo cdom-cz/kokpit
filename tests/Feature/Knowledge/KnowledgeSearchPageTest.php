@@ -8,6 +8,7 @@ use App\Domain\Knowledge\Enums\IncidentPageType;
 use App\Domain\Knowledge\Enums\IncidentStatus;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Knowledge\Queries\KnowledgeSearch;
+use App\Domain\Knowledge\Queries\SearchFilters;
 use App\Domain\Knowledge\Queries\SearchQuery;
 use App\Domain\Projects\Models\Project;
 use App\Domain\Shared\Auth\PartnerContext;
@@ -46,9 +47,10 @@ beforeEach(function (): void {
  * @param  list<ArticleKind>  $kinds
  * @return list<string> the titles of the page, in order
  */
-function knowledgeSearchPageHits(string $text, array $kinds = [], int $page = 1): array
+function knowledgeSearchPageHits(string $text, array $kinds = [], int $page = 1, ?SearchFilters $filters = null): array
 {
-    $hits = KnowledgeSearch::forViewer()->search(SearchQuery::parse($text, $kinds), $page);
+    $filters ??= SearchFilters::none();
+    $hits = KnowledgeSearch::forViewer()->search(SearchQuery::parse($text, $kinds === [] ? $filters->kinds : $kinds), $filters, $page);
 
     return array_map(
         static fn ($hit): string => $hit->article->title,
@@ -352,6 +354,87 @@ describe('an incident number', function (): void {
 
         expect($ids)->toHaveCount(2)
             ->and($ids[0])->toBe($hub->getKey());
+    });
+});
+
+describe('the kind filter', function (): void {
+    it('lists only the incident hub for the kind Incident and applies it on submit only', function (): void {
+        $corpus = KnowledgeSearchCorpus::allKinds('Example kappa');
+
+        Livewire::test(KnowledgeSearchPage::class)
+            ->set('data.q', 'Example kappa')
+            ->call('search')
+            ->assertSee($corpus['general']->title)
+            ->assertSee($corpus['hub']->title)
+            ->set('filterData.kind', ['incident'])
+            ->assertSet('kind', [])
+            ->assertSee($corpus['general']->title)
+            ->call('search')
+            ->assertSet('kind', ['incident'])
+            ->assertSee($corpus['hub']->title)
+            ->assertDontSee($corpus['general']->title)
+            ->assertDontSee($corpus['retrospective']->title)
+            ->assertDontSee($corpus['page']->title);
+    });
+
+    it('keeps the kind in the URL and lists the same on a reload and in a second tab', function (): void {
+        $corpus = KnowledgeSearchCorpus::allKinds('Example kappa');
+        $parameters = ['q' => 'Example kappa', 'kind' => ['general', 'retrospective']];
+        $expected = [$corpus['general']->getKey(), $corpus['retrospective']->getKey()];
+
+        $html = (string) $this->get(KnowledgeSearchPage::getUrl($parameters))->assertOk()->getContent();
+
+        expect(knowledgeSearchPageRowIds($html))->toEqualCanonicalizing($expected);
+
+        Livewire::withQueryParams($parameters)
+            ->test(KnowledgeSearchPage::class)
+            ->assertSet('kind', ['general', 'retrospective'])
+            ->assertSee($corpus['general']->title)
+            ->assertSee($corpus['retrospective']->title)
+            ->assertDontSee($corpus['hub']->title);
+    });
+
+    it('drops a forged kind silently and lists what the page lists without it', function (): void {
+        $corpus = KnowledgeSearchCorpus::allKinds('Example kappa');
+        $plain = knowledgeSearchPageRowIds(knowledgeSearchPageHtml('Example kappa'));
+
+        foreach (['no_such_kind', ['no_such_kind'], [['incident']]] as $forged) {
+            Livewire::withQueryParams(['q' => 'Example kappa', 'kind' => $forged])
+                ->test(KnowledgeSearchPage::class)
+                ->assertSet('kind', [])
+                ->assertHasNoErrors()
+                ->assertSee($corpus['general']->title)
+                ->assertSee($corpus['hub']->title);
+        }
+
+        expect($plain)->toHaveCount(4);
+
+        Livewire::test(KnowledgeSearchPage::class)
+            ->set('data.q', 'Example kappa')
+            ->set('filterData.kind', ['no_such_kind', 'incident'])
+            ->call('search')
+            ->assertHasNoErrors()
+            ->assertSet('kind', ['incident']);
+    });
+
+    it('lists incident 42 first for the bare number 42 under the kind Incident', function (): void {
+        $hub = KnowledgeFixtures::incident([
+            'title' => 'Example storage outage',
+            'body_md' => 'Nothing relevant here.',
+            'incident_number' => 42,
+            'edited_at' => now()->subDays(3),
+        ]);
+        $newer = KnowledgeFixtures::incident([
+            'title' => 'Example incident 42 notes',
+            'body_md' => 'Nothing relevant here.',
+            'incident_number' => 7,
+            'edited_at' => now(),
+        ]);
+
+        $html = (string) $this->get(KnowledgeSearchPage::getUrl(['q' => '42', 'kind' => ['incident']]))->assertOk()->getContent();
+
+        expect(knowledgeSearchPageRowIds($html))->toBe([$hub->getKey(), $newer->getKey()])
+            ->and(knowledgeSearchPageRowIds(knowledgeSearchPageHtml('42')))->toBe([$newer->getKey()]);
     });
 });
 

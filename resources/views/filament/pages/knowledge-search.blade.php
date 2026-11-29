@@ -4,14 +4,18 @@
 
 <x-filament-panels::page>
     <x-filament::section>
-        <form role="search" wire:submit="search" style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 1rem;">
-            <div style="flex: 1 1 20rem; min-width: 0;">
-                {{ $this->form }}
+        <form role="search" wire:submit="search" style="display: flex; flex-direction: column; gap: 1rem;">
+            <div style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 1rem;">
+                <div style="flex: 1 1 20rem; min-width: 0;">
+                    {{ $this->form }}
+                </div>
+
+                <x-filament::button type="submit" wire:target="search">
+                    {{ __('knowledge.search.submit') }}
+                </x-filament::button>
             </div>
 
-            <x-filament::button type="submit" wire:target="search">
-                {{ __('knowledge.search.submit') }}
-            </x-filament::button>
+            {{ $this->filtersForm }}
         </form>
     </x-filament::section>
 

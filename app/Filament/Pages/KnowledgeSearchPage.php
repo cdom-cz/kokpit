@@ -9,6 +9,7 @@ use App\Domain\Knowledge\Enums\ArticleKind;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Knowledge\Queries\FolderTree;
 use App\Domain\Knowledge\Queries\KnowledgeSearch;
+use App\Domain\Knowledge\Queries\SearchFilters;
 use App\Domain\Knowledge\Queries\SearchHit;
 use App\Domain\Knowledge\Queries\SearchQuery;
 use App\Domain\Projects\Models\Project;
@@ -20,8 +21,10 @@ use App\Filament\Resources\IncidentPageResource;
 use App\Filament\Resources\IncidentResource;
 use App\Filament\Resources\KnowledgeArticleResource;
 use App\Filament\Resources\RetrospectiveResource;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Pages\Page;
+use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -42,6 +45,7 @@ use Livewire\WithPagination;
  * browser and can be tampered with.
  *
  * @property-read Schema $form
+ * @property-read Schema $filtersForm
  */
 #[AccessRule(Audience::AdminOnly, reason: 'Knowledge search reads internal articles, incidents, sub-pages and retrospectives, which are closed to Partners.')]
 final class KnowledgeSearchPage extends Page
@@ -63,11 +67,25 @@ final class KnowledgeSearchPage extends Page
     public mixed $q = '';
 
     /**
-     * The draft of the search form.
+     * The kind filter, applied: a list of ArticleKind values. Untyped like `q`: a forged value of the URL or of the
+     * Livewire payload reaches SearchFilters, which drops what is not valid, instead of a type error (D-17).
+     */
+    #[Url]
+    public mixed $kind = [];
+
+    /**
+     * The draft of the query box.
      *
      * @var array<string, mixed>|null
      */
     public ?array $data = [];
+
+    /**
+     * The draft of the filters: kind, tag, folder, client and project, as the Selects hold them.
+     *
+     * @var array<string, mixed>|null
+     */
+    public ?array $filterData = [];
 
     public static function getNavigationLabel(): string
     {
@@ -101,14 +119,37 @@ final class KnowledgeSearchPage extends Page
     }
 
     /**
-     * The URL text is parsed again here, so a forged value is cleaned before the form shows it.
+     * The URL values are validated again here, so a forged value is cleaned before the forms show it. The text is
+     * parsed with the kinds of the filter, because a bare number names an incident only under the incident kind (D-03).
      */
     public function mount(): void
     {
-        $text = SearchQuery::parse($this->q)->text;
+        $filters = $this->filters();
+        $this->writeFilters($filters);
+
+        $text = SearchQuery::parse($this->q, $filters->kinds)->text;
 
         $this->q = $text;
         $this->form->fill(['q' => $text]);
+        $this->filtersForm->fill($filters->toUrl());
+    }
+
+    /**
+     * The filters of this request, validated again from the client-controlled properties (D-17).
+     */
+    private function filters(): SearchFilters
+    {
+        return SearchFilters::fromInput(['kind' => $this->kind]);
+    }
+
+    /**
+     * Writes the filters to the URL properties.
+     */
+    private function writeFilters(SearchFilters $filters): void
+    {
+        $url = $filters->toUrl();
+
+        $this->kind = $url['kind'];
     }
 
     public function form(Schema $schema): Schema
@@ -127,14 +168,39 @@ final class KnowledgeSearchPage extends Page
     }
 
     /**
-     * Applies the draft: validates it, moves the parsed text to the URL state and goes back to the first page. Nothing
-     * else searches (D-13).
+     * The five filters of D-14 in a grid of 1, 2, 3 and 5 columns. They take effect only on submit.
+     */
+    public function filtersForm(Schema $schema): Schema
+    {
+        return $schema
+            ->statePath('filterData')
+            ->components([
+                Grid::make(['default' => 1, 'md' => 2, 'lg' => 3, '2xl' => 5])
+                    ->schema([
+                        Select::make('kind')
+                            ->label(__('knowledge.search.filters.kind'))
+                            ->placeholder(__('knowledge.search.placeholders.kind'))
+                            ->multiple()
+                            ->options(ArticleKind::class),
+                    ]),
+            ]);
+    }
+
+    /**
+     * Applies the draft: drops every forged filter value, validates the rest, moves the parsed text and the filters to
+     * the URL state and goes back to the first page. Nothing else searches (D-13).
      */
     public function search(): void
     {
-        $state = $this->form->getState();
+        // A forged value of the Livewire payload is dropped before the Selects validate it, so it never produces a
+        // message that tells a valid id from an invalid one (D-17).
+        $this->filterData = SearchFilters::fromInput($this->filterData ?? [])->toUrl();
 
-        $this->q = SearchQuery::parse($state['q'] ?? '')->text;
+        $state = $this->form->getState();
+        $filters = SearchFilters::fromInput($this->filtersForm->getState());
+
+        $this->writeFilters($filters);
+        $this->q = SearchQuery::parse($state['q'] ?? '', $filters->kinds)->text;
         $this->data['q'] = $this->q;
 
         $this->resetPage();
@@ -145,11 +211,12 @@ final class KnowledgeSearchPage extends Page
      */
     protected function getViewData(): array
     {
-        $query = SearchQuery::parse($this->q);
+        $filters = $this->filters();
+        $query = SearchQuery::parse($this->q, $filters->kinds);
         $page = $this->getPage();
         $results = $query->isEmpty()
             ? null
-            : KnowledgeSearch::forViewer()->search($query, is_numeric($page) ? (int) $page : 1);
+            : KnowledgeSearch::forViewer()->search($query, $filters, is_numeric($page) ? (int) $page : 1);
 
         return [
             'query' => $query,
