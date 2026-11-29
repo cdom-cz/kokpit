@@ -6,6 +6,7 @@ namespace App\Domain\Knowledge\Queries;
 
 use App\Domain\Knowledge\Enums\ArticleKind;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
+use App\Domain\Shared\Database\AccentInsensitiveSearch;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
 
@@ -18,14 +19,29 @@ use Illuminate\Pagination\LengthAwarePaginator;
  * never found (D-02), and nothing in the query hides a sub-page or a retrospective (D-04); the only extra rule is that
  * a sub-page of an archived hub is not found either (PD-22-2), checked through the scoped `parent` relation.
  *
- * The words are ANDed; each word matches as a word prefix in the weighted `search_vector`. Every value is bound and
- * every identifier is a constant.
+ * The words are ANDed. Each word matches in one of two ways, united inside its own group (D-06): as a word prefix in the
+ * weighted `search_vector`, and, from 3 characters on, as a substring of any of the searched text columns through
+ * `AccentInsensitiveSearch` (the trigram indexes of the knowledge search migration). The substring leg is what finds a
+ * fragment of a path, a config include or a flag, which the full-text parser keeps as one token; it always runs, with no
+ * similarity threshold (PD-22-5). A word under 3 characters has only the prefix leg (D-07).
+ *
+ * An incident number the typed text names (`INC-0042`, or a bare number under the incident kind filter) is one more way
+ * to match, and its incident is listed above every text hit (D-03, D-08). Every value is bound and every identifier is a
+ * constant.
  */
 final class KnowledgeSearch
 {
     public const int PER_PAGE = 20;
 
     public const string CONFIG = 'public.kokpit_cs';
+
+    /**
+     * The text columns of the substring leg: the title, the body and the four row sections of an incident hub. Equals
+     * SEARCH_COLUMNS of the migration 2026_11_29_000200, so every LIKE expression has its trigram index.
+     *
+     * @var list<string>
+     */
+    public const array TEXT_COLUMNS = ['title', 'body_md', 'search_causes', 'search_timeline', 'search_actions', 'search_follow_ups'];
 
     /**
      * The columns a result row needs. Never the body, the search vector or a row-section text.
@@ -93,20 +109,23 @@ final class KnowledgeSearch
             self::DISPLAY_COLUMNS,
         ));
 
-        foreach ($query->words as $word) {
-            $fts = $query->wordFts($word);
-
-            $builder->where(static function (Builder $group) use ($fts): void {
-                // A word without a token has no full-text leg; the substring leg of a later plan decides it.
-                if ($fts === null) {
-                    $group->whereRaw('false');
-
-                    return;
+        // The words AND each other; the incident number, when the text names one, is an alternative to all of them.
+        $builder->where(static function (Builder $match) use ($query): void {
+            $match->where(static function (Builder $words) use ($query): void {
+                foreach ($query->words as $word) {
+                    $words->where(static function (Builder $group) use ($query, $word): void {
+                        self::addWord($group, $query, $word);
+                    });
                 }
-
-                $group->whereRaw("knowledge_articles.search_vector @@ to_tsquery('public.kokpit_cs', ?)", [$fts]);
             });
-        }
+
+            if ($query->incidentNumber !== null) {
+                $match->orWhere(static function (Builder $number) use ($query): void {
+                    $number->where('knowledge_articles.kind', ArticleKind::Incident->value)
+                        ->where('knowledge_articles.incident_number', $query->incidentNumber);
+                });
+            }
+        });
 
         // A sub-page of an archived hub is not found: the scoped parent relation drops an archived hub (PD-22-2).
         $builder->where(static function (Builder $scope): void {
@@ -124,27 +143,74 @@ final class KnowledgeSearch
     }
 
     /**
-     * The order of the hits, a lexicographic one because a single score is not enough (D-08): first the title tier (a
-     * title that matches every word, whatever the body holds), then `ts_rank_cd`, then the newest change, then the
-     * higher id so the pages stay stable. `ts_rank_cd` alone would put a body that repeats the word 50 times above a
-     * title that holds it once.
+     * The two legs of one word, united: the prefix full-text leg and, from 3 characters, the substring leg over every
+     * text column (D-06, D-07, PD-22-5).
+     *
+     * @param  Builder<KnowledgeArticle>  $group
+     */
+    private static function addWord(Builder $group, SearchQuery $query, string $word): void
+    {
+        $fts = $query->wordFts($word);
+        $hasLeg = false;
+
+        if ($fts !== null) {
+            $group->whereRaw("knowledge_articles.search_vector @@ to_tsquery('public.kokpit_cs', ?)", [$fts]);
+            $hasLeg = true;
+        }
+
+        if ($query->usesTrigram($word)) {
+            foreach (self::TEXT_COLUMNS as $column) {
+                AccentInsensitiveSearch::where($group, 'knowledge_articles.'.$column, $word, 'or');
+            }
+
+            $hasLeg = true;
+        }
+
+        // A word without any leg cannot match anything; the parser never keeps one, so this is only a safe default.
+        if (! $hasLeg) {
+            $group->whereRaw('false');
+        }
+    }
+
+    /**
+     * The order of the hits, a lexicographic one because a single score is not enough (D-08): first the incident the
+     * typed number names (D-03), then the title tier (a title that matches every word, by prefix or as a substring,
+     * whatever the body holds), then `ts_rank_cd`, then the newest change, then the higher id so the pages stay stable.
+     * `ts_rank_cd` alone would put a body that repeats the word 50 times above a title that holds it once.
      *
      * @param  Builder<KnowledgeArticle>  $builder
      */
     private function orderHits(Builder $builder, SearchQuery $query): void
     {
+        if ($query->incidentNumber !== null) {
+            $builder->orderByRaw(
+                '(knowledge_articles.kind = ? and knowledge_articles.incident_number = ?) desc',
+                [ArticleKind::Incident->value, $query->incidentNumber],
+            );
+        }
+
         $titleTests = [];
         $titleBindings = [];
+        $titleColumn = $builder->getQuery()->getGrammar()->wrap('knowledge_articles.title');
 
         foreach ($query->words as $word) {
+            $legs = [];
+
             $title = $query->wordTitleFts($word);
 
-            if ($title === null) {
-                continue;
+            if ($title !== null) {
+                $legs[] = "knowledge_articles.search_vector @@ to_tsquery('public.kokpit_cs', ?)";
+                $titleBindings[] = $title;
             }
 
-            $titleTests[] = "knowledge_articles.search_vector @@ to_tsquery('public.kokpit_cs', ?)";
-            $titleBindings[] = $title;
+            if ($query->usesTrigram($word)) {
+                $legs[] = AccentInsensitiveSearch::FUNCTION.'('.$titleColumn.') like '.AccentInsensitiveSearch::FUNCTION."(?) escape '".AccentInsensitiveSearch::ESCAPE."'";
+                $titleBindings[] = AccentInsensitiveSearch::pattern($word);
+            }
+
+            if ($legs !== []) {
+                $titleTests[] = '('.implode(' OR ', $legs).')';
+            }
         }
 
         if ($titleTests !== []) {
