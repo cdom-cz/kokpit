@@ -10,6 +10,8 @@ use App\Http\Controllers\KnowledgeAttachmentController;
 use Carbon\CarbonImmutable;
 use Filament\Facades\Filament;
 use Filament\Navigation\NavigationItem;
+use Filament\Tables\Enums\FiltersLayout;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use Tests\Support\Canary;
@@ -148,4 +150,158 @@ it('declares the four field surfaces of the resource exactly as the runtime show
         ->and(array_map('strval', array_keys($table->getFilters(withHidden: true))))->toBe($declared['PartnerKnowledgeResource.filters'])
         ->and($declared['PartnerKnowledgeResource.infolist'])->toBe([])
         ->and($declared['PartnerKnowledgeResource.form'])->toBe([]);
+});
+
+it('lists the shared articles newest change first and, for an equal change, by title', function (): void {
+    $oldest = KnowledgeFixtures::shared($this->clientA, ['title' => 'Example oldest article', 'edited_at' => partnerKnowledgeScreensMoment('2026-11-18 09:00:00')]);
+    $newest = KnowledgeFixtures::shared($this->clientA, ['title' => 'Example newest article', 'edited_at' => partnerKnowledgeScreensMoment('2026-11-24 09:00:00')]);
+    $middle = KnowledgeFixtures::shared($this->clientA, ['title' => 'Example middle article', 'edited_at' => partnerKnowledgeScreensMoment('2026-11-21 09:00:00')]);
+    $this->actingAs(Canary::partnerFor($this->clientA));
+
+    Livewire::test(ListPartnerKnowledge::class)->assertCanSeeTableRecords([$newest, $middle, $oldest], inOrder: true);
+
+    $moment = partnerKnowledgeScreensMoment('2026-12-01 09:00:00');
+    $beta = KnowledgeFixtures::shared($this->clientA, ['title' => 'Example beta tie', 'edited_at' => $moment]);
+    $alpha = KnowledgeFixtures::shared($this->clientA, ['title' => 'Example alpha tie', 'edited_at' => $moment]);
+
+    Livewire::test(ListPartnerKnowledge::class)->assertCanSeeTableRecords([$alpha, $beta, $newest, $middle, $oldest], inOrder: true);
+});
+
+it('filters by part of the title regardless of letter case and accents', function (): void {
+    $match = KnowledgeFixtures::shared($this->clientA, ['title' => 'Příklad Konfigurace serveru']);
+    $other = KnowledgeFixtures::shared($this->clientA, ['title' => 'Example backup routine']);
+    $this->actingAs(Canary::partnerFor($this->clientA));
+
+    Livewire::test(ListPartnerKnowledge::class)
+        ->filterTable('title', ['title' => 'konfig'])
+        ->assertCanSeeTableRecords([$match])
+        ->assertCanNotSeeTableRecords([$other])
+        ->filterTable('title', ['title' => 'PRIKLAD'])
+        ->assertCanSeeTableRecords([$match])
+        ->assertCanNotSeeTableRecords([$other]);
+});
+
+it('takes a typed percent sign and underscore literally', function (): void {
+    $percent = KnowledgeFixtures::shared($this->clientA, ['title' => 'Example 100% coverage']);
+    $plain = KnowledgeFixtures::shared($this->clientA, ['title' => 'Example 1000 coverage']);
+    $underscore = KnowledgeFixtures::shared($this->clientA, ['title' => 'Example a_b token']);
+    $lookalike = KnowledgeFixtures::shared($this->clientA, ['title' => 'Example axb token']);
+    $this->actingAs(Canary::partnerFor($this->clientA));
+
+    Livewire::test(ListPartnerKnowledge::class)
+        ->filterTable('title', ['title' => '100%'])
+        ->assertCanSeeTableRecords([$percent])
+        ->assertCanNotSeeTableRecords([$plain])
+        ->filterTable('title', ['title' => 'a_b'])
+        ->assertCanSeeTableRecords([$underscore])
+        ->assertCanNotSeeTableRecords([$lookalike]);
+});
+
+it('keeps the title filter in the query string and accepts at most 200 characters', function (): void {
+    $match = KnowledgeFixtures::shared($this->clientA, ['title' => 'Example konfigurace guide']);
+    $other = KnowledgeFixtures::shared($this->clientA, ['title' => 'Example backup routine']);
+    $this->actingAs(Canary::partnerFor($this->clientA));
+
+    $fresh = Livewire::withQueryParams(['filters' => ['title' => ['title' => 'konfig']]])->test(ListPartnerKnowledge::class);
+    $table = $fresh->instance()->getTable();
+
+    $fresh->assertCanSeeTableRecords([$match])->assertCanNotSeeTableRecords([$other]);
+
+    expect($table->getFilter('title')->getSchemaComponents()[0]->getMaxLength())->toBe(200)
+        ->and($table->getFiltersLayout())->toBe(FiltersLayout::AboveContent);
+});
+
+it('tells no shared article from a filter without a match and clears only the title filter', function (): void {
+    $this->actingAs(Canary::partnerFor($this->clientA));
+
+    $empty = Livewire::test(ListPartnerKnowledge::class)
+        ->assertSee('Zatím tu nejsou žádné sdílené znalosti')
+        ->assertSee('Články, které pro vás správce zpřístupní, se objeví tady.')
+        ->assertDontSee('Zrušit filtr');
+
+    expect($empty->html())->not->toContain('Žádný článek neodpovídá filtru');
+
+    $article = KnowledgeFixtures::shared($this->clientA, ['title' => 'Example visible article']);
+
+    Livewire::test(ListPartnerKnowledge::class)
+        ->filterTable('title', ['title' => 'nothing matches this'])
+        ->assertSee('Žádný článek neodpovídá filtru')
+        ->assertSee('Zkuste kratší část názvu.')
+        ->assertSee('Zrušit filtr')
+        ->assertCanNotSeeTableRecords([$article])
+        ->call('resetTableFiltersForm')
+        ->assertCanSeeTableRecords([$article])
+        ->assertDontSee('Zrušit filtr');
+});
+
+it('paginates by 25 with the options 10, 25 and 50', function (): void {
+    for ($index = 1; $index <= 30; $index++) {
+        KnowledgeFixtures::shared($this->clientA, [
+            'title' => 'Example paged article '.$index,
+            'edited_at' => partnerKnowledgeScreensMoment('2026-11-01 09:00:00')->addMinutes($index),
+        ]);
+    }
+
+    $this->actingAs(Canary::partnerFor($this->clientA));
+
+    $list = Livewire::test(ListPartnerKnowledge::class)->assertCountTableRecords(25);
+    $table = $list->instance()->getTable();
+
+    expect($table->getPaginationPageOptions())->toBe([10, 25, 50])
+        ->and($table->getDefaultPaginationPageOption())->toBe(25);
+
+    $list->call('gotoPage', 2)->assertCountTableRecords(5);
+});
+
+it('renders one shared article as a one-row table without any count text or badge', function (): void {
+    KnowledgeFixtures::shared($this->clientA, ['title' => 'Example only article']);
+    $this->actingAs(Canary::partnerFor($this->clientA));
+
+    $html = Livewire::test(ListPartnerKnowledge::class)
+        ->assertCountTableRecords(1)
+        ->assertSee('Example only article')
+        ->html();
+
+    expect($html)->not->toContain('Zobrazuji')
+        ->and($html)->not->toContain('výsledek')
+        ->and(PartnerKnowledgeResource::getNavigationBadge())->toBeNull();
+});
+
+it('selects no body column for the list and offers no row, bulk or header action, no checkbox, search or sort', function (): void {
+    KnowledgeFixtures::shared($this->clientA, ['title' => 'Example listed article', 'body_md' => 'Example body text']);
+    $this->actingAs(Canary::partnerFor($this->clientA));
+
+    $queries = [];
+    DB::listen(static function ($query) use (&$queries): void {
+        $queries[] = $query->sql;
+    });
+
+    $list = Livewire::test(ListPartnerKnowledge::class)->assertSee('Example listed article');
+    $table = $list->instance()->getTable();
+    $record = $list->instance()->getTableRecords()->first();
+
+    $listQueries = array_filter($queries, static fn (string $sql): bool => str_contains($sql, '"knowledge_articles"') && str_starts_with(strtolower(ltrim($sql)), 'select'));
+
+    expect($listQueries)->not->toBe([])
+        ->and(array_filter($listQueries, static fn (string $sql): bool => str_contains($sql, 'body_md')))->toBe([])
+        ->and(array_keys($record->getAttributes()))->toEqualCanonicalizing(['id', 'title', 'edited_at', 'project_id'])
+        ->and($table->getFlatActions())->toBe([])
+        ->and($table->getFlatBulkActions())->toBe([])
+        ->and($list->instance()->getCachedHeaderActions())->toBe([])
+        ->and($table->isSearchable())->toBeFalse()
+        ->and(array_filter($table->getColumns(), static fn ($column): bool => $column->isSortable() || $column->isSearchable() || $column->isToggleable()))->toBe([]);
+});
+
+it('shows a dash for an article without a project and clamps a long title with the full title in its tooltip', function (): void {
+    $title = 'Example '.str_repeat('very long title words ', 12).'end';
+    $article = KnowledgeFixtures::shared($this->clientA, ['title' => $title]);
+    $this->actingAs(Canary::partnerFor($this->clientA));
+
+    $list = Livewire::test(ListPartnerKnowledge::class)
+        ->assertTableColumnStateSet('project.name', null, $article)
+        ->assertSee('—');
+    $column = $list->instance()->getTable()->getColumn('title');
+
+    expect($column->getLineClamp())->toBe(2)
+        ->and($column->record($article)->getTooltip())->toBe($title);
 });

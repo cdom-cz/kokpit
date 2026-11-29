@@ -29,6 +29,7 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Enums\FiltersLayout;
+use Filament\Tables\Enums\PaginationMode;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
@@ -147,7 +148,10 @@ final class PartnerKnowledgeResource extends Resource
                         return $query;
                     }),
             ], layout: FiltersLayout::AboveContent)
+            // Simple pagination (previous and next) shows no "Zobrazuji 1 až 25 z 30" overview: a Partner is told no count
+            // of the shared articles (T-23-20), and the query needs no COUNT.
             ->paginated([10, 25, 50])
+            ->paginationMode(PaginationMode::Simple)
             ->defaultPaginationPageOption(25)
             ->recordUrl(static fn (KnowledgeArticle $record): string => self::getUrl('view', ['record' => $record]))
             ->emptyStateHeading(static fn (HasTable $livewire): string => self::filtersByTitle($livewire)
