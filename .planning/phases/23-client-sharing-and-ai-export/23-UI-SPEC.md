@@ -73,7 +73,7 @@ Header action order, left to right: Upravit článek (existing, primary) · **Sd
 
 **Admin list (default).** `KnowledgeArticleResource::table()` gains one `IconColumn` `client_visible` after the sensitive column: label "Sdíleno", `Heroicon::OutlinedShare` in `success` for true, no icon for false, tooltip "Sdíleno s klientem" for true. `client_visible` is added to the explicit `select([...])` of the list query. No new filter and no bulk sharing (out of scope: sharing is one article at a time with its own confirmation).
 
-**Edit form hints when shared (default).** Because D-04 withdraws sharing silently on save, the edit screen of a shared article shows helper text so the Admin is not surprised: under the `sensitive` toggle "Článek je sdílený s klientem. Označením jako citlivý se sdílení ukončí." and under the `client_id` select "Článek je sdílený s klientem. Změna nebo odebrání klienta sdílení ukončí." (and the same for the kind where kind is changeable). Helper text appears only while `client_visible` is true. No extra confirmation dialog: the post-save notification (below) is the contract.
+**Edit form hints when shared (default).** Because D-04 withdraws sharing silently on save, the edit screen of a shared article shows helper text so the Admin is not surprised: under the `sensitive` toggle "Článek je sdílený s klientem. Označením jako citlivý se sdílení ukončí." and under the `client_id` select "Článek je sdílený s klientem. Změna nebo odebrání klienta sdílení ukončí.". Helper text appears only while `client_visible` is true. No extra confirmation dialog: the post-save notification (below) is the contract.
 
 **Automatic withdrawal notification (D-04).** After the save that withdrew sharing, one persistent warning notification (`Notification::make()->warning()->persistent()`), title "Sdílení článku bylo ukončeno", body = exactly one reason line:
 
@@ -81,7 +81,8 @@ Header action order, left to right: Upravit článek (existing, primary) · **Sd
 |-------|-----------|
 | Marked sensitive | Článek je označený jako citlivý, citlivý článek nejde sdílet s klientem. |
 | Client link removed or changed | Článek už není propojený s tímto klientem. Sdílení se nepřenáší na jiného klienta. |
-| Kind changed | Článek už není obecný článek, sdílet jde jen obecné články. |
+
+(The former "Kind changed" row was removed 2026-11-29: the kind is frozen by a DB trigger, so the cause cannot occur.)
 
 If several causes apply in one save, show the first in the order above (one notification only). The notification does not name the client or the title.
 
@@ -94,7 +95,7 @@ The same action `copyMarkdownForAi` appears on the view screens of the general a
 Modal (follows `ViewTask::copyMarkdownAction`, D-16): width `Width::ThreeExtraLarge`, no submit action, cancel button "Zavřít", heading and description below. Body: a read-only `Textarea` (`rows(16)`, `font-mono`, `readOnly`, `dehydrated(false)`, select-all on focus and click) filled by `fillForm` with the exporter output, then a form `Actions` row with one primary button "Kopírovat" (`Heroicon::OutlinedClipboard`, color `primary`) whose Alpine handler writes `$wire.mountedActions[0].data.markdown` to the clipboard and sends a success notification "Markdown je zkopírovaný do schránky". Exactly the text in the preview is what is copied, byte for byte.
 
 Rules:
-- The text is built on the server in `fillForm`, which first re-checks access (`/livewire/update` is public): a non-Admin gets a 403 and a missing record a 404 (D-18). The exporter is the only source of the text; the view never reassembles it.
+- The text is built on the server in `fillForm`, which first re-checks access (`/livewire/update` is public): a non-Admin gets a 404, as does a missing record (D-18, owner-resolved 2026-11-29). The exporter is the only source of the text; the view never reassembles it.
 - The action stays available on an archived article (read-only, like the task action).
 - **Sensitive article (D-17):** the action is visible but `disabled`, with tooltip "Citlivé články se do exportů pro AI nezařazují." It cannot be mounted. The sensitive body never reaches the page HTML or the Livewire state. If an article becomes sensitive between page render and click, or a forged call arrives, the exporter throws its dedicated exception; `fillForm` catches it, sends a danger notification "Export není možný" with body "Citlivý článek se do exportu pro AI nezařazuje.", and halts so the modal does not open with content. Any other error still surfaces as the standard Filament error, never as article text.
 - Long exports: the textarea scrolls (fixed `rows(16)`, no auto-grow); the copy button always copies the whole text, not the visible part. Lines are soft-wrapped (default textarea wrapping) so a long title or path never forces horizontal scroll.
@@ -247,7 +248,6 @@ Language: Czech. Keys live in `lang/cs/knowledge.php`: `sharing.*` (Admin switch
 | Empty state body (filter, no match) | Zkuste kratší část názvu. | |
 | Empty state action (filter, no match) | Zrušit filtr | clears the title filter only |
 | Empty article body | Článek zatím nemá žádný text. | reuse `knowledge.empty.body` |
-| Edit helper under kind select | Článek je sdílený s klientem. Změna druhu článku sdílení ukončí. | only while shared, only where kind is changeable |
 | Error state heading (Partner load failure, 5xx) | Stránku se nepodařilo načíst | custom Czech error view, not the 404 |
 | Error state body (Partner load failure, 5xx) | Na naší straně nastala chyba. Zkuste stránku načíst znovu. Pokud se to opakuje, dejte vědět správci. | states the problem and the next step |
 | Error state retry control | Zkusit znovu | button/link, reloads the current URL |
@@ -276,10 +276,10 @@ Applicable state considerations resolved: 13 covered, 2 backstop, 0 unresolved. 
 | long-text | export textarea | ✅ covered | A long export scrolls inside the fixed 16-row textarea, soft-wraps, and the copy button copies the whole text |
 | overflow | Partner list pagination | ✅ covered | More than 25 shared articles paginate (25, options 10/25/50) with the filter and page kept in the URL |
 | zero-one-many | Partner list | ✅ covered | One shared article renders a one-row table with no special case and no count text |
-| partial | sharing withdrawn by a save | ✅ covered | A save that makes a shared article sensitive, removes or changes its client, or changes its kind shows one persistent warning notification with a single reason line |
+| partial | sharing withdrawn by a save | ✅ covered | A save that makes a shared article sensitive, removes or changes its client shows one persistent warning notification with a single reason line |
 | partial | sensitive article export | ✅ covered | The export action is visible and disabled with the tooltip on a sensitive article, and a forged or racing call yields the danger notification and no modal content |
 | loading | share confirmation, copy modal fill | ✅ covered | Filament's native button loading state and disabled submit apply while the share action runs and while the export modal fills; no custom spinner |
-| error | share write failure and forged export | ✅ covered | A failed share write (article stopped qualifying) shows the danger notification and writes nothing; a forged export call yields 403 or 404 per D-18 and never article text |
+| error | share write failure and forged export | ✅ covered | A failed share write (article stopped qualifying) shows the danger notification and writes nothing; a forged export call yields 404 per D-18 and never article text |
 | error | Partner list and detail server failure | ✅ covered | A 5xx shows the Czech error state "Stránku se nepodařilo načíst" with the next step and a "Zkusit znovu" reload control, distinct from the unchanged 404 and non-disclosing (D-18) |
 | populated | Partner detail with hostile body | 🧪 backstop | A body with raw HTML, script tags and `javascript:` links renders as escaped text or dropped links on the Partner detail exactly as on the Admin view; held-out rendering test over the hostile corpus (browser-level, not only string assertion) |
 | populated | Partner detail images | 🧪 backstop | Images of a shared article load through the authorised route for the Partner and return 404 for an unshared, sensitive or foreign article image; held-out UI-state test with the Partner audit image canaries |

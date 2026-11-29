@@ -484,7 +484,9 @@ if ($image->article_id === null) {
 | A8 | A Partner without a client (and a user without a role) keep getting 403 on the image route (policy `before()` returns false), while a Partner with a client gets 404 | Pitfall 12 | Low; D-11 speaks of "the Partner" meaning one with a client. |
 | A9 | No partial index is needed for the Partner list (`client_id`, `client_visible`) | Summary | A single freelancer's article table is small; an index would also force a migration run after the merge. Revisit only if a measured problem appears. |
 
-## Open Questions
+## Open Questions (RESOLVED)
+
+> RESOLVED 2026-11-29 by the owner: all five recommendations below are accepted as written (drop the kind-change cause, hide shared articles of an archived client, machine values with ISO-8601 in the front matter, amend ROADMAP criterion 5 to the D-17 wording, promote symfony/yaml to require).
 
 1. **Drop the "kind changes" cause of D-04?**
    - What we know: the kind is frozen by a trigger and no UI changes it.
