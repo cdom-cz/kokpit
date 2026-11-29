@@ -28,6 +28,9 @@ use Illuminate\Pagination\LengthAwarePaginator;
  * An incident number the typed text names (`INC-0042`, or a bare number under the incident kind filter) is one more way
  * to match, and its incident is listed above every text hit (D-03, D-08). Every value is bound and every identifier is a
  * constant.
+ *
+ * The snippet of each hit of the page comes from SearchHeadlines, computed for the ids of the page only on this same
+ * scoped builder (D-10, D-17).
  */
 final class KnowledgeSearch
 {
@@ -134,12 +137,25 @@ final class KnowledgeSearch
         });
 
         $this->orderHits($builder, $query);
-        $builder->with('parent:id,kind,title,incident_number');
+        $builder->with('parent:id,kind,title,incident_number,client_id,project_id');
 
         /** @var LengthAwarePaginator<int, KnowledgeArticle> $articles */
         $articles = $builder->paginate(self::PER_PAGE, ['*'], 'page', $page);
 
-        return $articles->through(static fn (KnowledgeArticle $article): SearchHit => new SearchHit($article));
+        // The snippets are computed for the ids of this page only, on the same scoped builder (D-10, D-17).
+        $snippets = SearchHeadlines::for(
+            $this->scoped,
+            array_map(static fn (KnowledgeArticle $article): string => (string) $article->getKey(), $articles->items()),
+            $query,
+        );
+
+        return $articles->through(static function (KnowledgeArticle $article) use ($snippets): SearchHit {
+            $snippet = $snippets[(string) $article->getKey()] ?? null;
+
+            return $snippet === null
+                ? new SearchHit($article)
+                : new SearchHit($article, $snippet['snippet'], $snippet['section'], $snippet['cutStart'], $snippet['cutEnd']);
+        });
     }
 
     /**

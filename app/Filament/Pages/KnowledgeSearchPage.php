@@ -4,10 +4,14 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages;
 
+use App\Domain\Clients\Models\Client;
 use App\Domain\Knowledge\Enums\ArticleKind;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
+use App\Domain\Knowledge\Queries\FolderTree;
 use App\Domain\Knowledge\Queries\KnowledgeSearch;
+use App\Domain\Knowledge\Queries\SearchHit;
 use App\Domain\Knowledge\Queries\SearchQuery;
+use App\Domain\Projects\Models\Project;
 use App\Domain\Shared\Auth\AccessRule;
 use App\Domain\Shared\Auth\Audience;
 use App\Filament\Concerns\EnforcesPageAccessRule;
@@ -20,6 +24,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Pages\Page;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Livewire\Attributes\Url;
 use Livewire\WithPagination;
 
@@ -142,14 +147,97 @@ final class KnowledgeSearchPage extends Page
     {
         $query = SearchQuery::parse($this->q);
         $page = $this->getPage();
+        $results = $query->isEmpty()
+            ? null
+            : KnowledgeSearch::forViewer()->search($query, is_numeric($page) ? (int) $page : 1);
 
         return [
             'query' => $query,
             'notice' => $this->notice($query),
-            'results' => $query->isEmpty()
-                ? null
-                : KnowledgeSearch::forViewer()->search($query, is_numeric($page) ? (int) $page : 1),
+            'results' => $results,
+            'rows' => $results === null ? [] : $this->rows($results),
         ];
+    }
+
+    /**
+     * The view model of the result rows (D-09, D-12): everything a row shows besides the snippet, resolved for the
+     * whole page at once, so a page costs one folder read, one client query and one project query however many rows it
+     * has. The names come from the Admin-only models here and not from the search class, whose scope on the articles is
+     * never widened; an archived client or project keeps its name (as in the time report).
+     *
+     * `location` is `folder` (a general article or a retrospective: the folder path, or none), `incident` (a hub: its
+     * number and status) or `page` (a sub-page: the number of its hub, then its page type). A sub-page shows the client
+     * and the project of its hub.
+     *
+     * @param  LengthAwarePaginator<int, SearchHit>  $results
+     * @return list<array<string, mixed>>
+     */
+    private function rows(LengthAwarePaginator $results): array
+    {
+        $hits = array_values($results->items());
+
+        $clientIds = [];
+        $projectIds = [];
+        $needsFolders = false;
+
+        foreach ($hits as $hit) {
+            $source = $hit->article->kind === ArticleKind::IncidentPage ? $hit->article->parent : $hit->article;
+
+            if ($source?->client_id !== null) {
+                $clientIds[] = (string) $source->client_id;
+            }
+
+            if ($source?->project_id !== null) {
+                $projectIds[] = (string) $source->project_id;
+            }
+
+            if ($hit->article->folder_id !== null && in_array($hit->article->kind, [ArticleKind::General, ArticleKind::Retrospective], true)) {
+                $needsFolders = true;
+            }
+        }
+
+        $clients = $clientIds === [] ? [] : Client::query()->withTrashed()->whereKey(array_values(array_unique($clientIds)))->pluck('name', 'id')->all();
+        $projects = $projectIds === [] ? [] : Project::query()->withTrashed()->whereKey(array_values(array_unique($projectIds)))->pluck('name', 'id')->all();
+        $folders = $needsFolders ? FolderTree::load() : null;
+
+        $rows = [];
+
+        foreach ($hits as $hit) {
+            $article = $hit->article;
+            $isPage = $article->kind === ArticleKind::IncidentPage;
+            $source = $isPage ? $article->parent : $article;
+
+            $rows[] = [
+                'hit' => $hit,
+                'url' => self::resultUrl($article),
+                'kindLabel' => $article->kind->getLabel(),
+                'kindColor' => match ($article->kind) {
+                    ArticleKind::General => 'gray',
+                    ArticleKind::Retrospective => 'info',
+                    ArticleKind::Incident, ArticleKind::IncidentPage => 'warning',
+                },
+                'location' => match ($article->kind) {
+                    ArticleKind::Incident => 'incident',
+                    ArticleKind::IncidentPage => 'page',
+                    ArticleKind::General, ArticleKind::Retrospective => 'folder',
+                },
+                'folderPath' => $article->folder_id === null ? null : ($folders?->node((string) $article->folder_id)['path'] ?? null),
+                'incident' => $article->kind === ArticleKind::Incident ? [
+                    'reference' => (string) $article->incidentReference(),
+                    'statusLabel' => $article->incident_status?->getLabel(),
+                    'statusColor' => $article->incident_status?->getColor() ?? 'gray',
+                ] : null,
+                'breadcrumb' => $isPage ? [
+                    'reference' => (string) $article->parent?->incidentReference(),
+                    'pageType' => $article->page_type?->getLabel(),
+                ] : null,
+                'clientName' => $source?->client_id === null ? null : ($clients[(string) $source->client_id] ?? null),
+                'projectName' => $source?->project_id === null ? null : ($projects[(string) $source->project_id] ?? null),
+                'sectionLabel' => $hit->matchedSection === null ? null : __('knowledge.incidents.sections.'.$hit->matchedSection),
+            ];
+        }
+
+        return $rows;
     }
 
     /**

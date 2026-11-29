@@ -2,16 +2,27 @@
 
 declare(strict_types=1);
 
+use App\Domain\Clients\Models\Client;
 use App\Domain\Knowledge\Enums\ArticleKind;
+use App\Domain\Knowledge\Enums\IncidentPageType;
+use App\Domain\Knowledge\Enums\IncidentStatus;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Knowledge\Queries\KnowledgeSearch;
 use App\Domain\Knowledge\Queries\SearchQuery;
+use App\Domain\Projects\Models\Project;
+use App\Domain\Shared\Auth\PartnerContext;
 use App\Filament\Pages\KnowledgeSearchPage;
 use App\Filament\Resources\IncidentPageResource;
 use App\Filament\Resources\IncidentResource;
 use App\Filament\Resources\KnowledgeArticleResource;
 use App\Filament\Resources\RetrospectiveResource;
+use Carbon\CarbonImmutable;
+use Dom\Element;
+use Dom\HTMLDocument;
 use Filament\Facades\Filament;
+use Filament\Support\Assets\Asset;
+use Filament\Support\Assets\Css;
+use Filament\Support\Facades\FilamentAsset;
 use Livewire\Livewire;
 use Tests\Support\Canary;
 use Tests\Support\KnowledgeFixtures;
@@ -341,5 +352,273 @@ describe('an incident number', function (): void {
 
         expect($ids)->toHaveCount(2)
             ->and($ids[0])->toBe($hub->getKey());
+    });
+});
+
+/**
+ * A fictional client and one of its projects, written in a system run.
+ *
+ * @return array{client: Client, project: Project}
+ */
+function knowledgeSearchPageParties(string $clientName, string $projectName): array
+{
+    return app(PartnerContext::class)->runAsSystem(static function () use ($clientName, $projectName): array {
+        $client = Client::factory()->create(['name' => $clientName]);
+        $project = Project::factory()->create(['client_id' => $client->id, 'name' => $projectName]);
+
+        return ['client' => $client, 'project' => $project];
+    });
+}
+
+/**
+ * The result row (the list item) of an article in a rendered page, or null.
+ */
+function knowledgeSearchPageRow(string $html, KnowledgeArticle $article): ?Element
+{
+    $document = HTMLDocument::createFromString($html, LIBXML_NOERROR);
+
+    foreach ($document->querySelectorAll('li.kokpit-search-row') as $row) {
+        if ($row->getAttribute('wire:key') === 'knowledge-hit-'.$article->getKey()) {
+            return $row;
+        }
+    }
+
+    return null;
+}
+
+/**
+ * The visible text of a row with its white space collapsed.
+ */
+function knowledgeSearchPageRowText(string $html, KnowledgeArticle $article): string
+{
+    $row = knowledgeSearchPageRow($html, $article);
+
+    expect($row)->not->toBeNull();
+
+    return trim((string) preg_replace('/\s+/u', ' ', (string) $row?->textContent));
+}
+
+/**
+ * The selectors of the search stylesheet, comments removed.
+ *
+ * @return list<string>
+ */
+function knowledgeSearchPageSelectors(): array
+{
+    $css = (string) preg_replace('#/\*.*?\*/#s', '', (string) file_get_contents(resource_path('css/kokpit-search.css')));
+    preg_match_all('/([^{}]+)\{/', $css, $matches);
+
+    $selectors = [];
+
+    foreach ($matches[1] as $header) {
+        foreach (preg_split('/,(?![^(]*\))/', trim($header)) ?: [] as $selector) {
+            if (! str_starts_with(trim($selector), '@media')) {
+                $selectors[] = trim($selector);
+            }
+        }
+    }
+
+    return $selectors;
+}
+
+describe('the content of a result row', function (): void {
+    it('shows the kind, both folder names in order, the client and the project of an article, and Bez složky without a folder', function (): void {
+        $chain = KnowledgeFixtures::folderChain(2);
+        $parties = knowledgeSearchPageParties('Example client alpha', 'Example project alpha');
+
+        $filed = KnowledgeFixtures::article([
+            'title' => 'Example filed note',
+            'body_md' => 'zetaquux filed',
+            'folder_id' => $chain[1]->getKey(),
+            'client_id' => $parties['client']->id,
+            'project_id' => $parties['project']->id,
+        ]);
+        $loose = KnowledgeFixtures::article(['title' => 'Example loose note', 'body_md' => 'zetaquux loose']);
+
+        $html = knowledgeSearchPageHtml('zetaquux');
+        $filedText = knowledgeSearchPageRowText($html, $filed);
+        $looseText = knowledgeSearchPageRowText($html, $loose);
+
+        expect($filedText)->toContain(ArticleKind::General->getLabel())
+            ->and($filedText)->toContain('Example level 1')
+            ->and($filedText)->toContain('Example level 2')
+            ->and(mb_strpos($filedText, 'Example level 1'))->toBeLessThan((int) mb_strpos($filedText, 'Example level 2'))
+            ->and($filedText)->toContain('Klient Example client alpha')
+            ->and($filedText)->toContain('Projekt Example project alpha')
+            ->and($filedText)->not->toContain('Bez složky')
+            ->and($looseText)->toContain('Bez složky')
+            ->and($looseText)->not->toContain('Klient')
+            ->and($looseText)->not->toContain('Projekt');
+    });
+
+    it('shows the number and the status of a hub, and the number and the page type of a sub-page with the client and project of the hub', function (): void {
+        $parties = knowledgeSearchPageParties('Example client beta', 'Example project beta');
+
+        $hub = KnowledgeFixtures::incident([
+            'title' => 'Example row hub',
+            'body_md' => 'zetaquux hub',
+            'incident_number' => 42,
+            'client_id' => $parties['client']->id,
+            'project_id' => $parties['project']->id,
+        ]);
+        $page = KnowledgeFixtures::incidentPage($hub, IncidentPageType::Report, ['title' => 'Example report page', 'body_md' => 'zetaquux page']);
+
+        $html = knowledgeSearchPageHtml('zetaquux');
+        $hubText = knowledgeSearchPageRowText($html, $hub);
+        $pageText = knowledgeSearchPageRowText($html, $page);
+
+        expect($hubText)->toContain(ArticleKind::Incident->getLabel())
+            ->and($hubText)->toContain('INC-0042')
+            ->and($hubText)->toContain(IncidentStatus::Open->getLabel())
+            ->and($hubText)->toContain('Example client beta')
+            ->and($hubText)->toContain('Example project beta')
+            ->and($pageText)->toContain(ArticleKind::IncidentPage->getLabel())
+            ->and($pageText)->toContain('INC-0042')
+            ->and($pageText)->toContain(IncidentPageType::Report->getLabel())
+            ->and(mb_strpos($pageText, 'INC-0042'))->toBeLessThan((int) mb_strpos($pageText, IncidentPageType::Report->getLabel()))
+            ->and($pageText)->not->toContain(IncidentStatus::Open->getLabel())
+            ->and($pageText)->toContain('Example client beta')
+            ->and($pageText)->toContain('Example project beta');
+    });
+
+    it('shows the project of a retrospective and keeps the name of an archived client', function (): void {
+        $parties = knowledgeSearchPageParties('Example client gamma', 'Example project gamma');
+        $retrospective = KnowledgeFixtures::retrospective($parties['project'], ['title' => 'Example look back', 'body_md' => 'zetaquux look back']);
+
+        app(PartnerContext::class)->runAsSystem(static function () use ($parties): void {
+            $parties['client']->delete();
+        });
+
+        $text = knowledgeSearchPageRowText(knowledgeSearchPageHtml('zetaquux'), $retrospective);
+
+        expect($text)->toContain(ArticleKind::Retrospective->getLabel())
+            ->and($text)->toContain('Projekt Example project gamma')
+            ->and($text)->toContain('Klient Example client gamma');
+    });
+
+    it('carries the full title in the title attribute and shows neither the tags nor the change date', function (): void {
+        $title = 'Example article with a rather long title that the row clamps to two lines on a narrow screen';
+        $article = KnowledgeFixtures::taggedArticle(['example-hidden-tag'], [
+            'title' => $title,
+            'body_md' => 'zetaquux body',
+            'edited_at' => CarbonImmutable::parse('2026-03-14 10:00:00', 'UTC'),
+        ]);
+
+        $html = knowledgeSearchPageHtml('zetaquux');
+        $row = knowledgeSearchPageRow($html, $article);
+        $text = knowledgeSearchPageRowText($html, $article);
+
+        expect($row)->not->toBeNull()
+            ->and($row?->querySelector('.kokpit-search-title')?->getAttribute('title'))->toBe($title)
+            ->and($row?->querySelectorAll('a'))->toHaveCount(1)
+            ->and($text)->not->toContain('example-hidden-tag')
+            ->and($text)->not->toContain('14. 3. 2026')
+            ->and($text)->not->toContain('14.03.2026')
+            ->and($text)->not->toContain('2026-03-14');
+    });
+});
+
+describe('the section a hub matched in', function (): void {
+    it('names the follow-ups for a word only a follow-up holds and highlights it in the snippet', function (): void {
+        $corpus = KnowledgeSearchCorpus::hubWithRows();
+
+        $html = knowledgeSearchPageHtml('quokkafollowup');
+        $row = knowledgeSearchPageRow($html, $corpus['hub']);
+
+        expect($row)->not->toBeNull()
+            ->and(knowledgeSearchPageRowText($html, $corpus['hub']))->toContain('Shoda v: Následné úkoly');
+
+        $marks = $row?->querySelectorAll('.kokpit-search-snippet mark');
+
+        expect($marks?->length)->toBeGreaterThan(0)
+            ->and($marks?->item(0)?->textContent)->toBe('quokkafollowup');
+    });
+
+    it('names the matching section for each of the four row kinds', function (): void {
+        $corpus = KnowledgeSearchCorpus::hubWithRows();
+
+        $expected = [
+            'quokkacause' => 'Příčiny',
+            'quokkatimeline' => 'Časová osa',
+            'quokkaaction' => 'Provedené kroky',
+            'quokkafollowup' => 'Následné úkoly',
+        ];
+
+        foreach ($expected as $word => $section) {
+            expect(knowledgeSearchPageRowText(knowledgeSearchPageHtml($word), $corpus['hub']))->toContain('Shoda v: '.$section);
+        }
+    });
+
+    it('shows no section badge for a hub found through its body', function (): void {
+        $hub = KnowledgeFixtures::incident(['title' => 'Example body hub', 'body_md' => 'The zetaquux outage notes.']);
+
+        $text = knowledgeSearchPageRowText(knowledgeSearchPageHtml('zetaquux'), $hub);
+
+        expect($text)->not->toContain('Shoda v:');
+    });
+});
+
+describe('the ellipses of a snippet', function (): void {
+    it('prints a leading and a trailing ellipsis for a snippet cut from the middle of a long body', function (): void {
+        $words = array_map(static fn (int $number): string => 'word'.$number, range(1, 300));
+        $body = implode(' ', array_slice($words, 0, 150)).' zetaquux '.implode(' ', array_slice($words, 150));
+        $article = KnowledgeFixtures::article(['title' => 'Example long body', 'body_md' => $body]);
+
+        $row = knowledgeSearchPageRow(knowledgeSearchPageHtml('zetaquux'), $article);
+        $snippet = trim((string) $row?->querySelector('.kokpit-search-snippet')?->textContent);
+
+        expect($snippet)->toStartWith('…')
+            ->and($snippet)->toEndWith('…')
+            ->and($snippet)->toContain('zetaquux');
+    });
+
+    it('prints no ellipsis for a snippet that covers a short body whole', function (): void {
+        $article = KnowledgeFixtures::article(['title' => 'Example short body', 'body_md' => 'zetaquux note for a short body.']);
+
+        $row = knowledgeSearchPageRow(knowledgeSearchPageHtml('zetaquux'), $article);
+        $snippet = trim((string) $row?->querySelector('.kokpit-search-snippet')?->textContent);
+
+        expect($snippet)->toStartWith('zetaquux note')
+            ->and($snippet)->toContain('short body')
+            ->and($snippet)->not->toContain('…');
+    });
+});
+
+describe('the stylesheet of the rows', function (): void {
+    it('is registered as a Filament asset of the app package', function (): void {
+        $style = null;
+
+        foreach (FilamentAsset::getStyles(['app']) as $asset) {
+            if ($asset instanceof Asset && $asset->getId() === 'kokpit-search') {
+                $style = $asset;
+            }
+        }
+
+        expect($style)->toBeInstanceOf(Css::class)
+            ->and($style->getPackage())->toBe('app')
+            ->and($style->getPath())->toBe(resource_path('css/kokpit-search.css'))
+            ->and($style->getRelativePublicPath())->toBe('css/app/kokpit-search.css');
+    });
+
+    it('keeps every selector under a search class, in light and dark mode', function (): void {
+        $selectors = knowledgeSearchPageSelectors();
+
+        expect(count($selectors))->toBeGreaterThanOrEqual(10);
+
+        foreach ($selectors as $selector) {
+            expect(preg_match('/^(\.dark )?\.kokpit-search-/', $selector))->toBe(1, "unscoped selector: {$selector}");
+        }
+
+        expect($selectors)->toContain('.kokpit-search-snippet mark')
+            ->and($selectors)->toContain('.dark .kokpit-search-snippet mark');
+    });
+
+    it('clamps the title to 2 lines and the snippet to 3 and wraps long unbroken text', function (): void {
+        $css = (string) file_get_contents(resource_path('css/kokpit-search.css'));
+
+        expect($css)->toContain('-webkit-line-clamp: 2')
+            ->and($css)->toContain('-webkit-line-clamp: 3')
+            ->and($css)->toContain('overflow-wrap: anywhere')
+            ->and($css)->toContain('font-variant-numeric: tabular-nums');
     });
 });
