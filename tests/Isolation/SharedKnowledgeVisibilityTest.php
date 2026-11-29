@@ -289,3 +289,40 @@ it('keeps versions and folders admin-only and hides the versions of a shared art
         ->and(KnowledgeArticleVersion::query()->count())->toBe(0)
         ->and(KnowledgeFolder::query()->count())->toBe(0);
 });
+
+it('hides the pending image and every image of a hidden article from a Partner and refuses view of them', function (): void {
+    $shared = KnowledgeFixtures::image(KnowledgeFixtures::shared($this->clientA), $this->admin);
+    $pending = KnowledgeFixtures::image(null, $this->admin);
+    $ofUnshared = KnowledgeFixtures::image(KnowledgeFixtures::article(['client_id' => $this->clientA]), $this->admin);
+    $ofOtherClient = KnowledgeFixtures::image(KnowledgeFixtures::shared($this->clientB), $this->admin);
+    $ofArchived = KnowledgeFixtures::image(KnowledgeFixtures::archived(['client_id' => $this->clientA, 'client_visible' => true]), $this->admin);
+    $partner = Canary::partnerFor($this->clientA);
+
+    $this->actingAs($partner);
+
+    expect(KnowledgeArticleImage::query()->pluck('id')->all())->toBe([$shared->getKey()])
+        ->and(Gate::forUser($partner)->allows('viewAny', KnowledgeArticleImage::class))->toBeTrue()
+        ->and(Gate::forUser($partner)->allows('view', $shared))->toBeTrue();
+
+    foreach ([$pending, $ofUnshared, $ofOtherClient, $ofArchived] as $image) {
+        expect(Gate::forUser($partner)->allows('view', $image))->toBeFalse();
+    }
+
+    foreach (['create', 'update', 'delete', 'restore', 'forceDelete'] as $ability) {
+        expect(Gate::forUser($partner)->allows($ability, $shared))->toBeFalse("partner {$ability}");
+    }
+
+    expect(Gate::forUser($this->admin)->allows('view', $pending))->toBeTrue();
+});
+
+it('shows a Partner without a client, a user without a role and a guest no image row', function (): void {
+    KnowledgeFixtures::image(KnowledgeFixtures::shared($this->clientA), $this->admin);
+
+    expect(KnowledgeArticleImage::query()->count())->toBe(0);
+
+    $this->actingAs(Canary::partnerFor(null));
+    expect(KnowledgeArticleImage::query()->count())->toBe(0);
+
+    $this->actingAs(Canary::userWithoutRole($this->clientA));
+    expect(KnowledgeArticleImage::query()->count())->toBe(0);
+});

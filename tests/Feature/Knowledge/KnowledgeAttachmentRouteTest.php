@@ -2,7 +2,8 @@
 
 declare(strict_types=1);
 
-use App\Domain\Clients\Models\Client;
+use App\Domain\Identity\Models\User;
+use App\Domain\Knowledge\Models\KnowledgeArticleImage;
 use App\Domain\Knowledge\Support\InternalImageSrcSanitizer;
 use App\Filament\Resources\KnowledgeArticleResource;
 use App\Http\Controllers\KnowledgeAttachmentController;
@@ -102,17 +103,113 @@ it('refuses the same link after the Admin logged out', function (): void {
     $this->get($url)->assertRedirect(Filament::getLoginUrl());
 });
 
-it('answers a Partner 403 for any image, for an unknown id and for a conditional request, and a guest never gets 304', function (): void {
-    $image = KnowledgeFixtures::image(KnowledgeFixtures::article(), $this->admin);
+/**
+ * One image of every state a Partner of client A must not open, keyed by a label: an unshared article, a sensitive
+ * article, an archived shared article, an incident, an article of client B and a pending image of the Admin. The
+ * titles are canaries, so a test can prove that no 404 body names them.
+ *
+ * @return array<string, KnowledgeArticleImage>
+ */
+function knowledgeAttachmentHiddenImages(string $clientA, string $clientB, User $admin): array
+{
+    return [
+        'unshared article' => KnowledgeFixtures::image(KnowledgeFixtures::article(['title' => Canary::canary('unshared'), 'client_id' => $clientA]), $admin),
+        'sensitive article' => KnowledgeFixtures::image(KnowledgeFixtures::article(['title' => Canary::canary('sensitive'), 'client_id' => $clientA, 'sensitive' => true]), $admin),
+        'archived shared article' => KnowledgeFixtures::image(KnowledgeFixtures::archived(['title' => Canary::canary('archived'), 'client_id' => $clientA, 'client_visible' => true]), $admin),
+        'incident' => KnowledgeFixtures::image(KnowledgeFixtures::incident(['title' => Canary::canary('incident'), 'client_id' => $clientA]), $admin),
+        'article of another client' => KnowledgeFixtures::image(KnowledgeFixtures::shared($clientB, ['title' => Canary::canary('other_client')]), $admin),
+        'pending image' => KnowledgeFixtures::image(null, $admin),
+    ];
+}
+
+it('serves a Partner the bytes of an image of a shared article of the own client with the header set of D-12', function (): void {
+    [$clientA] = Canary::twoClients();
+    $image = KnowledgeFixtures::image(KnowledgeFixtures::shared($clientA), $this->admin);
+    $bytes = (string) Storage::disk('local')->get($image->storagePath());
+
+    $this->actingAs(Canary::partnerFor($clientA));
+
+    $response = $this->get(KnowledgeAttachmentController::path($image->getKey()))->assertOk();
+    $cacheControl = (string) $response->headers->get('Cache-Control');
+    $headers = $response->headers->__toString();
+
+    expect($response->streamedContent())->toBe($bytes)
+        ->and($response->headers->get('Content-Type'))->toBe('image/png')
+        ->and($response->headers->get('Content-Length'))->toBe((string) strlen($bytes))
+        ->and($cacheControl)->toContain('private')
+        ->and($cacheControl)->toContain('max-age=300')
+        ->and($response->headers->get('ETag'))->toBe('"'.$image->sha256.'"')
+        ->and($response->headers->get('X-Content-Type-Options'))->toBe('nosniff')
+        ->and($response->headers->get('Content-Security-Policy'))->toBe("default-src 'none'; sandbox")
+        ->and($response->headers->get('Content-Disposition'))->toBe('inline')
+        ->and((string) $response->headers->get('Vary'))->toContain('Cookie')
+        ->and($response->headers->get('Location'))->toBeNull()
+        ->and(str_contains($headers, $image->file_name))->toBeFalse()
+        ->and(str_contains($headers, $image->storagePath()))->toBeFalse();
+});
+
+it('answers a Partner of a client the same 404 for every image it may not open, an unknown id and a malformed id', function (): void {
+    [$clientA, $clientB] = Canary::twoClients();
+    $hidden = knowledgeAttachmentHiddenImages($clientA, $clientB, $this->admin);
+
+    $this->actingAs(Canary::partnerFor($clientA));
+
+    foreach ($hidden as $label => $image) {
+        $response = $this->get(KnowledgeAttachmentController::path($image->getKey()))->assertNotFound();
+        $body = (string) $response->getContent();
+
+        expect(str_contains($body, 'CANARY'))->toBeFalse($label)
+            ->and(str_contains($body, $clientB))->toBeFalse($label)
+            ->and(str_contains($body, $clientA))->toBeFalse($label);
+    }
+
+    $this->get(KnowledgeAttachmentController::path((string) Str::uuid7()))->assertNotFound();
+    $this->get('/admin/knowledge/attachments/not-a-uuid')->assertNotFound();
+});
+
+it('answers 304 to a Partner only for the shared image and 404 for every other image even with the right ETag', function (): void {
+    [$clientA, $clientB] = Canary::twoClients();
+    $shared = KnowledgeFixtures::image(KnowledgeFixtures::shared($clientA), $this->admin);
+    $hidden = knowledgeAttachmentHiddenImages($clientA, $clientB, $this->admin);
+
+    $this->actingAs(Canary::partnerFor($clientA));
+
+    $notModified = $this->get(KnowledgeAttachmentController::path($shared->getKey()), ['If-None-Match' => '"'.$shared->sha256.'"']);
+
+    expect($notModified->getStatusCode())->toBe(304)
+        ->and((string) $notModified->getContent())->toBe('');
+
+    foreach ($hidden as $label => $image) {
+        $this->get(KnowledgeAttachmentController::path($image->getKey()), ['If-None-Match' => '"'.$image->sha256.'"'])->assertNotFound();
+    }
+});
+
+it('serves the Admin an image of an archived shared article that a Partner is refused', function (): void {
+    [$clientA] = Canary::twoClients();
+    $image = KnowledgeFixtures::image(KnowledgeFixtures::archived(['client_id' => $clientA, 'client_visible' => true]), $this->admin);
+    $url = KnowledgeAttachmentController::path($image->getKey());
+
+    $this->get($url)->assertOk();
+
+    $this->actingAs(Canary::partnerFor($clientA));
+
+    $this->get($url)->assertNotFound();
+});
+
+it('answers a Partner without a client and a user without a role 403 and a guest never gets 304', function (): void {
+    [$clientA] = Canary::twoClients();
+    $image = KnowledgeFixtures::image(KnowledgeFixtures::shared($clientA), $this->admin);
     $url = KnowledgeAttachmentController::path($image->getKey());
     $etag = '"'.$image->sha256.'"';
 
-    $this->actingAs(Canary::partnerFor(Client::factory()->create()->getKey()));
+    foreach ([Canary::partnerFor(null), Canary::userWithoutRole($clientA)] as $actor) {
+        $this->actingAs($actor);
 
-    $this->get($url)->assertForbidden();
-    $this->get(KnowledgeAttachmentController::path((string) Str::uuid7()))->assertForbidden();
-    $this->get('/admin/knowledge/attachments/not-a-uuid')->assertForbidden();
-    $this->get($url, ['If-None-Match' => $etag])->assertForbidden();
+        $this->get($url)->assertForbidden();
+        $this->get(KnowledgeAttachmentController::path((string) Str::uuid7()))->assertForbidden();
+        $this->get('/admin/knowledge/attachments/not-a-uuid')->assertForbidden();
+        $this->get($url, ['If-None-Match' => $etag])->assertForbidden();
+    }
 
     auth()->forgetGuards();
 
