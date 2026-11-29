@@ -35,7 +35,7 @@ use Illuminate\Database\Eloquent\SoftDeletingScope;
  * later phase, so only the general kind is listed. The tab is a read-only listing with one link action, so it stays
  * visible on the read-only view page.
  */
-#[AccessRule(Audience::AdminOnly, reason: 'Internal knowledge articles of the Admin; a Partner never sees this tab before client sharing in Phase 23.')]
+#[AccessRule(Audience::AdminOnly, reason: 'Internal knowledge articles of the Admin; a Partner reads only the articles shared with the own client, through the Partner knowledge list, never in this tab.')]
 final class ClientKnowledgeRelationManager extends RelationManager
 {
     use EnforcesRelationManagerAccessRule;
