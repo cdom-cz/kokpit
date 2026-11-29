@@ -6,10 +6,12 @@ use App\Domain\Clients\Models\Client;
 use App\Domain\Knowledge\Enums\IncidentPageType;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Projects\Actions\CreateProject;
+use App\Domain\Shared\Auth\AccessRule;
 use App\Domain\Shared\Auth\PartnerContext;
 use App\Filament\Resources\IncidentPageResource\Pages\ViewIncidentPage;
 use App\Filament\Resources\IncidentResource\Pages\ViewIncident;
 use App\Filament\Resources\KnowledgeArticleResource;
+use App\Filament\Resources\KnowledgeArticleResource\Pages\EditKnowledgeArticle;
 use App\Filament\Resources\KnowledgeArticleResource\Pages\ListKnowledgeArticles;
 use App\Filament\Resources\KnowledgeArticleResource\Pages\ViewKnowledgeArticle;
 use App\Filament\Resources\RetrospectiveResource\Pages\ViewRetrospective;
@@ -293,4 +295,84 @@ it('shows the shared icon with its tooltip for a shared row and nothing for an u
         ->and($column?->record($unshared)->getTooltip())->toBeNull()
         ->and($records->firstWhere('id', $shared->getKey())?->client_visible)->toBeTrue()
         ->and($records->firstWhere('id', $unshared->getKey())?->client_visible)->toBeFalse();
+});
+
+it('warns in the archive dialog of a shared article that the client stops seeing it, and keeps the old text for an unshared one', function (): void {
+    $client = shareActionScreenClient();
+    $shared = shareActionScreenArticle($client, ['client_visible' => true]);
+    $unshared = shareActionScreenArticle($client, ['title' => 'Example unshared article']);
+
+    Livewire::test(ViewKnowledgeArticle::class, ['record' => $shared->getRouteKey()])
+        ->mountAction('archive')
+        ->assertMountedActionModalSee(['Archivovaný článek zmizí ze seznamu', 'Klient ho po archivaci přestane vidět.']);
+
+    Livewire::test(ViewKnowledgeArticle::class, ['record' => $unshared->getRouteKey()])
+        ->mountAction('archive')
+        ->assertMountedActionModalSee('Archivovaný článek zmizí ze seznamu')
+        ->assertMountedActionModalDontSee('Klient ho po archivaci přestane vidět.');
+});
+
+it('asks for confirmation before restoring a shared article, keeps the flag and shows it to the Partner again', function (): void {
+    $client = shareActionScreenClient();
+    $article = KnowledgeFixtures::archived([
+        'title' => 'Example shared archived article',
+        'client_id' => $client->getKey(),
+        'client_visible' => true,
+    ]);
+
+    expect(KnowledgeArticleResource::restoreAction()->record($article)->isConfirmationRequired())->toBeTrue();
+
+    Livewire::test(ViewKnowledgeArticle::class, ['record' => $article->getRouteKey()])
+        ->mountAction('restore')
+        ->assertMountedActionModalSee(['Obnovit článek?', 'Po obnovení ho Partner klienta hned zase uvidí.'])
+        ->callMountedAction()
+        ->assertNotified('Článek byl obnoven');
+
+    $stored = shareActionScreenRow($article->getKey());
+
+    expect($stored->trashed())->toBeFalse()
+        ->and($stored->client_visible)->toBeTrue();
+
+    $this->actingAs(Canary::partnerFor($client->getKey()));
+
+    expect(KnowledgeArticle::query()->whereKey($article->getKey())->exists())->toBeTrue();
+});
+
+it('restores an unshared archived article without a dialog', function (): void {
+    $article = KnowledgeFixtures::archived([
+        'title' => 'Example unshared archived article',
+        'client_id' => shareActionScreenClient()->getKey(),
+    ]);
+
+    expect(KnowledgeArticleResource::restoreAction()->record($article)->isConfirmationRequired())->toBeFalse();
+
+    Livewire::test(ViewKnowledgeArticle::class, ['record' => $article->getRouteKey()])
+        ->callAction('restore')
+        ->assertNotified('Článek byl obnoven');
+
+    expect(shareActionScreenRow($article->getKey())->trashed())->toBeFalse();
+});
+
+it('says on the edit screen of a shared article that a save can end the sharing, and says nothing for an unshared one', function (): void {
+    $client = shareActionScreenClient();
+    $shared = shareActionScreenArticle($client, ['title' => 'Example shared article', 'client_visible' => true]);
+    $unshared = shareActionScreenArticle($client, ['title' => 'Example unshared article']);
+
+    Livewire::test(EditKnowledgeArticle::class, ['record' => $shared->getRouteKey()])
+        ->assertSee('Citlivý článek nepůjde sdílet s klientem')
+        ->assertSee('Článek je sdílený s klientem. Označením jako citlivý se sdílení ukončí.')
+        ->assertSee('Článek je sdílený s klientem. Změna nebo odebrání klienta sdílení ukončí.');
+
+    Livewire::test(EditKnowledgeArticle::class, ['record' => $unshared->getRouteKey()])
+        ->assertSee('Citlivý článek nepůjde sdílet s klientem')
+        ->assertDontSee('Označením jako citlivý se sdílení ukončí.')
+        ->assertDontSee('Změna nebo odebrání klienta sdílení ukončí.');
+});
+
+it('words the access reason of the Admin resource without naming a later phase', function (): void {
+    $attributes = (new ReflectionClass(KnowledgeArticleResource::class))->getAttributes(AccessRule::class);
+    $reason = $attributes === [] ? '' : $attributes[0]->newInstance()->reason;
+
+    expect($reason)->toContain('a Partner reads only the shared ones')
+        ->and($reason)->not->toContain('Phase 23');
 });

@@ -188,6 +188,10 @@ trait ArticleScreens
                     ->options(static fn (?KnowledgeArticle $record, Get $get): array => static::classificationClientOptions($record, $get('client_id')))
                     ->searchable()
                     ->native(false)
+                    // A save that changes or removes the client ends the sharing (D-04, D-07): said only while shared.
+                    ->helperText(static fn (?KnowledgeArticle $record): ?string => $record?->client_visible === true
+                        ? trans()->string('knowledge.sharing.helper_client')
+                        : null)
                     ->live()
                     ->afterStateUpdated(static function (Get $get, Set $set): void {
                         static::classificationClientChanged($get, $set);
@@ -537,7 +541,10 @@ trait ArticleScreens
             ->color('gray')
             ->requiresConfirmation()
             ->modalHeading(__('knowledge.actions.archive_heading'))
-            ->modalDescription(__('knowledge.actions.archive_description'))
+            // A shared article tells the Admin that the client stops seeing it (D-05).
+            ->modalDescription(static fn (Model $record): string => $record instanceof KnowledgeArticle && $record->client_visible
+                ? trans()->string('knowledge.sharing.archive_description')
+                : trans()->string('knowledge.actions.archive_description'))
             ->modalSubmitActionLabel(__('knowledge.actions.archive'))
             ->modalIcon(Heroicon::OutlinedArchiveBox)
             ->successNotificationTitle(__('knowledge.notifications.archived'))
@@ -552,7 +559,9 @@ trait ArticleScreens
     }
 
     /**
-     * The restore action of a row and of the view header (KB-07, D-13): no confirmation, because nothing is lost. It is
+     * The restore action of a row and of the view header (KB-07, D-13): no confirmation, because nothing is lost, except
+     * for an article that is still shared: its flag stays, so the client sees it again at once, and the dialog says so
+     * (D-05). The heading and the description are null for an unshared article, so no dialog opens for it. It is
      * offered for an archived article only. The caller adds `iconButton()` for a row; the header shows the label.
      */
     public static function restoreAction(): Action
@@ -562,6 +571,15 @@ trait ArticleScreens
             ->tooltip(__('knowledge.actions.restore'))
             ->icon(Heroicon::OutlinedArrowUturnLeft)
             ->color('gray')
+            ->requiresConfirmation(static fn (Model $record): bool => $record instanceof KnowledgeArticle && $record->client_visible)
+            ->modalHeading(static fn (Model $record): ?string => $record instanceof KnowledgeArticle && $record->client_visible
+                ? trans()->string('knowledge.sharing.restore_heading')
+                : null)
+            ->modalDescription(static fn (Model $record): ?string => $record instanceof KnowledgeArticle && $record->client_visible
+                ? trans()->string('knowledge.sharing.restore_description')
+                : null)
+            ->modalSubmitActionLabel(__('knowledge.actions.restore'))
+            ->modalIcon(Heroicon::OutlinedArrowUturnLeft)
             ->successNotificationTitle(__('knowledge.notifications.restored'))
             ->visible(static fn (Model $record): bool => $record instanceof KnowledgeArticle && $record->trashed())
             ->action(static function (Model $record, Action $action): void {

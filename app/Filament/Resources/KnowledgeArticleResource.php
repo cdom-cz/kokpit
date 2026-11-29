@@ -58,7 +58,7 @@ use Livewire\Component as LivewireComponent;
  * later phase. Archiving is a soft delete, so an archived article stays reachable on its view URL. There is no
  * force-delete, no bulk action and no table search here.
  */
-#[AccessRule(Audience::AdminOnly, reason: 'Knowledge articles are internal notes of the Admin; client sharing arrives in Phase 23.')]
+#[AccessRule(Audience::AdminOnly, reason: 'Knowledge articles are internal notes of the Admin; a Partner reads only the shared ones, through the Partner knowledge list.')]
 final class KnowledgeArticleResource extends Resource
 {
     use ArticleScreens;
@@ -148,7 +148,10 @@ final class KnowledgeArticleResource extends Resource
                     ->visible(static fn (LivewireComponent $livewire): bool => $livewire instanceof ImageUploadForm && $livewire->showsImageNotice()),
                 Toggle::make('sensitive')
                     ->label(__('knowledge.fields.sensitive'))
-                    ->helperText(__('knowledge.fields.sensitive_helper')),
+                    // A shared article is withdrawn by a save that marks it sensitive (D-04): said only while shared.
+                    ->helperText(static fn (?KnowledgeArticle $record): string => $record?->client_visible === true
+                        ? trans()->string('knowledge.fields.sensitive_helper').' '.trans()->string('knowledge.sharing.helper_sensitive')
+                        : trans()->string('knowledge.fields.sensitive_helper')),
             ]);
     }
 
