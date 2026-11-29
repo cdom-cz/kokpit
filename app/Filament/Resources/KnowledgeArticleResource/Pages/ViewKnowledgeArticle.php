@@ -12,7 +12,7 @@ use Filament\Resources\Pages\ViewRecord;
 
 /**
  * The own screen of one article: the title as heading, the meta line and the body rendered by the one renderer.
- * The edit button comes first in the header, then the archive and restore buttons; an archived article has no edit button.
+ * The edit button comes first in the header, then the share switch, the archive and restore buttons; an archived article has no edit button.
  */
 class ViewKnowledgeArticle extends ViewRecord
 {
@@ -44,6 +44,8 @@ class ViewKnowledgeArticle extends ViewRecord
     {
         return [
             static::getResource()::editAction(EditAction::make())->color('primary'),
+            static::getResource()::shareAction(),
+            static::getResource()::stopSharingAction(),
             static::getResource()::archiveAction(),
             static::getResource()::restoreAction(),
         ];

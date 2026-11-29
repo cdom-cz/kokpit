@@ -58,7 +58,7 @@ use Livewire\Component as LivewireComponent;
  * later phase. Archiving is a soft delete, so an archived article stays reachable on its view URL. There is no
  * force-delete, no bulk action and no table search here.
  */
-#[AccessRule(Audience::AdminOnly, reason: 'Knowledge articles are internal notes of the Admin; client sharing arrives in Phase 23.')]
+#[AccessRule(Audience::AdminOnly, reason: 'Knowledge articles are internal notes of the Admin; a Partner reads only the shared ones, through the Partner knowledge list.')]
 final class KnowledgeArticleResource extends Resource
 {
     use ArticleScreens;
@@ -148,7 +148,10 @@ final class KnowledgeArticleResource extends Resource
                     ->visible(static fn (LivewireComponent $livewire): bool => $livewire instanceof ImageUploadForm && $livewire->showsImageNotice()),
                 Toggle::make('sensitive')
                     ->label(__('knowledge.fields.sensitive'))
-                    ->helperText(__('knowledge.fields.sensitive_helper')),
+                    // A shared article is withdrawn by a save that marks it sensitive (D-04): said only while shared.
+                    ->helperText(static fn (?KnowledgeArticle $record): string => $record?->client_visible === true
+                        ? trans()->string('knowledge.fields.sensitive_helper').' '.trans()->string('knowledge.sharing.helper_sensitive')
+                        : trans()->string('knowledge.fields.sensitive_helper')),
             ]);
     }
 
@@ -158,7 +161,7 @@ final class KnowledgeArticleResource extends Resource
             // The body is large and private: the list never loads it. The archived switch is applied here and not in
             // the filter, because a filter callback runs only while the filter is on, and the default is the other way.
             ->modifyQueryUsing(static function (Builder $query, HasTable $livewire, bool $isResolvingRecord): Builder {
-                $query->select(['id', 'kind', 'title', 'version_no', 'edited_at', 'sensitive', 'deleted_at']);
+                $query->select(['id', 'kind', 'title', 'version_no', 'edited_at', 'sensitive', 'client_visible', 'deleted_at']);
 
                 $showArchived = (bool) data_get($livewire->getTableFilterState('show_archived'), 'isActive', false);
 
@@ -190,6 +193,13 @@ final class KnowledgeArticleResource extends Resource
                     ->trueColor('warning')
                     ->falseIcon(false)
                     ->tooltip(static fn (bool $state): ?string => $state ? trans()->string('knowledge.columns.sensitive_tooltip') : null),
+                IconColumn::make('client_visible')
+                    ->label(__('knowledge.sharing.column'))
+                    ->boolean()
+                    ->trueIcon(Heroicon::OutlinedShare)
+                    ->trueColor('success')
+                    ->falseIcon(false)
+                    ->tooltip(static fn (bool $state): ?string => $state ? trans()->string('knowledge.sharing.column_tooltip') : null),
             ])
             ->filters([
                 Filter::make('show_archived')
@@ -230,6 +240,7 @@ final class KnowledgeArticleResource extends Resource
                     'editedAt' => $record->edited_at->setTimezone('Europe/Prague')->format(LocalisationServiceProvider::DATE_TIME_FORMAT),
                     'sensitive' => $record->sensitive,
                     'archived' => $record->trashed(),
+                    'shared' => $record->client_visible,
                     ...self::classificationMeta($record),
                 ]),
             Section::make()

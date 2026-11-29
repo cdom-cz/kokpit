@@ -9,7 +9,10 @@ use App\Domain\Identity\Models\User;
 use App\Domain\Knowledge\Actions\ArchiveArticle;
 use App\Domain\Knowledge\Actions\ArticleClassification;
 use App\Domain\Knowledge\Actions\RestoreArticle;
+use App\Domain\Knowledge\Actions\ShareArticle;
+use App\Domain\Knowledge\Actions\StopSharingArticle;
 use App\Domain\Knowledge\Exceptions\RetrospectiveAlreadyLive;
+use App\Domain\Knowledge\Exceptions\SharingNotAllowed;
 use App\Domain\Knowledge\Guard\Severity;
 use App\Domain\Knowledge\Images\ImagePipeline;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
@@ -40,8 +43,10 @@ use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Components\View;
+use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\HtmlString;
 use InvalidArgumentException;
@@ -183,6 +188,10 @@ trait ArticleScreens
                     ->options(static fn (?KnowledgeArticle $record, Get $get): array => static::classificationClientOptions($record, $get('client_id')))
                     ->searchable()
                     ->native(false)
+                    // A save that changes or removes the client ends the sharing (D-04, D-07): said only while shared.
+                    ->helperText(static fn (?KnowledgeArticle $record): ?string => $record?->client_visible === true
+                        ? trans()->string('knowledge.sharing.helper_client')
+                        : null)
                     ->live()
                     ->afterStateUpdated(static function (Get $get, Set $set): void {
                         static::classificationClientChanged($get, $set);
@@ -411,6 +420,114 @@ trait ArticleScreens
     }
 
     /**
+     * The share action of the view header (SHARE-01, D-01 to D-03): a confirmation that names the client, then the one
+     * write path of the sharing, outside SaveArticle. It is offered only while ShareArticle::canBeShared() holds (a
+     * general article with a client link, not sensitive, not archived) and the flag is still off, and only to an
+     * account that may open this resource (the Admin). The Action rechecks everything on the locked row: an article
+     * that stopped qualifying meanwhile is refused with a notification that names no title, client or id.
+     */
+    public static function shareAction(): Action
+    {
+        return Action::make('shareWithClient')
+            ->label(__('knowledge.sharing.share_action'))
+            ->icon(Heroicon::OutlinedShare)
+            ->color('gray')
+            ->requiresConfirmation()
+            ->modalWidth(Width::Large)
+            ->modalIcon(Heroicon::OutlinedShare)
+            ->modalHeading(__('knowledge.sharing.share_heading'))
+            ->modalDescription(static fn (Model $record): string => trans()->string('knowledge.sharing.share_description', [
+                'client' => static::sharingClientName($record),
+            ]))
+            ->modalSubmitActionLabel(__('knowledge.sharing.share_submit'))
+            ->successNotificationTitle(__('knowledge.sharing.shared'))
+            ->visible(static fn (Model $record): bool => $record instanceof KnowledgeArticle
+                && static::canAccess()
+                && ! $record->client_visible
+                && ShareArticle::canBeShared($record))
+            ->action(static function (Model $record, Action $action): void {
+                assert($record instanceof KnowledgeArticle);
+
+                try {
+                    app(ShareArticle::class)->handle(static::actor(), $record);
+                } catch (SharingNotAllowed|ModelNotFoundException) {
+                    // The article stopped qualifying between the render and the confirmation: nothing was written.
+                    Notification::make()
+                        ->danger()
+                        ->title(trans()->string('knowledge.sharing.share_failed_title'))
+                        ->body(trans()->string('knowledge.sharing.share_failed_body'))
+                        ->send();
+
+                    $action->cancel();
+
+                    return;
+                }
+
+                $action->success();
+            });
+    }
+
+    /**
+     * The stop-sharing action of the view header (SHARE-01, D-01): a confirmation, then the locked-row write that
+     * switches the flag off. It is offered for a live shared article only. Stopping is reversible, so the dialog is
+     * neutral and the action is not styled as destructive. A notification names neither the title nor the client.
+     */
+    public static function stopSharingAction(): Action
+    {
+        return Action::make('stopSharing')
+            ->label(__('knowledge.sharing.stop_action'))
+            ->icon(Heroicon::OutlinedEyeSlash)
+            ->color('gray')
+            ->requiresConfirmation()
+            ->modalWidth(Width::Large)
+            ->modalIcon(Heroicon::OutlinedEyeSlash)
+            ->modalHeading(__('knowledge.sharing.stop_heading'))
+            ->modalDescription(static fn (Model $record): string => trans()->string('knowledge.sharing.stop_description', [
+                'client' => static::sharingClientName($record),
+            ]))
+            ->modalSubmitActionLabel(__('knowledge.sharing.stop_submit'))
+            ->successNotificationTitle(__('knowledge.sharing.stopped'))
+            ->visible(static fn (Model $record): bool => $record instanceof KnowledgeArticle
+                && static::canAccess()
+                && $record->client_visible
+                && ! $record->trashed())
+            ->action(static function (Model $record, Action $action): void {
+                assert($record instanceof KnowledgeArticle);
+
+                try {
+                    app(StopSharingArticle::class)->handle(static::actor(), $record);
+                } catch (ModelNotFoundException) {
+                    // The article was archived meanwhile: nothing was written.
+                    Notification::make()
+                        ->warning()
+                        ->title(trans()->string('knowledge.notifications.archived_meanwhile_title'))
+                        ->send();
+
+                    $action->cancel();
+
+                    return;
+                }
+
+                $action->success();
+            });
+    }
+
+    /**
+     * The name of the client an article is linked to, as the dialogs of the share switch name it. An archived client
+     * keeps its name; an article without a client has none.
+     */
+    protected static function sharingClientName(Model $record): string
+    {
+        if (! $record instanceof KnowledgeArticle || $record->client_id === null) {
+            return '';
+        }
+
+        $name = Client::query()->withTrashed()->whereKey($record->client_id)->value('name');
+
+        return is_string($name) ? $name : '';
+    }
+
+    /**
      * The archive action of a row and of the view header (KB-07, D-13): a confirmation first, then the one write path
      * of the archive. The step is reversible, so the confirmation is neutral and not a danger prompt. The caller
      * adds `iconButton()` for a row; the header shows the label.
@@ -424,7 +541,10 @@ trait ArticleScreens
             ->color('gray')
             ->requiresConfirmation()
             ->modalHeading(__('knowledge.actions.archive_heading'))
-            ->modalDescription(__('knowledge.actions.archive_description'))
+            // A shared article tells the Admin that the client stops seeing it (D-05).
+            ->modalDescription(static fn (Model $record): string => $record instanceof KnowledgeArticle && $record->client_visible
+                ? trans()->string('knowledge.sharing.archive_description')
+                : trans()->string('knowledge.actions.archive_description'))
             ->modalSubmitActionLabel(__('knowledge.actions.archive'))
             ->modalIcon(Heroicon::OutlinedArchiveBox)
             ->successNotificationTitle(__('knowledge.notifications.archived'))
@@ -439,7 +559,9 @@ trait ArticleScreens
     }
 
     /**
-     * The restore action of a row and of the view header (KB-07, D-13): no confirmation, because nothing is lost. It is
+     * The restore action of a row and of the view header (KB-07, D-13): no confirmation, because nothing is lost, except
+     * for an article that is still shared: its flag stays, so the client sees it again at once, and the dialog says so
+     * (D-05). The heading and the description are null for an unshared article, so no dialog opens for it. It is
      * offered for an archived article only. The caller adds `iconButton()` for a row; the header shows the label.
      */
     public static function restoreAction(): Action
@@ -449,6 +571,15 @@ trait ArticleScreens
             ->tooltip(__('knowledge.actions.restore'))
             ->icon(Heroicon::OutlinedArrowUturnLeft)
             ->color('gray')
+            ->requiresConfirmation(static fn (Model $record): bool => $record instanceof KnowledgeArticle && $record->client_visible)
+            ->modalHeading(static fn (Model $record): ?string => $record instanceof KnowledgeArticle && $record->client_visible
+                ? trans()->string('knowledge.sharing.restore_heading')
+                : null)
+            ->modalDescription(static fn (Model $record): ?string => $record instanceof KnowledgeArticle && $record->client_visible
+                ? trans()->string('knowledge.sharing.restore_description')
+                : null)
+            ->modalSubmitActionLabel(__('knowledge.actions.restore'))
+            ->modalIcon(Heroicon::OutlinedArrowUturnLeft)
             ->successNotificationTitle(__('knowledge.notifications.restored'))
             ->visible(static fn (Model $record): bool => $record instanceof KnowledgeArticle && $record->trashed())
             ->action(static function (Model $record, Action $action): void {
