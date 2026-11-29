@@ -62,6 +62,7 @@ use App\Filament\Pages\Auth\AcceptInvitation;
 use App\Filament\Pages\Auth\RequestPasswordReset;
 use App\Filament\Pages\Dashboard;
 use App\Filament\Pages\FinanceOverviewPage;
+use App\Filament\Pages\KnowledgeSearchPage;
 use App\Filament\Pages\SettingsPage;
 use App\Filament\Pages\Signal\SignalDashboardPage;
 use App\Filament\Pages\Signal\SignalReflectionPage;
@@ -232,6 +233,7 @@ final class PartnerMatrix
 
             // Admin pages
             FinanceOverviewPage::class => ['admin' => true, 'partner' => false, 'reason' => 'Income, expense and balance.'],
+            KnowledgeSearchPage::class => ['admin' => true, 'partner' => false, 'reason' => 'Knowledge search covers internal articles, incidents, sub-pages and retrospectives.'],
             SettingsPage::class => ['admin' => true, 'partner' => false, 'reason' => 'Operator settings: supplier data, bank accounts, numbering.'],
             SignalDashboardPage::class => ['admin' => true, 'partner' => false, 'reason' => 'Overview of the personal planner of the Admin.'],
             SignalReflectionPage::class => ['admin' => true, 'partner' => false, 'reason' => 'Personal recaps of the Admin.'],

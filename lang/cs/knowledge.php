@@ -690,4 +690,75 @@ return [
         'refreshed' => 'Přehled času přepočítán',
     ],
 
+    // SRCH-01 to SRCH-04, D-13 to D-16: the knowledge search page. The kind, page type and section labels are not
+    // repeated here: they come from `enums.article_kind`, `enums.incident_page_type` and `knowledge.incidents.sections`.
+    'search' => [
+        'navigation' => 'Hledání',
+        'title' => 'Hledání ve znalostech',
+        'query_label' => 'Hledaný text',
+        'query_placeholder' => 'Článek, incident, cesta nebo příkaz',
+        'submit' => 'Hledat v znalostech',
+        'reset' => 'Zrušit hledání',
+
+        'filters' => [
+            'kind' => 'Druh',
+            'tags' => 'Štítky',
+            'folder' => 'Složka',
+            'client' => 'Klient',
+            'project' => 'Projekt',
+        ],
+
+        'placeholders' => [
+            'kind' => 'Všechny druhy',
+            'tags' => 'Všechny štítky',
+            'folder' => 'Všechny složky',
+            'client' => 'Všichni klienti',
+            'project' => 'Všechny projekty',
+        ],
+
+        'folder_helper' => 'Včetně podsložek.',
+
+        'help' => [
+            'heading' => 'Jak hledat',
+            'lines' => [
+                'Na diakritice ani velikosti písmen nezáleží: „zlutoucky“ najde „žluťoučký“.',
+                'Stačí začátek slova: „konfig“ najde „konfigurace“. Každé další slovo výsledky zúží.',
+                'Cesty a příkazy se hledají od 3 znaků: „nginx“ najde i /etc/nginx/nginx.conf.',
+                'Incident najdete podle čísla, například INC-0042.',
+                'Archivované články se nehledají. Najdete je a obnovíte v seznamu.',
+            ],
+        ],
+
+        'recent_heading' => 'Naposledy změněné znalosti',
+        'filtered_heading' => 'Znalosti podle filtrů',
+        'count' => '{1} Nalezen :count výsledek|[2,4] Nalezeny :count výsledky|[5,*] Nalezeno :count výsledků',
+        'section_match' => 'Shoda v: :section',
+        'no_folder' => 'Bez složky',
+        'client_sr' => 'Klient',
+        'project_sr' => 'Projekt',
+
+        'notices' => [
+            'short' => 'Krátký dotaz hledá jen začátky slov. Cesty a příkazy se hledají od 3 znaků.',
+            'no_words' => 'Zadejte alespoň jedno slovo nebo číslo.',
+        ],
+
+        'errors' => [
+            'too_long' => 'Hledaný text může mít nejvýše 200 znaků.',
+        ],
+
+        'empty' => [
+            'heading' => 'Nic jsme nenašli',
+            'body' => 'Zkuste kratší začátek slova, uberte některý filtr nebo hledejte podle čísla incidentu. Archivované články se nehledají.',
+            'action' => 'Zrušit hledání',
+        ],
+
+        'library_empty' => [
+            'heading' => 'Zatím tu nejsou žádné znalosti',
+            'body' => 'Založte první článek v Obecných znalostech.',
+            'action' => 'Nový článek',
+        ],
+
+        'error' => 'Hledání se nepodařilo. Zkuste to znovu; pokud problém trvá, zkontrolujte stav systému.',
+    ],
+
 ];
