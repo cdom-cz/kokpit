@@ -221,17 +221,17 @@ it('gives a Partner no Retrospektivy entry', function (): void {
     expect(retrospectiveScreensNavigationLabels())->not->toContain('Retrospektivy');
 });
 
-it('answers a Partner with 403 on the retrospective URLs and shows nothing of it on the Partner project page', function (): void {
+it('answers a Partner with 404 on the retrospective view URL and 403 on the other retrospective URLs and shows nothing of it', function (): void {
     $client = Client::factory()->create();
     $project = retrospectiveScreensProject('PRT', $client, ['client_visible' => true]);
     $retrospective = KnowledgeFixtures::retrospective($project, ['title' => Canary::canary('retrospective_screen'), 'body_md' => Canary::canary('retrospective_body')]);
 
     $urls = [
-        RetrospectiveResource::getUrl('index'),
-        RetrospectiveResource::getUrl('view', ['record' => $retrospective->getKey()]),
-        RetrospectiveResource::getUrl('versions', ['record' => $retrospective->getKey()]),
-        RetrospectiveResource::getUrl('version', ['record' => $retrospective->getKey(), 'version' => 1]),
-        RetrospectiveResource::getUrl('compare', ['record' => $retrospective->getKey()]),
+        'index' => RetrospectiveResource::getUrl('index'),
+        'view' => RetrospectiveResource::getUrl('view', ['record' => $retrospective->getKey()]),
+        'versions' => RetrospectiveResource::getUrl('versions', ['record' => $retrospective->getKey()]),
+        'version' => RetrospectiveResource::getUrl('version', ['record' => $retrospective->getKey(), 'version' => 1]),
+        'compare' => RetrospectiveResource::getUrl('compare', ['record' => $retrospective->getKey()]),
     ];
 
     foreach ($urls as $url) {
@@ -240,8 +240,18 @@ it('answers a Partner with 403 on the retrospective URLs and shows nothing of it
 
     $this->actingAs(Canary::partnerFor($client->getKey()));
 
-    foreach ($urls as $url) {
-        $content = (string) $this->get($url)->assertForbidden()->getContent();
+    foreach ($urls as $name => $url) {
+        $response = $this->get($url);
+
+        // The view screen is on the export path (D-18 as owner-resolved 2026-11-29, PD-23-17): 404 for a non-Admin;
+        // every other retrospective screen keeps the project-wide 403.
+        if ($name === 'view') {
+            $response->assertNotFound();
+        } else {
+            $response->assertForbidden();
+        }
+
+        $content = (string) $response->getContent();
 
         expect($content)->not->toContain(Canary::canary('retrospective_screen'))
             ->and($content)->not->toContain(Canary::canary('retrospective_body'));

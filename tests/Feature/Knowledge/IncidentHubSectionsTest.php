@@ -619,8 +619,9 @@ it('shows no details action on an archived incident', function (): void {
     incidentHubSectionsPage(incidentHubSectionsHub($hub))->assertActionHidden('editDetails');
 });
 
-it('refuses a Partner the hub page and with it the details dialog', function (): void {
+it('answers a Partner 404 on the hub page, so the details dialog can never be opened', function (): void {
     $this->actingAs(Canary::partnerFor(Canary::twoClients()[0]));
 
-    incidentHubSectionsPage($this->hub)->assertForbidden();
+    // The hub is a view screen on the export path (D-18 as owner-resolved 2026-11-29, PD-23-17): 404, not 403.
+    incidentHubSectionsPage($this->hub)->assertNotFound();
 });

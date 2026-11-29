@@ -467,11 +467,27 @@ it('gives the Admin an Incidenty entry', function (): void {
     expect(incidentScreensNavigationLabels())->toContain('Incidenty');
 });
 
-it('gives a Partner with a client no Incidenty entry and no Znalosti group', function (): void {
+it('gives a Partner with a client no Incidenty entry and no Znalosti group, only the one ungrouped Znalosti item of the shared articles', function (): void {
     $this->actingAs(Canary::partnerFor(Canary::twoClients()[0]));
 
-    expect(incidentScreensNavigationLabels())->not->toContain('Incidenty')
-        ->and(incidentScreensNavigationLabels())->not->toContain('Znalosti');
+    // Phase 23 (D-04, PD-23-17): a Partner gets exactly one ungrouped item "Znalosti" (the list of the articles shared
+    // with the client), never the Admin group of knowledge screens and never an incident entry.
+    $groupLabels = [];
+    $itemLabels = [];
+
+    foreach (Filament::getNavigation() as $group) {
+        $groupLabel = $group->getLabel();
+        $groupLabels[] = $groupLabel instanceof Htmlable ? $groupLabel->toHtml() : (string) $groupLabel;
+
+        foreach ($group->getItems() as $item) {
+            $itemLabel = $item->getLabel();
+            $itemLabels[] = $itemLabel instanceof Htmlable ? $itemLabel->toHtml() : (string) $itemLabel;
+        }
+    }
+
+    expect($groupLabels)->not->toContain('Znalosti')
+        ->and($itemLabels)->not->toContain('Incidenty')
+        ->and(array_count_values($itemLabels)['Znalosti'] ?? 0)->toBe(1);
 });
 
 it('gives a Partner without a client no Incidenty entry', function (): void {
@@ -480,7 +496,7 @@ it('gives a Partner without a client no Incidenty entry', function (): void {
     expect(incidentScreensNavigationLabels())->not->toContain('Incidenty');
 });
 
-it('answers a Partner, with and without a client, with 403 on every incident URL while the Admin opens them', function (): void {
+it('answers a Partner, with and without a client, with 404 on the hub URL and 403 on every other incident URL while the Admin opens them', function (): void {
     $urls = incidentScreensUrls(KnowledgeFixtures::incident(['title' => Canary::canary('incident_screen'), 'body_md' => Canary::canary('incident_body')]));
 
     foreach ($urls as $url) {
@@ -490,8 +506,18 @@ it('answers a Partner, with and without a client, with 403 on every incident URL
     foreach ([Canary::partnerFor(Canary::twoClients()[0]), Canary::partnerFor(null)] as $partner) {
         $this->actingAs($partner);
 
-        foreach ($urls as $url) {
-            $content = (string) $this->get($url)->assertForbidden()->getContent();
+        foreach ($urls as $label => $url) {
+            $response = $this->get($url);
+
+            // The hub is the view screen on the export path (D-18 as owner-resolved 2026-11-29, PD-23-17): 404 for a
+            // non-Admin; every other incident screen keeps the project-wide 403.
+            if ($label === 'hub') {
+                $response->assertNotFound();
+            } else {
+                $response->assertForbidden();
+            }
+
+            $content = (string) $response->getContent();
 
             expect($content)->not->toContain(Canary::canary('incident_screen'))
                 ->and($content)->not->toContain(Canary::canary('incident_body'));
