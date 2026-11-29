@@ -13,16 +13,26 @@ use App\Filament\Resources\KnowledgeArticleResource\Pages\ViewKnowledgeArticle;
 use Filament\Facades\Filament;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\Support\Htmlable;
+use Livewire\Livewire;
 use Tests\Support\Canary;
 use Tests\Support\KnowledgeFixtures;
 
 /*
  * The Admin knowledge screens are closed to a Partner (ROADMAP success criterion 5): no Admin navigation group, no
  * Admin entry (the Partner of a client has only the one ungrouped Znalosti item of Phase 23, which opens the Partner
- * screens, not these), and a 403 (not a 404) on the list, the create URL, every view URL (an archived article included) and the
- * edit URL of an active and of an archived article. Each refusal is
+ * screens, not these). A non-Admin gets 404 on the two view URLs (an archived article included), because the view
+ * screen carries the AI copy action and D-18 makes the whole export path answer 404 (owner resolution of 2026-11-29,
+ * decided before any lookup), and 403 on the list, create, edit, versions, version and compare URLs. Each refusal is
  * paired with the Admin opening the same URL, and a guest is sent to the login page. Every text is fictional.
  */
+
+/**
+ * The status a non-Admin gets on a knowledge screen URL: 404 on the two view URLs of the export path, 403 on the rest.
+ */
+function knowledgeScreensRefusalStatus(string $name): int
+{
+    return in_array($name, ['view of an active article', 'view of an archived article'], true) ? 404 : 403;
+}
 
 /**
  * The URLs of the knowledge screens for an active and an archived article.
@@ -157,7 +167,7 @@ it('gives the Admin the Znalosti group with the General knowledge entry', functi
         ->and(knowledgeScreensNavigationLabels())->toContain('Obecné znalosti');
 });
 
-it('answers a Partner with 403 on the list, the create URL and every view, history and compare URL while the Admin opens them', function (): void {
+it('answers a Partner with 404 on the two view URLs and 403 on the list, the create URL and every history, edit and compare URL while the Admin opens them', function (): void {
     $urls = knowledgeScreensUrls();
 
     $this->actingAs(Canary::admin());
@@ -168,8 +178,8 @@ it('answers a Partner with 403 on the list, the create URL and every view, histo
 
     $this->actingAs(Canary::partnerFor(Canary::twoClients()[0]));
 
-    foreach ($urls as $url) {
-        $this->get($url)->assertForbidden();
+    foreach ($urls as $name => $url) {
+        $this->get($url)->assertStatus(knowledgeScreensRefusalStatus($name));
     }
 });
 
@@ -188,14 +198,23 @@ it('answers a Partner with 403 on the edit URL of an archived article too, while
     $this->get($url)->assertNotFound();
 });
 
-it('answers a Partner without a client with 403 on every knowledge URL', function (): void {
+it('answers a Partner without a client with 404 on the two view URLs and 403 on every other knowledge URL', function (): void {
     $urls = knowledgeScreensUrls();
 
     $this->actingAs(Canary::partnerFor(null));
 
-    foreach ($urls as $url) {
-        $this->get($url)->assertForbidden();
+    foreach ($urls as $name => $url) {
+        $this->get($url)->assertStatus(knowledgeScreensRefusalStatus($name));
     }
+});
+
+it('answers a user without a role with 404 on the two view URLs', function (): void {
+    $urls = knowledgeScreensUrls();
+
+    $this->actingAs(Canary::userWithoutRole(null));
+
+    $this->get($urls['view of an active article'])->assertNotFound();
+    $this->get($urls['view of an archived article'])->assertNotFound();
 });
 
 it('sends a guest to the login page from every knowledge URL', function (): void {
@@ -204,16 +223,77 @@ it('sends a guest to the login page from every knowledge URL', function (): void
     }
 });
 
-it('shows a Partner no text of an article even when asking for the view URL of the article of the own client', function (): void {
+it('shows a Partner no text of an article even when asking for the view URL of an unshared or a shared article of the own client, which answers 404', function (): void {
     [$clientA] = Canary::twoClients();
-    $article = KnowledgeFixtures::article(['title' => Canary::canary('knowledge_screen'), 'body_md' => Canary::canary('knowledge_body'), 'client_id' => $clientA]);
+    $unshared = KnowledgeFixtures::article(['title' => Canary::canary('knowledge_screen'), 'body_md' => Canary::canary('knowledge_body'), 'client_id' => $clientA]);
+    $shared = KnowledgeFixtures::shared($clientA, ['title' => Canary::canary('knowledge_shared_screen'), 'body_md' => Canary::canary('knowledge_shared_body')]);
 
     $this->actingAs(Canary::partnerFor($clientA));
 
-    $content = (string) $this->get(KnowledgeArticleResource::getUrl('view', ['record' => $article->getKey()]))->assertForbidden()->getContent();
+    foreach ([$unshared, $shared] as $article) {
+        $content = (string) $this->get(KnowledgeArticleResource::getUrl('view', ['record' => $article->getKey()]))->assertNotFound()->getContent();
 
-    expect($content)->not->toContain(Canary::canary('knowledge_screen'))
-        ->and($content)->not->toContain(Canary::canary('knowledge_body'));
+        expect($content)->not->toContain(Canary::canary('knowledge_screen'))
+            ->and($content)->not->toContain(Canary::canary('knowledge_body'))
+            ->and($content)->not->toContain(Canary::canary('knowledge_shared_screen'))
+            ->and($content)->not->toContain(Canary::canary('knowledge_shared_body'));
+    }
+});
+
+it('answers a Partner with the same 404 on the view URL of a shared, an unshared and an unknown article, before any lookup', function (): void {
+    [$clientA] = Canary::twoClients();
+    $shared = KnowledgeFixtures::shared($clientA, ['title' => 'Example shared article']);
+    $unshared = KnowledgeFixtures::article(['title' => 'Example unshared article', 'client_id' => $clientA]);
+
+    $this->actingAs(Canary::partnerFor($clientA));
+
+    foreach ([(string) $shared->getKey(), (string) $unshared->getKey(), '00000000-0000-7000-8000-000000000000'] as $id) {
+        $this->get(KnowledgeArticleResource::getUrl('view', ['record' => $id]))->assertNotFound();
+    }
+});
+
+it('answers a Livewire mount of the article view screen by a Partner with 404 for a shared, an unshared and an unknown id', function (): void {
+    [$clientA] = Canary::twoClients();
+    $shared = KnowledgeFixtures::shared($clientA, ['title' => 'Example shared article']);
+    $unshared = KnowledgeFixtures::article(['title' => 'Example unshared article', 'client_id' => $clientA]);
+
+    $this->actingAs(Canary::partnerFor($clientA));
+
+    foreach ([(string) $shared->getKey(), (string) $unshared->getKey(), '00000000-0000-7000-8000-000000000000'] as $id) {
+        Livewire::test(ViewKnowledgeArticle::class, ['record' => $id])->assertNotFound();
+    }
+});
+
+it('answers a snapshot the Admin rendered, replayed by a Partner as a refresh or as a mount of the AI copy action, with 404 and no export text', function (): void {
+    [$clientA] = Canary::twoClients();
+    $shared = KnowledgeFixtures::shared($clientA, ['title' => 'Example shared article', 'body_md' => 'Example shared body']);
+
+    $admin = Canary::admin();
+
+    $this->actingAs($admin);
+
+    // Control: the Admin mounts the action and gets the export.
+    Livewire::test(ViewKnowledgeArticle::class, ['record' => $shared->getRouteKey()])
+        ->assertActionVisible('copyMarkdownForAi')
+        ->mountAction('copyMarkdownForAi')
+        ->assertActionMounted('copyMarkdownForAi');
+
+    foreach ([Canary::partnerFor($clientA), Canary::partnerFor(null), Canary::userWithoutRole(null)] as $user) {
+        $this->actingAs($admin);
+        $component = Livewire::test(ViewKnowledgeArticle::class, ['record' => $shared->getRouteKey()]);
+
+        $this->actingAs($user);
+
+        // A refused request carries no rendered html, so nothing of the export can reach the response.
+        $component->call('$refresh')->assertNotFound()->assertDontSee('article_id:')->assertDontSee('Example shared body');
+
+        $this->actingAs($admin);
+        $component = Livewire::test(ViewKnowledgeArticle::class, ['record' => $shared->getRouteKey()]);
+
+        $this->actingAs($user);
+
+        $component->mountAction('copyMarkdownForAi')->assertNotFound()->assertDontSee('article_id:')->assertDontSee('Example shared body');
+    }
 });
 
 it('shows a Partner no text of an article on its versions, version and compare URLs, even for the own client', function (): void {
