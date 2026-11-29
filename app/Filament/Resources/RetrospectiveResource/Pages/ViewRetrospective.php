@@ -56,7 +56,7 @@ final class ViewRetrospective extends ViewKnowledgeArticle
     }
 
     /**
-     * Edit first, then archive and restore (R-21-12-3, R-21-15-4). An archived retrospective has no edit button.
+     * Edit first, then the AI copy action, then archive and restore (R-21-12-3, R-21-15-4, R-23-07-5). An archived retrospective has no edit button.
      *
      * @return array<Action>
      */
@@ -64,6 +64,7 @@ final class ViewRetrospective extends ViewKnowledgeArticle
     {
         return [
             RetrospectiveResource::editAction(EditAction::make())->color('primary'),
+            RetrospectiveResource::copyMarkdownForAiAction(),
             RetrospectiveResource::archiveAction(),
             RetrospectiveResource::restoreAction(),
         ];

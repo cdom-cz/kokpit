@@ -3,14 +3,26 @@
 declare(strict_types=1);
 
 use App\Domain\Clients\Models\Client;
+use App\Domain\Knowledge\Enums\IncidentPageType;
 use App\Domain\Knowledge\Export\ArticleMarkdownExport;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
+use App\Domain\Projects\Actions\CreateProject;
+use App\Domain\Projects\Models\Project;
 use App\Domain\Shared\Auth\PartnerContext;
+use App\Filament\Resources\IncidentPageResource\Pages\ViewIncidentPage;
+use App\Filament\Resources\IncidentResource\Pages\ViewIncident;
+use App\Filament\Resources\KnowledgeArticleResource;
 use App\Filament\Resources\KnowledgeArticleResource\Pages\ViewKnowledgeArticle;
+use App\Filament\Resources\RetrospectiveResource;
+use App\Filament\Resources\RetrospectiveResource\Pages\ViewRetrospective;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
+use Filament\Notifications\Notification;
+use Filament\Schemas\Schema;
+use Filament\Support\Exceptions\Halt;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Yaml\Yaml;
 use Tests\Support\Canary;
 use Tests\Support\KnowledgeFixtures;
@@ -158,4 +170,122 @@ it('keeps symfony/yaml as a production requirement at a locked version', functio
         ->and($composer['require-dev'])->not->toHaveKey('symfony/yaml')
         ->and($locked)->not->toBeNull()
         ->and($locked['version'])->toStartWith('v8.');
+});
+
+it('offers the action on the view screens of an incident hub, an incident sub-page and a retrospective, each filled with the export', function (): void {
+    $hub = KnowledgeFixtures::incident(['title' => 'Výpadek platební brány']);
+    $page = KnowledgeFixtures::incidentPage($hub, IncidentPageType::Runbook, ['title' => 'Postup obnovy']);
+    $client = copyMarkdownForAiClient();
+    $project = copyMarkdownForAiSystem(static fn (): Project => app(CreateProject::class)->handle($client, [
+        'name' => 'Obnova e-shopu',
+        'key' => 'CPY',
+        'billing_type' => 'hourly',
+        'estimate_hours' => '4',
+    ]));
+    $retrospective = KnowledgeFixtures::retrospective($project, ['title' => 'Zpětný pohled na obnovu']);
+
+    $cases = [
+        [ViewIncident::class, $hub, ['edit', 'editDetails', 'copyMarkdownForAi', 'archive']],
+        [ViewIncidentPage::class, $page, ['edit', 'copyMarkdownForAi', 'archive']],
+        [ViewRetrospective::class, $retrospective, ['edit', 'copyMarkdownForAi', 'archive']],
+    ];
+
+    foreach ($cases as [$screen, $article, $header]) {
+        $expected = app(ArticleMarkdownExport::class)->handle($this->admin, (string) $article->getKey());
+
+        $component = Livewire::test($screen, ['record' => $article->getKey()]);
+
+        expect(copyMarkdownForAiHeader($component))->toBe($header);
+
+        $component
+            ->assertActionVisible('copyMarkdownForAi')
+            ->mountAction('copyMarkdownForAi')
+            ->assertActionMounted('copyMarkdownForAi')
+            ->assertActionDataSet(['markdown' => $expected]);
+    }
+});
+
+it('shows the action disabled with its reason for a sensitive article and never mounts it or puts the export into the page', function (): void {
+    $article = copyMarkdownForAiArticle(['title' => 'Přístupové údaje', 'sensitive' => true]);
+
+    $component = Livewire::test(ViewKnowledgeArticle::class, ['record' => $article->getRouteKey()])
+        ->assertActionVisible('copyMarkdownForAi')
+        ->assertActionDisabled('copyMarkdownForAi')
+        ->mountAction('copyMarkdownForAi')
+        ->assertActionNotMounted('copyMarkdownForAi')
+        ->assertDontSee('article_id:');
+
+    $action = KnowledgeArticleResource::copyMarkdownForAiAction()->record($article);
+
+    expect($component->instance()->mountedActions)->toBe([])
+        ->and($action->getTooltip())->toBe('Citlivé články se do exportů pro AI nezařazují.')
+        ->and(KnowledgeArticleResource::copyMarkdownForAiAction()->record(copyMarkdownForAiArticle())->getTooltip())->toBeNull();
+});
+
+it('sends the danger notification and opens no modal when the article became sensitive after the page rendered', function (): void {
+    $article = copyMarkdownForAiArticle(['title' => 'Obnova databáze po výpadku']);
+    $page = Livewire::test(ViewKnowledgeArticle::class, ['record' => $article->getRouteKey()]);
+
+    // The screen holds this instance: not sensitive, so the action is offered and runs.
+    $stale = copyMarkdownForAiSystem(static fn (): KnowledgeArticle => KnowledgeArticle::query()->findOrFail($article->getKey()));
+
+    copyMarkdownForAiSystem(static function () use ($article): void {
+        KnowledgeArticle::query()->whereKey($article->getKey())->firstOrFail()->forceFill(['sensitive' => true])->save();
+    });
+
+    $action = KnowledgeArticleResource::copyMarkdownForAiAction()->livewire($page->instance())->record($stale);
+    $schema = Schema::make($page->instance());
+
+    expect(fn () => $action->mount(['schema' => $schema, 'form' => $schema]))->toThrow(Halt::class);
+
+    Notification::assertNotified('Export není možný');
+});
+
+it('exports an archived article for the Admin', function (): void {
+    $article = copyMarkdownForAiArticle(['title' => 'Archivovaný článek']);
+    $expected = app(ArticleMarkdownExport::class)->handle($this->admin, (string) $article->getKey());
+
+    copyMarkdownForAiSystem(static function () use ($article): void {
+        KnowledgeArticle::query()->whereKey($article->getKey())->firstOrFail()->delete();
+    });
+
+    Livewire::test(ViewKnowledgeArticle::class, ['record' => $article->getRouteKey()])
+        ->assertActionVisible('copyMarkdownForAi')
+        ->mountAction('copyMarkdownForAi')
+        ->assertActionDataSet(['markdown' => $expected]);
+});
+
+it('does not offer the action to a Partner, a Partner without a client or a user without a role', function (): void {
+    $client = copyMarkdownForAiClient();
+    $article = copyMarkdownForAiArticle(['client_id' => $client->getKey()]);
+
+    foreach ([Canary::partnerFor($client->getKey()), Canary::partnerFor(null), Canary::userWithoutRole(null)] as $user) {
+        $this->actingAs($user);
+
+        expect(KnowledgeArticleResource::copyMarkdownForAiAction()->record($article)->isVisible())->toBeFalse()
+            ->and(RetrospectiveResource::copyMarkdownForAiAction()->record($article)->isVisible())->toBeFalse();
+    }
+});
+
+it('aborts the fill with 404 for every non-Admin, a forged mount included', function (): void {
+    $client = copyMarkdownForAiClient();
+    $article = copyMarkdownForAiArticle(['client_id' => $client->getKey()]);
+    $page = Livewire::test(ViewKnowledgeArticle::class, ['record' => $article->getRouteKey()]);
+    $schema = Schema::make($page->instance());
+
+    foreach ([Canary::partnerFor($client->getKey()), Canary::partnerFor(null), Canary::userWithoutRole(null)] as $user) {
+        $this->actingAs($user);
+
+        $action = KnowledgeArticleResource::copyMarkdownForAiAction()->livewire($page->instance())->record($article);
+
+        expect(fn () => $action->mount(['schema' => $schema, 'form' => $schema]))->toThrow(NotFoundHttpException::class);
+    }
+});
+
+it('has a Czech text for every key of the modal', function (): void {
+    foreach (['action', 'heading', 'description', 'label', 'copy', 'copied', 'close', 'disabled_tooltip', 'refused_title', 'refused_body'] as $key) {
+        $full = 'knowledge.export.'.$key;
+
+        expect(__($full))->toBeString()->not->toBe($full)->not->toBe('');
+    }
 });
