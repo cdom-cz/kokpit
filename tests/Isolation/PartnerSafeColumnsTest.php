@@ -273,3 +273,67 @@ it('has no cash_receipts column whose name looks like a rate, an internal note, 
 
     expect($suspicious)->toBe([], 'Admin-only attributes (a reason, a causer, an internal note) belong in the Admin-only activity log or an Admin-only table, not in the Partner-readable cash_receipts table.');
 });
+
+/*
+ * Since Phase 23 a Partner reads the row of a shared general article of the own client and the rows of its images
+ * (D-09, D-11), so the column lists of both tables are pinned, sorted, and a new column needs a reviewed decision.
+ * The lists come from the migrations 2026_11_25_000100, 2026_11_26_000100, 2026_11_28_000100, 2026_11_29_000100 and
+ * 2026_11_29_000200 (the articles) and 2026_11_27_000100 (the images). The Partner screens select only the title,
+ * the change date and the project, and render the body; the other columns are never put on a Partner screen.
+ */
+
+it('pins the Partner-readable column list of the knowledge_articles table', function (): void {
+    $columns = Schema::getColumnListing('knowledge_articles');
+    sort($columns, SORT_STRING);
+
+    expect($columns)->toBe([
+        'affected_system',
+        'body_md',
+        'client_id',
+        'client_visible',
+        'created_at',
+        'deleted_at',
+        'edited_at',
+        'folder_id',
+        'id',
+        'incident_number',
+        'incident_status',
+        'kind',
+        'occurred_at',
+        'occurred_timezone',
+        'page_type',
+        'parent_id',
+        'parent_kind',
+        'project_id',
+        'redaction_no',
+        'search_actions',
+        'search_causes',
+        'search_follow_ups',
+        'search_timeline',
+        'search_vector',
+        'sensitive',
+        'severity',
+        'title',
+        'updated_at',
+        'version_no',
+    ], 'A Partner reads the row of an article that is shared with the own client. Put Admin-only attributes into an Admin-only table; extend this list only after reviewing that a Partner may read the new column of a shared article.');
+});
+
+it('pins the Partner-readable column list of the knowledge_article_images table', function (): void {
+    $columns = Schema::getColumnListing('knowledge_article_images');
+    sort($columns, SORT_STRING);
+
+    expect($columns)->toBe([
+        'article_id',
+        'created_at',
+        'file_name',
+        'height',
+        'id',
+        'mime_type',
+        'orphaned_at',
+        'sha256',
+        'size_bytes',
+        'uploaded_by',
+        'width',
+    ], 'A Partner reads the rows of the images of an article that is shared with the own client. Put Admin-only attributes into an Admin-only table; extend this list only after reviewing that a Partner may read the new column of an image of a shared article.');
+});

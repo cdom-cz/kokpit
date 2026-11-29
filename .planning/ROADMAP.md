@@ -260,7 +260,7 @@ Plans:
   2. A Partner sees a flat, read-only list of the shared articles of their own client, without folders, tags, versions or edit actions, and can open each one including its images; an article linked to a project appears only while that project is also visible to the client
   3. The Partner audit, extended with knowledge canaries for every visibility state, passes and proves that a Partner never sees a sensitive or unshared article, an incident, sub-page or retrospective, any version history, or another client's article through any screen, search, image, route or component
   4. Every non-sensitive article has a canonical AI-readable export of YAML front matter with its metadata followed by the original Markdown body unchanged, and the Copy as Markdown for AI action copies exactly that text
-  5. A sensitive article is left out of every export: it offers no AI export and no Copy as Markdown for AI action, and requesting its export directly is refused
+  5. A sensitive article is left out of every export: its AI export and its Copy as Markdown for AI action cannot be run (the action stays visible but disabled, D-17), and requesting its export directly is refused
 **Plans:** 10 plans (5 waves; no migration in this phase; every Pest, PHPStan and Composer license run happens through DDEV after the merge of its wave into the HEAD branch, one process at a time, never `--parallel`)
 
 Plans:

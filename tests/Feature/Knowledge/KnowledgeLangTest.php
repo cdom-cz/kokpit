@@ -662,3 +662,134 @@ it('fills the placeholders of the Phase 21 strings', function (): void {
         ->toBe('Token GitHub — sekce „Co se povedlo“, řádek 2')
         ->and(__('knowledge.overview.over', ['time' => '2 h']))->toBe('o 2 h více');
 });
+
+/*
+ * Phase 23 (sharing with a client, the AI export and the Partner screens): the copy contract of plan 23-02 (R-23-02-6).
+ * The groups `sharing`, `export` and `partner` are pinned key by key, so a drifting text, a new key or a missing key
+ * fails here. The Partner group names no version, folder, tag, kind, author or sensitivity (PD-23-13), and no string of
+ * the three groups names a change of kind (PD-23-1).
+ */
+
+/**
+ * Every key of the three groups of Phase 23 with its agreed Czech text.
+ *
+ * @return array<string, string>
+ */
+function phase23KnowledgeCopy(): array
+{
+    return [
+        'sharing.share_action' => 'Sdílet s klientem',
+        'sharing.share_heading' => 'Sdílet článek s klientem?',
+        'sharing.share_description' => 'Partner klienta :client uvidí tento článek tak, jak je teď, i po každé další úpravě, bez dalšího schvalování. Zobrazí se mu i obrázky v článku.',
+        'sharing.share_submit' => 'Sdílet článek',
+        'sharing.shared' => 'Článek je sdílený s klientem',
+        'sharing.share_failed_title' => 'Sdílení se nepodařilo zapnout',
+        'sharing.share_failed_body' => 'Článek už nesplňuje podmínky sdílení: musí to být obecný článek propojený s klientem a nesmí být citlivý.',
+        'sharing.stop_action' => 'Ukončit sdílení',
+        'sharing.stop_heading' => 'Ukončit sdílení článku?',
+        'sharing.stop_description' => 'Partner klienta :client článek přestane vidět. Sdílení můžete kdykoli zapnout znovu.',
+        'sharing.stop_submit' => 'Ukončit sdílení',
+        'sharing.stopped' => 'Sdílení článku bylo ukončeno',
+        'sharing.badge' => 'Sdíleno s klientem',
+        'sharing.column' => 'Sdíleno',
+        'sharing.column_tooltip' => 'Sdíleno s klientem',
+        'sharing.helper_sensitive' => 'Článek je sdílený s klientem. Označením jako citlivý se sdílení ukončí.',
+        'sharing.helper_client' => 'Článek je sdílený s klientem. Změna nebo odebrání klienta sdílení ukončí.',
+        'sharing.withdrawn_title' => 'Sdílení článku bylo ukončeno',
+        'sharing.withdrawn_sensitive' => 'Článek je označený jako citlivý, citlivý článek nejde sdílet s klientem.',
+        'sharing.withdrawn_client' => 'Článek už není propojený s tímto klientem. Sdílení se nepřenáší na jiného klienta.',
+        'sharing.archive_description' => 'Archivovaný článek zmizí ze seznamu, ale zůstane uložený i s historií. Půjde ho obnovit. Klient ho po archivaci přestane vidět.',
+        'sharing.restore_heading' => 'Obnovit článek?',
+        'sharing.restore_description' => 'Článek byl sdílený s klientem. Po obnovení ho Partner klienta hned zase uvidí. Sdílení pak můžete ukončit na obrazovce článku.',
+
+        'export.action' => 'Kopírovat jako Markdown pro AI',
+        'export.heading' => 'Markdown pro AI',
+        'export.description' => 'Text článku s metadaty v záhlaví ve formátu YAML, připravený k vložení do AI nástroje. Obrázky jsou v textu jen odkazy, jejich obsah se nekopíruje.',
+        'export.label' => 'Markdown s metadaty',
+        'export.copy' => 'Kopírovat',
+        'export.copied' => 'Markdown je zkopírovaný do schránky',
+        'export.close' => 'Zavřít',
+        'export.disabled_tooltip' => 'Citlivé články se do exportů pro AI nezařazují.',
+        'export.refused_title' => 'Export není možný',
+        'export.refused_body' => 'Citlivý článek se do exportu pro AI nezařazuje.',
+
+        'partner.navigation' => 'Znalosti',
+        'partner.model_label' => 'Článek',
+        'partner.plural_model_label' => 'Znalosti',
+        'partner.columns.title' => 'Název',
+        'partner.columns.project' => 'Projekt',
+        'partner.columns.edited_at' => 'Změněno',
+        'partner.empty_value' => '—',
+        'partner.filter.title' => 'Název',
+        'partner.filter.placeholder' => 'Část názvu',
+        'partner.meta.changed' => 'Změněno :date',
+        'partner.meta.project' => 'Projekt: :project',
+        'partner.empty.heading' => 'Zatím tu nejsou žádné sdílené znalosti',
+        'partner.empty.body' => 'Články, které pro vás správce zpřístupní, se objeví tady.',
+        'partner.empty_filtered.heading' => 'Žádný článek neodpovídá filtru',
+        'partner.empty_filtered.body' => 'Zkuste kratší část názvu.',
+        'partner.empty_filtered.action' => 'Zrušit filtr',
+        'partner.load_failed.heading' => 'Stránku se nepodařilo načíst',
+        'partner.load_failed.body' => 'Na naší straně nastala chyba. Zkuste stránku načíst znovu. Pokud se to opakuje, dejte vědět správci.',
+        'partner.load_failed.retry' => 'Zkusit znovu',
+    ];
+}
+
+dataset('phase 23 copy', fn (): array => array_map(
+    static fn (string $key, string $text): array => ['knowledge.'.$key, $text],
+    array_keys(phase23KnowledgeCopy()),
+    phase23KnowledgeCopy(),
+));
+
+it('resolves every Phase 23 key to its agreed Czech wording', function (string $key, string $text): void {
+    expect(__($key))->toBe($text);
+})->with('phase 23 copy');
+
+it('holds exactly the keys of the Phase 23 dataset in the sharing, export and partner groups, no more and no fewer', function (): void {
+    $strings = require lang_path('cs/knowledge.php');
+    $actual = [];
+
+    foreach (['sharing', 'export', 'partner'] as $group) {
+        foreach (array_keys(Arr::dot($strings[$group])) as $key) {
+            $actual[] = $group.'.'.$key;
+        }
+    }
+
+    $expected = array_keys(phase23KnowledgeCopy());
+
+    sort($actual, SORT_STRING);
+    sort($expected, SORT_STRING);
+
+    expect($actual)->toBe($expected);
+});
+
+it('leaves no Phase 23 string empty or equal to its key', function (string $key, string $text): void {
+    expect(__($key))->not->toBe('')->and(__($key))->not->toBe($key)->and(trim($text))->not->toBe('');
+})->with('phase 23 copy');
+
+it('names no version, folder, tag, kind, author or sensitivity in any Partner string', function (): void {
+    foreach (phase23KnowledgeCopy() as $key => $text) {
+        if (! str_starts_with($key, 'partner.')) {
+            continue;
+        }
+
+        expect(preg_match('/verz|složk|štítk|druh|autor|citliv/iu', __('knowledge.'.$key)))->toBe(0, "knowledge.{$key} must not name an internal of the article");
+    }
+});
+
+it('fills the placeholders of the Phase 23 strings', function (): void {
+    $share = __('knowledge.sharing.share_description', ['client' => 'Example client']);
+    $stop = __('knowledge.sharing.stop_description', ['client' => 'Example client']);
+
+    expect($share)->toContain('Partner klienta Example client uvidí')->and($share)->not->toContain(':client')
+        ->and($stop)->toContain('Partner klienta Example client článek')->and($stop)->not->toContain(':client')
+        ->and(__('knowledge.partner.meta.changed', ['date' => '29. 11. 2026']))->toBe('Změněno 29. 11. 2026')
+        ->and(__('knowledge.partner.meta.project', ['project' => 'Example project']))->toBe('Projekt: Example project');
+});
+
+it('has no Phase 23 key or string that names a change of kind', function (): void {
+    foreach (phase23KnowledgeCopy() as $key => $text) {
+        expect(str_contains($key, 'kind'))->toBeFalse("the key {$key} must not name a kind")
+            ->and(preg_match('/druh|změn\w*\s+typ|\bkind\b/iu', __('knowledge.'.$key)))->toBe(0, "knowledge.{$key} must not name a change of kind");
+    }
+});
