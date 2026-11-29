@@ -152,6 +152,11 @@ final class KnowledgeSearchPage extends Page
      */
     public function mount(): void
     {
+        // Livewire reads `?q=42` of an untyped URL property as the integer 42, which the parser would take for no text.
+        if (is_int($this->q)) {
+            $this->q = (string) $this->q;
+        }
+
         $filters = $this->filters();
         $this->writeFilters($filters);
 
@@ -367,7 +372,9 @@ final class KnowledgeSearchPage extends Page
         $this->filterData = SearchFilters::fromInput($this->filterData ?? [])->toUrl();
 
         $state = $this->form->getState();
-        $filters = SearchFilters::fromInput($this->filtersForm->getState());
+        // The draft was sanitised above, so it is read directly: the Select state of the form drops a multiple
+        // Select on its first read after the draft was replaced.
+        $filters = SearchFilters::fromInput($this->filterData);
 
         $this->writeFilters($filters);
         $this->q = SearchQuery::parse($state['q'] ?? '', $filters->kinds)->text;

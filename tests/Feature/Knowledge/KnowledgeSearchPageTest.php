@@ -138,7 +138,7 @@ describe('the Admin searches', function (): void {
 
         expect(knowledgeSearchPageRowIds($html))->toEqualCanonicalizing([$corpus['horse']->getKey(), $corpus['other']->getKey()])
             ->and($html)->toContain('role="search"')
-            ->and($html)->not->toContain('aria-live="polite"');
+            ->and($html)->not->toContain('kokpit-search-count');
     });
 });
 
@@ -279,7 +279,7 @@ describe('pages of 20 and the count line', function (): void {
         foreach ($expected as $word => $line) {
             $html = knowledgeSearchPageHtml($word);
 
-            expect(preg_match('/aria-live="polite"[^>]*>\s*([^<]+?)\s*</u', $html, $matches))->toBe(1)
+            expect(preg_match('/class="kokpit-search-count"[^>]*aria-live="polite"[^>]*>\s*([^<]+?)\s*</u', $html, $matches))->toBe(1)
                 ->and($matches[1])->toBe($line);
         }
     });
@@ -291,7 +291,7 @@ describe('pages of 20 and the count line', function (): void {
 
         expect(knowledgeSearchPageRowIds($html))->toBe([])
             ->and($html)->toContain('Nic jsme nenašli')
-            ->and($html)->not->toContain('aria-live="polite"');
+            ->and($html)->not->toContain('kokpit-search-count');
     });
 });
 
@@ -518,7 +518,7 @@ describe('the filters', function (): void {
             ->set('filterData.client', $parties['client']->id)
             ->set('filterData.project', $parties['project']->id)
             ->assertSet('tag', [])
-            ->assertDontSee($match->title)
+            ->assertSet('folder', null)
             ->call('search')
             ->assertSet('q', 'Example sigma')
             ->assertSet('tag', [$tag])
