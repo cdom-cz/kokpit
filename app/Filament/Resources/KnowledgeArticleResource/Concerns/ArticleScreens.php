@@ -9,7 +9,9 @@ use App\Domain\Identity\Models\User;
 use App\Domain\Knowledge\Actions\ArchiveArticle;
 use App\Domain\Knowledge\Actions\ArticleClassification;
 use App\Domain\Knowledge\Actions\RestoreArticle;
+use App\Domain\Knowledge\Actions\ShareArticle;
 use App\Domain\Knowledge\Exceptions\RetrospectiveAlreadyLive;
+use App\Domain\Knowledge\Exceptions\SharingNotAllowed;
 use App\Domain\Knowledge\Guard\Severity;
 use App\Domain\Knowledge\Images\ImagePipeline;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
@@ -40,8 +42,10 @@ use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Components\View;
+use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\HtmlString;
 use InvalidArgumentException;
@@ -408,6 +412,69 @@ trait ArticleScreens
             ->tooltip(__('knowledge.actions.edit'))
             ->url(static fn (Model $record): string => static::getUrl('edit', ['record' => $record]))
             ->hidden(static fn (Model $record): bool => $record instanceof KnowledgeArticle && $record->trashed());
+    }
+
+    /**
+     * The share action of the view header (SHARE-01, D-01 to D-03): a confirmation that names the client, then the one
+     * write path of the sharing, outside SaveArticle. It is offered only while ShareArticle::canBeShared() holds (a
+     * general article with a client link, not sensitive, not archived) and the flag is still off, and only to an
+     * account that may open this resource (the Admin). The Action rechecks everything on the locked row: an article
+     * that stopped qualifying meanwhile is refused with a notification that names no title, client or id.
+     */
+    public static function shareAction(): Action
+    {
+        return Action::make('shareWithClient')
+            ->label(__('knowledge.sharing.share_action'))
+            ->icon(Heroicon::OutlinedShare)
+            ->color('gray')
+            ->requiresConfirmation()
+            ->modalWidth(Width::Large)
+            ->modalIcon(Heroicon::OutlinedShare)
+            ->modalHeading(__('knowledge.sharing.share_heading'))
+            ->modalDescription(static fn (Model $record): string => trans()->string('knowledge.sharing.share_description', [
+                'client' => static::sharingClientName($record),
+            ]))
+            ->modalSubmitActionLabel(__('knowledge.sharing.share_submit'))
+            ->successNotificationTitle(__('knowledge.sharing.shared'))
+            ->visible(static fn (Model $record): bool => $record instanceof KnowledgeArticle
+                && static::canAccess()
+                && ! $record->client_visible
+                && ShareArticle::canBeShared($record))
+            ->action(static function (Model $record, Action $action): void {
+                assert($record instanceof KnowledgeArticle);
+
+                try {
+                    app(ShareArticle::class)->handle(static::actor(), $record);
+                } catch (SharingNotAllowed|ModelNotFoundException) {
+                    // The article stopped qualifying between the render and the confirmation: nothing was written.
+                    Notification::make()
+                        ->danger()
+                        ->title(trans()->string('knowledge.sharing.share_failed_title'))
+                        ->body(trans()->string('knowledge.sharing.share_failed_body'))
+                        ->send();
+
+                    $action->cancel();
+
+                    return;
+                }
+
+                $action->success();
+            });
+    }
+
+    /**
+     * The name of the client an article is linked to, as the dialogs of the share switch name it. An archived client
+     * keeps its name; an article without a client has none.
+     */
+    protected static function sharingClientName(Model $record): string
+    {
+        if (! $record instanceof KnowledgeArticle || $record->client_id === null) {
+            return '';
+        }
+
+        $name = Client::query()->withTrashed()->whereKey($record->client_id)->value('name');
+
+        return is_string($name) ? $name : '';
     }
 
     /**
