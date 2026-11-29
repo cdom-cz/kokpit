@@ -40,6 +40,8 @@ use App\Domain\Knowledge\Models\KnowledgeArticleVersionImage;
 use App\Domain\Knowledge\Models\KnowledgeFolder;
 use App\Domain\Knowledge\Models\KnowledgeVersionRedaction;
 use App\Domain\Knowledge\Models\RetrospectiveTimeOverview;
+use App\Domain\Knowledge\Policies\KnowledgeArticleImagePolicy;
+use App\Domain\Knowledge\Policies\KnowledgeArticlePolicy;
 use App\Domain\Payments\Models\CardPayment;
 use App\Domain\Payments\Models\PaymentLink;
 use App\Domain\Projects\Models\Project;
@@ -160,9 +162,9 @@ final class AccessServiceProvider extends ServiceProvider
         // second Admin away from it.
         Gate::policy(DocumentArchive::class, AdminOnlyPolicy::class);
 
-        // Knowledge articles, their versions and folders are the Admin's internal notes: a Partner is granted
-        // nothing until Phase 23 replaces the article policy for shared articles.
-        Gate::policy(KnowledgeArticle::class, AdminOnlyPolicy::class);
+        // A Partner reads the shared general articles of the own client (Phase 23, D-10); every other ability stays
+        // with the Admin. Versions and folders are the Admin's internal notes: a Partner is granted nothing.
+        Gate::policy(KnowledgeArticle::class, KnowledgeArticlePolicy::class);
         Gate::policy(KnowledgeArticleVersion::class, AdminOnlyPolicy::class);
         Gate::policy(KnowledgeFolder::class, AdminOnlyPolicy::class);
 
@@ -170,9 +172,10 @@ final class AccessServiceProvider extends ServiceProvider
         // the Admin's alone: a Partner can never read, create, change or delete one (Phase 19, OD-1).
         Gate::policy(KnowledgeVersionRedaction::class, AdminOnlyPolicy::class);
 
-        // The images of the knowledge articles and the index of which stored version references which image are the
-        // Admin's alone until Phase 23: a Partner can never read, create, change or delete one (Phase 20, D-10).
-        Gate::policy(KnowledgeArticleImage::class, AdminOnlyPolicy::class);
+        // A Partner reads the images of the shared articles of the own client (Phase 23, D-11); every other ability
+        // stays with the Admin. The index of which stored version references which image is the Admin's alone: a
+        // Partner can never read, create, change or delete one (Phase 20, D-10).
+        Gate::policy(KnowledgeArticleImage::class, KnowledgeArticleImagePolicy::class);
         Gate::policy(KnowledgeArticleVersionImage::class, AdminOnlyPolicy::class);
 
         // The structured parts of an incident (causes, timeline, actions, follow-ups) and the stored time overview

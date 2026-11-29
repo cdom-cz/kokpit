@@ -72,6 +72,23 @@ final class KnowledgeFixtures
     }
 
     /**
+     * A shared article of a client (Phase 23): `article()` with the client set and `client_visible` true. The database
+     * demands three things of a shared row, so the defaults satisfy all of them: a client (the CHECK on `client_id`),
+     * kind general and not sensitive. A test of a state the CHECKs forbid (a shared sensitive or incident row) cannot
+     * write it through this helper, it writes the row unshared. The given attributes win.
+     *
+     * @param  array<string, mixed>  $attributes  column overrides, written with forceFill
+     */
+    public static function shared(string $clientId, array $attributes = [], ?User $author = null): KnowledgeArticle
+    {
+        return self::article([
+            'client_id' => $clientId,
+            'client_visible' => true,
+            ...$attributes,
+        ], $author);
+    }
+
+    /**
      * The attributes of an incident row completed with the six incident columns the database requires (fictional
      * values); every attribute the caller gave wins. The number comes from the real sequence, so a fixture incident
      * never collides with one created through SaveArticle. Any other kind is returned unchanged. Must run inside a
