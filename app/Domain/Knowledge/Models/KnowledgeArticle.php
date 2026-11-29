@@ -12,11 +12,13 @@ use App\Domain\Knowledge\Enums\IncidentPageType;
 use App\Domain\Knowledge\Enums\IncidentSeverity;
 use App\Domain\Knowledge\Enums\IncidentStatus;
 use App\Domain\Projects\Models\Project;
-use App\Domain\Shared\Auth\DeniesPartners;
+use App\Domain\Shared\Auth\IsolatesPartners;
 use App\Domain\Shared\Auth\PartnerIsolated;
 use App\Domain\Shared\Models\KokpitModel;
 use ArrayAccess;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -27,8 +29,12 @@ use Spatie\Tags\HasTags;
  * retrospective. The row holds the title and the Markdown body of the current version; every version,
  * the current one included, is a full snapshot in `knowledge_article_versions` (D-11).
  *
- * Closed to Partners by DeniesPartners and the admin-only policy. Archiving is the soft delete
- * (KB-07); an article is never hard deleted.
+ * A Partner reads exactly the shared articles of the own client and nothing else (Phase 23, D-05, D-09, D-10): shared,
+ * of kind general, not sensitive, not archived, with a project only while that project is visible to the Partner, and
+ * of a client that is not archived. `constrainForPartner()` is the one place of that rule; every Partner screen, route
+ * and image read goes through it. `deleted_at` is checked explicitly, because the image controller reads articles with
+ * `withTrashed()`, which removes only the SoftDeletes scope, and the project rule goes through the scoped Project query,
+ * so the two rules cannot diverge. Archiving is the soft delete (KB-07); an article is never hard deleted.
  *
  * Only metadata is written to the activity log through the allowlist: the kind, the folder, the
  * client and project links, the share and sensitive flags and the version number. The title and the
@@ -100,10 +106,10 @@ use Spatie\Tags\HasTags;
 ])]
 final class KnowledgeArticle extends KokpitModel implements PartnerIsolated
 {
-    use DeniesPartners, LogsAllowlistedActivity, SoftDeletes;
     use HasTags {
         detachTags as private detachTagsFromTrait;
     }
+    use IsolatesPartners, LogsAllowlistedActivity, SoftDeletes;
 
     public const int MAX_TITLE_LENGTH = 200;
 
@@ -119,6 +125,31 @@ final class KnowledgeArticle extends KokpitModel implements PartnerIsolated
      * @var list<string>
      */
     protected $hidden = ['search_vector', 'search_causes', 'search_timeline', 'search_actions', 'search_follow_ups'];
+
+    /**
+     * The Partner share rule (D-05, D-09, D-10, PD-23-2). Every column is qualified with the table name, because the
+     * scope also runs inside subqueries (the image scope and the policy re-check).
+     *
+     * @param  Builder<covariant Model>  $query
+     */
+    public function constrainForPartner(Builder $query, string $clientId): void
+    {
+        $table = $this->getTable();
+
+        $query
+            ->where("{$table}.client_id", $clientId)
+            ->where("{$table}.client_visible", true)
+            ->where("{$table}.kind", ArticleKind::General->value)
+            ->where("{$table}.sensitive", false)
+            ->whereNull("{$table}.deleted_at")
+            ->where(static fn (Builder $nested) => $nested
+                ->whereNull("{$table}.project_id")
+                ->orWhereIn("{$table}.project_id", Project::query()->select('projects.id')))
+            ->whereExists(static fn ($sub) => $sub->selectRaw('1')
+                ->from('clients')
+                ->whereColumn('clients.id', "{$table}.client_id")
+                ->whereNull('clients.deleted_at'));
+    }
 
     /**
      * The package detaches every tag when a model is deleted. Archiving is a soft delete and keeps the

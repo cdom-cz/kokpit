@@ -39,8 +39,9 @@ use Tests\Support\KnowledgeFixtures;
  * Incidents, their sub-pages, their rows (causes, timeline entries, actions taken, follow-ups), retrospectives and the
  * time overview are the Admin's internal notes (D-19, INC-06, RETRO-04): a Partner, even of the client the incident
  * or the project belongs to, a Partner without a client, a user without a role and a guest read zero rows of any of
- * them, are granted no ability on them, and every Action of Phase 21 refuses a Partner with an AuthorizationException
- * and leaves the database as it was. Every text is fictional. Helpers carry the prefix `incidentVisibility`, because
+ * them, and every Action of Phase 21 refuses a Partner with an AuthorizationException and leaves the database as it
+ * was. Phase 23 lets a Partner of a client list knowledge articles (viewAny), but the share scope admits general
+ * articles only, so no incident, sub-page, retrospective or incident row is ever readable or changeable for them. Every text is fictional. Helpers carry the prefix `incidentVisibility`, because
  * Pest loads every test file into one namespace.
  */
 
@@ -204,7 +205,7 @@ it('keeps the rows of an incident hidden from a Partner through the relations', 
         ->and($hub->followUps()->count())->toBe(0);
 });
 
-it('denies a Partner, a Partner without a client and a user without a role every ability on every new row and model, and admits the Admin', function (): void {
+it('grants a Partner of the client only viewAny on knowledge articles, refuses every other ability on every new row and model to every non-Admin, and admits the Admin', function (): void {
     $actors = [
         'partner of the client' => Canary::partnerFor($this->rows['clientId']),
         'partner without a client' => Canary::partnerFor(null),
@@ -223,7 +224,11 @@ it('denies a Partner, a Partner without a client and a user without a role every
 
     foreach ($records as $class => $instances) {
         foreach ($actors as $label => $actor) {
-            expect(Gate::forUser($actor)->allows('viewAny', $class))->toBeFalse("{$label} viewAny {$class}")
+            // The one Phase 23 grant: a Partner of a client may list articles. The scope admits kind general only, so
+            // view on a hub, a sub-page or a retrospective is refused below.
+            $mayList = $class === KnowledgeArticle::class && $label === 'partner of the client';
+
+            expect(Gate::forUser($actor)->allows('viewAny', $class))->toBe($mayList, "{$label} viewAny {$class}")
                 ->and(Gate::forUser($actor)->allows('create', $class))->toBeFalse("{$label} create {$class}");
 
             foreach ($instances as $record) {

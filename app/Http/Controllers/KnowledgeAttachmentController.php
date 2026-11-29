@@ -15,18 +15,21 @@ use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 /**
- * Streams one stored knowledge image to the signed-in Admin (IMG-02, D-10 to D-15). The route sits inside the panel's
+ * Streams one stored knowledge image to the signed-in Admin, or to a Partner for an image of a shared article of the own
+ * client (IMG-02, D-10 to D-15). The route sits inside the panel's
  * authentication and has no signature on purpose (D-11): a copied or stored link opens nothing without a live session,
  * and nothing opens after logout. The order of the checks is fixed, so that a foreign image can never be told apart
  * from an unknown one and so that nobody learns that an image exists before they may see it:
  *
- * 1. the user exists and may see the images at all, else 403 (a Partner is refused before any lookup, as the article
- *    screen does),
+ * 1. the user exists and may see the images at all, else 403 (a user without a role and a Partner without a client are
+ *    refused before any lookup; a Partner with a client passes and meets the scoped lookups below),
  * 2. the id has the shape of a UUID (404),
  * 3. the image row is found by its lowercase id (404),
  * 4. a pending image (no article yet) is served only to its uploader, so the editor preview can show it, and is 404
- *    for everybody else (D-13 amendment); a bound image follows the owning article, archived ones included (D-14),
- *    through the policy of the article,
+ *    for everybody else (D-13 amendment); a bound image follows the owning article, the Admin also for an archived one
+ *    (Phase 20 D-14) and a Partner only for a shared article it may see (Phase 23 D-11), through the policy of the
+ *    article; a refused article is 404, so a Partner never sees a 403 that tells an existing image apart from an
+ *    unknown one,
  * 5. a conditional request that carries the stored digest as its ETag gets 304,
  * 6. the object is streamed from the private disk (404 when the object is gone).
  *
@@ -74,7 +77,7 @@ final class KnowledgeAttachmentController
 
             abort_if($article === null, 404);
 
-            Gate::forUser($user)->authorize('view', $article);
+            abort_unless(Gate::forUser($user)->allows('view', $article), 404);
         }
 
         $headers = [

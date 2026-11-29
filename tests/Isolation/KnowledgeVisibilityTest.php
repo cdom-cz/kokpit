@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Knowledge\Models\KnowledgeArticleVersion;
 use App\Domain\Knowledge\Models\KnowledgeFolder;
+use App\Domain\Knowledge\Policies\KnowledgeArticlePolicy;
 use App\Domain\Shared\Auth\PartnerContext;
 use App\Domain\Shared\Models\Tag;
 use App\Domain\Shared\Policies\AdminOnlyPolicy;
@@ -16,8 +17,11 @@ use Tests\Support\KnowledgeFixtures;
 
 /*
  * The knowledge articles, their versions and the folder tree are the Admin's internal notes (Phase 18): a Partner,
- * a Partner without a client, a user without a role and a guest read zero rows of the three models, and a Partner
- * is granted no ability on them (fail-closed seam, roadmap success criterion 5). Every text is fictional.
+ * a Partner without a client, a user without a role and a guest read zero rows of the three models while nothing is
+ * shared (fail-closed seam, roadmap success criterion 5). Phase 23 opens exactly one door: a Partner of a client may
+ * list knowledge articles and view the shared general ones of the own client (proven in SharedKnowledgeVisibilityTest),
+ * so the article policy grants viewAny to that Partner and nothing else; versions and folders stay closed to every
+ * Partner. Every fixture here is unshared. Every text is fictional.
  */
 
 /**
@@ -106,7 +110,7 @@ it('keeps the versions of an article hidden from a Partner through the relation'
         ->and(KnowledgeArticle::withTrashed()->find($rows['article']->getKey()))->toBeNull();
 });
 
-it('denies a Partner every ability on the three knowledge models and admits the Admin', function (): void {
+it('grants a Partner only viewAny on the article and nothing on versions and folders, and admits the Admin', function (): void {
     $rows = knowledgeVisibilitySeed();
     $partner = Canary::partnerFor(Canary::twoClients()[0]);
     $admin = Canary::admin();
@@ -119,9 +123,13 @@ it('denies a Partner every ability on the three knowledge models and admits the 
     ];
 
     foreach ($records as $class => $record) {
+        // The one Phase 23 grant: a Partner of a client may list articles. Every fixture here is unshared, so view is
+        // refused as well.
+        expect(Gate::forUser($partner)->allows('viewAny', $class))->toBe($class === KnowledgeArticle::class, "{$class} viewAny")
+            ->and(Gate::forUser($admin)->allows('viewAny', $class))->toBeTrue("{$class} admin viewAny");
+
         foreach ([[$partner, false], [$admin, true]] as [$user, $expected]) {
-            expect(Gate::forUser($user)->allows('viewAny', $class))->toBe($expected, "{$class} viewAny")
-                ->and(Gate::forUser($user)->allows('create', $class))->toBe($expected, "{$class} create");
+            expect(Gate::forUser($user)->allows('create', $class))->toBe($expected, "{$class} create");
 
             foreach (['view', 'update', 'delete', 'restore', 'forceDelete'] as $ability) {
                 expect(Gate::forUser($user)->allows($ability, $record))->toBe($expected, "{$class} {$ability}");
@@ -130,8 +138,10 @@ it('denies a Partner every ability on the three knowledge models and admits the 
     }
 });
 
-it('registers the admin-only policy for the three knowledge models', function (): void {
-    foreach ([KnowledgeArticle::class, KnowledgeArticleVersion::class, KnowledgeFolder::class] as $class) {
+it('registers the article policy for the article and the admin-only policy for versions and folders', function (): void {
+    expect(Gate::getPolicyFor(KnowledgeArticle::class))->toBeInstanceOf(KnowledgeArticlePolicy::class);
+
+    foreach ([KnowledgeArticleVersion::class, KnowledgeFolder::class] as $class) {
         expect(Gate::getPolicyFor($class))->toBeInstanceOf(AdminOnlyPolicy::class);
     }
 });
