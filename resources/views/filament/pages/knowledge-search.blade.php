@@ -18,6 +18,20 @@
         </form>
     </x-filament::section>
 
+    @if ($notice === 'short')
+        <x-filament::callout
+            color="info"
+            icon="heroicon-o-information-circle"
+            :description="__('knowledge.search.notices.short')"
+        />
+    @elseif ($notice === 'no_words')
+        <x-filament::callout
+            color="info"
+            icon="heroicon-o-information-circle"
+            :description="__('knowledge.search.notices.no_words')"
+        />
+    @endif
+
     @if ($results !== null)
         <x-filament::section wire:loading.class="opacity-60" wire:target="search, gotoPage, previousPage, nextPage">
             @if ($results->total() > 0)

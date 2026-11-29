@@ -145,9 +145,23 @@ final class KnowledgeSearchPage extends Page
 
         return [
             'query' => $query,
+            'notice' => $this->notice($query),
             'results' => $query->isEmpty()
                 ? null
                 : KnowledgeSearch::forViewer()->search($query, is_numeric($page) ? (int) $page : 1),
         ];
+    }
+
+    /**
+     * The notice under the search card: `short` when every word is under 3 characters (only word prefixes are
+     * searched, the results still list, D-07), `no_words` when only punctuation was typed (no result list), else none.
+     */
+    private function notice(SearchQuery $query): ?string
+    {
+        return match (true) {
+            $query->isShort() => 'short',
+            $query->isUnusable() => 'no_words',
+            default => null,
+        };
     }
 }
