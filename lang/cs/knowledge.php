@@ -761,4 +761,89 @@ return [
         'error' => 'Hledání se nepodařilo. Zkuste to znovu; pokud problém trvá, zkontrolujte stav systému.',
     ],
 
+    // SHARE-01 to SHARE-03, D-01 to D-05: the switch that shares a general article with its client, its badge and
+    // column, the helper texts and the reasons a sharing ends by itself. No row names a change of kind (PD-23-1).
+    'sharing' => [
+        'share_action' => 'Sdílet s klientem',
+        'share_heading' => 'Sdílet článek s klientem?',
+        'share_description' => 'Partner klienta :client uvidí tento článek tak, jak je teď, i po každé další úpravě, bez dalšího schvalování. Zobrazí se mu i obrázky v článku.',
+        'share_submit' => 'Sdílet článek',
+        'shared' => 'Článek je sdílený s klientem',
+        'share_failed_title' => 'Sdílení se nepodařilo zapnout',
+        'share_failed_body' => 'Článek už nesplňuje podmínky sdílení: musí to být obecný článek propojený s klientem a nesmí být citlivý.',
+        'stop_action' => 'Ukončit sdílení',
+        'stop_heading' => 'Ukončit sdílení článku?',
+        'stop_description' => 'Partner klienta :client článek přestane vidět. Sdílení můžete kdykoli zapnout znovu.',
+        'stop_submit' => 'Ukončit sdílení',
+        'stopped' => 'Sdílení článku bylo ukončeno',
+        'badge' => 'Sdíleno s klientem',
+        'column' => 'Sdíleno',
+        'column_tooltip' => 'Sdíleno s klientem',
+        'helper_sensitive' => 'Článek je sdílený s klientem. Označením jako citlivý se sdílení ukončí.',
+        'helper_client' => 'Článek je sdílený s klientem. Změna nebo odebrání klienta sdílení ukončí.',
+        'withdrawn_title' => 'Sdílení článku bylo ukončeno',
+        'withdrawn_sensitive' => 'Článek je označený jako citlivý, citlivý článek nejde sdílet s klientem.',
+        'withdrawn_client' => 'Článek už není propojený s tímto klientem. Sdílení se nepřenáší na jiného klienta.',
+        'archive_description' => 'Archivovaný článek zmizí ze seznamu, ale zůstane uložený i s historií. Půjde ho obnovit. Klient ho po archivaci přestane vidět.',
+        'restore_heading' => 'Obnovit článek?',
+        'restore_description' => 'Článek byl sdílený s klientem. Po obnovení ho Partner klienta hned zase uvidí. Sdílení pak můžete ukončit na obrazovce článku.',
+    ],
+
+    // AI-01, AI-02, D-16, D-17: the copy of an article as Markdown with a YAML header, for pasting into an AI tool.
+    'export' => [
+        'action' => 'Kopírovat jako Markdown pro AI',
+        'heading' => 'Markdown pro AI',
+        'description' => 'Text článku s metadaty v záhlaví ve formátu YAML, připravený k vložení do AI nástroje. Obrázky jsou v textu jen odkazy, jejich obsah se nekopíruje.',
+        'label' => 'Markdown s metadaty',
+        'copy' => 'Kopírovat',
+        'copied' => 'Markdown je zkopírovaný do schránky',
+        'close' => 'Zavřít',
+        'disabled_tooltip' => 'Citlivé články se do exportů pro AI nezařazují.',
+        'refused_title' => 'Export není možný',
+        'refused_body' => 'Citlivý článek se do exportu pro AI nezařazuje.',
+    ],
+
+    // SHARE-02, D-07, D-08, PD-23-13: the Partner screens (list, detail, empty and failed states). The empty article
+    // body reuses `knowledge.empty.body`. No word here names a version, folder, tag, kind, author or sensitivity.
+    'partner' => [
+        'navigation' => 'Znalosti',
+        'model_label' => 'Článek',
+        'plural_model_label' => 'Znalosti',
+
+        'columns' => [
+            'title' => 'Název',
+            'project' => 'Projekt',
+            'edited_at' => 'Změněno',
+        ],
+
+        'empty_value' => '—',
+
+        'filter' => [
+            'title' => 'Název',
+            'placeholder' => 'Část názvu',
+        ],
+
+        'meta' => [
+            'changed' => 'Změněno :date',
+            'project' => 'Projekt: :project',
+        ],
+
+        'empty' => [
+            'heading' => 'Zatím tu nejsou žádné sdílené znalosti',
+            'body' => 'Články, které pro vás správce zpřístupní, se objeví tady.',
+        ],
+
+        'empty_filtered' => [
+            'heading' => 'Žádný článek neodpovídá filtru',
+            'body' => 'Zkuste kratší část názvu.',
+            'action' => 'Zrušit filtr',
+        ],
+
+        'load_failed' => [
+            'heading' => 'Stránku se nepodařilo načíst',
+            'body' => 'Na naší straně nastala chyba. Zkuste stránku načíst znovu. Pokud se to opakuje, dejte vědět správci.',
+            'retry' => 'Zkusit znovu',
+        ],
+    ],
+
 ];
