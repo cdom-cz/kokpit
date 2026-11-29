@@ -6,6 +6,7 @@ use App\Domain\Clients\Models\Client;
 use App\Domain\Knowledge\Enums\ArticleKind;
 use App\Domain\Knowledge\Enums\IncidentPageType;
 use App\Domain\Knowledge\Enums\IncidentStatus;
+use App\Domain\Knowledge\Exceptions\KnowledgeSearchFailed;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Knowledge\Queries\KnowledgeSearch;
 use App\Domain\Knowledge\Queries\SearchFilters;
@@ -27,6 +28,8 @@ use Filament\Forms\Components\Select;
 use Filament\Support\Assets\Asset;
 use Filament\Support\Assets\Css;
 use Filament\Support\Facades\FilamentAsset;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Str;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
@@ -128,13 +131,14 @@ describe('the Admin searches', function (): void {
         expect(knowledgeSearchPageHits('zlutoucky'))->toBe(['Příliš žluťoučký kůň']);
     });
 
-    it('renders the page without a query and shows no result list', function (): void {
-        knowledgeSearchPageCorpus();
+    it('renders the page without a query with the help and the recent knowledge instead of search results', function (): void {
+        $corpus = knowledgeSearchPageCorpus();
 
         $html = (string) $this->get(KnowledgeSearchPage::getUrl())->assertOk()->getContent();
 
-        expect(knowledgeSearchPageRowIds($html))->toBe([])
-            ->and($html)->toContain('role="search"');
+        expect(knowledgeSearchPageRowIds($html))->toEqualCanonicalizing([$corpus['horse']->getKey(), $corpus['other']->getKey()])
+            ->and($html)->toContain('role="search"')
+            ->and($html)->not->toContain('aria-live="polite"');
     });
 });
 
@@ -607,6 +611,166 @@ describe('the filters', function (): void {
             ->assertHasNoErrors()
             ->assertSet('tag', [])
             ->assertSet('client', null);
+    });
+});
+
+describe('the states of the page (D-15)', function (): void {
+    it('shows the help with its five lines and the recently changed knowledge with the opening words of the body, without a mark', function (): void {
+        $recent = KnowledgeFixtures::article(['title' => 'Example recent note', 'body_md' => 'Opening words of the recent note.']);
+        $older = KnowledgeFixtures::article(['title' => 'Example older note', 'body_md' => 'Older body.', 'edited_at' => now()->subDays(5)]);
+
+        $html = (string) $this->get(KnowledgeSearchPage::getUrl())->assertOk()->getContent();
+        $document = HTMLDocument::createFromString($html, LIBXML_NOERROR);
+
+        expect($html)->toContain('Jak hledat')
+            ->and($html)->toContain('Naposledy změněné znalosti')
+            ->and($html)->not->toContain('Znalosti podle filtrů')
+            ->and($html)->not->toContain('Zrušit hledání')
+            ->and($html)->not->toContain('Nic jsme nenašli')
+            ->and(knowledgeSearchPageRowIds($html))->toBe([$recent->getKey(), $older->getKey()])
+            ->and(knowledgeSearchPageRowText($html, $recent))->toContain('Opening words of the recent note.')
+            ->and($document->querySelectorAll('li.kokpit-search-row mark')->length)->toBe(0);
+
+        foreach (__('knowledge.search.help.lines') as $line) {
+            expect($html)->toContain(e($line));
+        }
+    });
+
+    it('escapes the opening words of a body that holds markup', function (): void {
+        KnowledgeFixtures::article(['title' => 'Example markup note', 'body_md' => 'Opening <script>alert(1)</script> words.']);
+
+        $html = (string) $this->get(KnowledgeSearchPage::getUrl())->assertOk()->getContent();
+
+        expect($html)->toContain('Opening &lt;script&gt;alert(1)&lt;/script&gt; words.')
+            ->and($html)->not->toContain('<script>alert(1)</script>');
+    });
+
+    it('shows the empty library with the link to the create screen, also when only archived knowledge exists', function (): void {
+        foreach ([false, true] as $withArchived) {
+            if ($withArchived) {
+                KnowledgeFixtures::archived(['title' => 'Example archived note']);
+            }
+
+            $html = (string) $this->get(KnowledgeSearchPage::getUrl())->assertOk()->getContent();
+
+            expect($html)->toContain('Zatím tu nejsou žádné znalosti')
+                ->and($html)->toContain('href="'.KnowledgeArticleResource::getUrl('create').'"')
+                ->and($html)->toContain('Nový článek')
+                ->and($html)->not->toContain('Nic jsme nenašli');
+        }
+    });
+
+    it('lists the knowledge of the filters by change date under its own heading when no query is typed', function (): void {
+        $newer = KnowledgeFixtures::article(['title' => 'Example newer note', 'edited_at' => now()->subDay()]);
+        $older = KnowledgeFixtures::article(['title' => 'Example older note', 'edited_at' => now()->subDays(4)]);
+        KnowledgeFixtures::incident(['title' => 'Example hub note']);
+
+        $html = (string) $this->get(KnowledgeSearchPage::getUrl(['kind' => ['general']]))->assertOk()->getContent();
+
+        expect($html)->toContain('Znalosti podle filtrů')
+            ->and($html)->not->toContain('Jak hledat')
+            ->and($html)->not->toContain('Naposledy změněné znalosti')
+            ->and(knowledgeSearchPageRowIds($html))->toBe([$newer->getKey(), $older->getKey()])
+            ->and($html)->toContain('Zrušit hledání');
+    });
+
+    it('lists the sub-pages of the filtered lists only for the sub-page kind', function (): void {
+        $parties = knowledgeSearchPageParties('Example client alpha', 'Example project alpha');
+        $hub = KnowledgeFixtures::incident(['title' => 'Example hub', 'client_id' => $parties['client']->id]);
+        $page = KnowledgeFixtures::incidentPage($hub, IncidentPageType::Report, ['title' => 'Example page']);
+
+        $byClient = (string) $this->get(KnowledgeSearchPage::getUrl(['client' => $parties['client']->id]))->assertOk()->getContent();
+        $bySubPage = (string) $this->get(KnowledgeSearchPage::getUrl(['kind' => ['incident_page'], 'client' => $parties['client']->id]))->assertOk()->getContent();
+
+        expect(knowledgeSearchPageRowIds($byClient))->toBe([$hub->getKey()])
+            ->and(knowledgeSearchPageRowIds($bySubPage))->toBe([$page->getKey()]);
+    });
+
+    it('shows the empty state with its next step and the reset for a query and for a filter that match nothing', function (): void {
+        KnowledgeSearchCorpus::czech();
+
+        $byQuery = knowledgeSearchPageHtml('nonexistentword');
+        $byFilter = (string) $this->get(KnowledgeSearchPage::getUrl(['kind' => ['retrospective']]))->assertOk()->getContent();
+
+        foreach ([$byQuery, $byFilter] as $html) {
+            expect($html)->toContain('Nic jsme nenašli')
+                ->and($html)->toContain('Zkuste kratší začátek slova')
+                ->and($html)->toContain('Zrušit hledání')
+                ->and($html)->not->toContain('Zatím tu nejsou žádné znalosti')
+                ->and(knowledgeSearchPageRowIds($html))->toBe([]);
+        }
+    });
+
+    it('clears the query and every filter on the reset and returns to the initial state', function (): void {
+        $parties = knowledgeSearchPageParties('Example client alpha', 'Example project alpha');
+        KnowledgeFixtures::article(['title' => 'Example sigma note', 'client_id' => $parties['client']->id]);
+
+        Livewire::withQueryParams([
+            'q' => 'nonexistentword',
+            'kind' => ['general'],
+            'client' => $parties['client']->id,
+            'project' => $parties['project']->id,
+        ])
+            ->test(KnowledgeSearchPage::class)
+            ->assertSee('Nic jsme nenašli')
+            ->call('resetSearch')
+            ->assertSet('q', '')
+            ->assertSet('kind', [])
+            ->assertSet('tag', [])
+            ->assertSet('folder', null)
+            ->assertSet('client', null)
+            ->assertSet('project', null)
+            ->assertSet('data.q', '')
+            ->assertSet('filterData.client', null)
+            ->assertSee('Jak hledat')
+            ->assertSee('Example sigma note')
+            ->assertDontSee('Zrušit hledání');
+    });
+
+    it('shows the reset only while a query or a filter is set', function (): void {
+        KnowledgeFixtures::article(['title' => 'Example sigma note']);
+
+        expect((string) $this->get(KnowledgeSearchPage::getUrl())->assertOk()->getContent())->not->toContain('Zrušit hledání')
+            ->and(knowledgeSearchPageHtml('sigma'))->toContain('Zrušit hledání');
+    });
+
+    it('prints the loading feedback: the submit button disables itself and the list area is dimmed and marked busy', function (): void {
+        KnowledgeFixtures::article(['title' => 'Example sigma note']);
+
+        foreach ([(string) $this->get(KnowledgeSearchPage::getUrl())->assertOk()->getContent(), knowledgeSearchPageHtml('sigma')] as $html) {
+            expect($html)->toContain('wire:loading.attr="disabled"')
+                ->and($html)->toContain('wire:loading.attr="aria-busy"')
+                ->and($html)->toContain('wire:loading.class="opacity-60"');
+        }
+    });
+});
+
+describe('a failed search', function (): void {
+    it('answers with the danger notification and an empty list, keeps the page usable and reports the class and the SQLSTATE only', function (): void {
+        KnowledgeFixtures::article(['title' => 'Example sigma broken', 'body_md' => 'Example body.']);
+        $canary = 'canary'.'query'.'zzz';
+
+        // The query now names a text search configuration that does not exist; RefreshDatabase rolls the rename back.
+        DB::statement('ALTER TEXT SEARCH CONFIGURATION public.kokpit_cs RENAME TO kokpit_cs_renamed');
+        Exceptions::fake();
+
+        Livewire::test(KnowledgeSearchPage::class)
+            ->set('data.q', $canary)
+            ->call('search')
+            ->assertNotified(__('knowledge.search.error'))
+            ->assertSet('q', $canary)
+            ->assertDontSee('Example sigma broken')
+            ->assertDontSee('Nic jsme nenašli');
+
+        Exceptions::assertReported(static fn (KnowledgeSearchFailed $failure): bool => preg_match('/^The knowledge search failed: \S+ \(SQLSTATE [0-9A-Z]{5}\)$/', $failure->getMessage()) === 1
+            && ! str_contains($failure->getMessage(), $canary)
+            && ! str_contains($failure->getMessage(), 'unknown')
+            && $failure->getPrevious() === null);
+
+        // The rolled back statement leaves the connection usable: the page without a query still lists the knowledge.
+        $html = (string) $this->get(KnowledgeSearchPage::getUrl())->assertOk()->getContent();
+
+        expect($html)->toContain('Example sigma broken');
     });
 });
 

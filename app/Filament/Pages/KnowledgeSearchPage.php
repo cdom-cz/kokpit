@@ -6,6 +6,7 @@ namespace App\Filament\Pages;
 
 use App\Domain\Clients\Models\Client;
 use App\Domain\Knowledge\Enums\ArticleKind;
+use App\Domain\Knowledge\Exceptions\KnowledgeSearchFailed;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Knowledge\Queries\FolderTree;
 use App\Domain\Knowledge\Queries\KnowledgeSearch;
@@ -26,6 +27,7 @@ use App\Filament\Resources\KnowledgeArticleResource;
 use App\Filament\Resources\RetrospectiveResource;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Utilities\Get;
@@ -33,19 +35,26 @@ use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Url;
 use Livewire\WithPagination;
+use Throwable;
 
 /**
- * The knowledge search "Hledání" (SRCH-01, SRCH-02; D-11, D-12, D-13, D-16): the last item of the Knowledge menu group,
+ * The knowledge search "Hledání" (SRCH-01 to SRCH-04; D-11 to D-17): the last item of the Knowledge menu group,
  * a page of its own that is not part of the panel header search.
  *
  * Admin only: a Partner is refused at boot, before anything is read, and on every Livewire update, and the page is
  * declared in the Partner matrix. The search runs on submit only; the applied text lives in the URL as `q` and the page
  * number as `page`, so a reload or a second tab shows the same results. `q` is untyped on purpose, like the filters of
  * the time report: a forged array reaches the parser, which treats it as the empty query, instead of a type error. The
- * text box edits a draft in `$data`; the submit validates it, parses it and only then moves it to `q`.
+ * text box edits a draft in `$data` and the five filters (D-14) a draft in `$filterData`; the submit drops every forged
+ * filter value, validates the rest, parses the text and only then moves both to the URL properties. Every request
+ * validates the URL properties again through SearchFilters (D-17).
+ *
+ * Without a query the page lists knowledge instead of hits (D-15): the help and the recently changed knowledge, or, with
+ * filters, the matching knowledge by change date.
  *
  * The results are recomputed on every render and never kept in a public property: everything public travels to the
  * browser and can be tampered with.
@@ -368,6 +377,30 @@ final class KnowledgeSearchPage extends Page
     }
 
     /**
+     * Clears the query and every filter, and goes back to the first page: the one way to start over (UI-SPEC empty
+     * states).
+     */
+    public function resetSearch(): void
+    {
+        $this->q = '';
+        $this->writeFilters(SearchFilters::none());
+
+        $this->form->fill(['q' => '']);
+        $this->filtersForm->fill(SearchFilters::none()->toUrl());
+
+        $this->resetPage();
+    }
+
+    /**
+     * The state of the page and its list (D-15): `initial` (no query, no filter: the help and the recently changed
+     * knowledge), `filtered` (no query, filters: the knowledge by change date), `results` (a query) or `unusable` (the
+     * query holds only punctuation: the notice and no list).
+     *
+     * The list is read inside a transaction of its own, so a statement that fails rolls back to its savepoint and the
+     * rest of the request still works. A failure is reported as KnowledgeSearchFailed, which carries the class and the
+     * SQLSTATE only, never the typed text, and is answered with a danger notification and an empty list area (PD-22-10).
+     * The results and the paginator never live in a public property.
+     *
      * @return array<string, mixed>
      */
     protected function getViewData(): array
@@ -375,15 +408,45 @@ final class KnowledgeSearchPage extends Page
         $filters = $this->filters();
         $query = SearchQuery::parse($this->q, $filters->kinds);
         $page = $this->getPage();
-        $results = $query->isEmpty()
-            ? null
-            : KnowledgeSearch::forViewer()->search($query, $filters, is_numeric($page) ? (int) $page : 1);
+        $page = is_numeric($page) ? (int) $page : 1;
+
+        $state = match (true) {
+            ! $query->isEmpty() => 'results',
+            $query->isUnusable() => 'unusable',
+            $filters->isEmpty() => 'initial',
+            default => 'filtered',
+        };
+
+        $results = null;
+        $failed = false;
+
+        if ($state !== 'unusable') {
+            try {
+                $results = DB::transaction(static fn (): LengthAwarePaginator => $state === 'results'
+                    ? KnowledgeSearch::forViewer()->search($query, $filters, $page)
+                    : KnowledgeSearch::forViewer()->recent($filters, $page));
+            } catch (Throwable $failure) {
+                report(KnowledgeSearchFailed::from($failure));
+
+                Notification::make()
+                    ->danger()
+                    ->title(__('knowledge.search.error'))
+                    ->send();
+
+                $failed = true;
+            }
+        }
 
         return [
             'query' => $query,
+            'filters' => $filters,
+            'state' => $state,
             'notice' => $this->notice($query),
             'results' => $results,
             'rows' => $results === null ? [] : $this->rows($results),
+            'failed' => $failed,
+            'libraryEmpty' => $state === 'initial' && $results !== null && $results->total() === 0,
+            'hasCriteria' => $query->hadInput || ! $filters->isEmpty(),
         ];
     }
 

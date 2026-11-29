@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Domain\Clients\Models\Client;
 use App\Domain\Knowledge\Enums\ArticleKind;
 use App\Domain\Knowledge\Enums\IncidentPageType;
+use App\Domain\Knowledge\Exceptions\KnowledgeSearchFailed;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Knowledge\Queries\KnowledgeSearch;
 use App\Domain\Knowledge\Queries\SearchFilters;
@@ -15,6 +16,7 @@ use App\Domain\Shared\Auth\PartnerContext;
 use App\Domain\Shared\Models\Tag;
 use App\Domain\Shared\Tags\TagType;
 use Filament\Facades\Filament;
+use Illuminate\Database\QueryException;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Tests\Support\Canary;
 use Tests\Support\KnowledgeFixtures;
@@ -58,6 +60,29 @@ function knowledgeSearchQueryTitles(string $text, array $kinds = [], int $page =
     return array_values(array_map(
         static fn ($hit): string => $hit->article->title,
         knowledgeSearchQueryHits($text, $kinds, $page, $filters)->items(),
+    ));
+}
+
+/**
+ * The one call of this file to the list of an empty query (R-22-04-6): the page of hits by change date.
+ *
+ * @return LengthAwarePaginator<int, SearchHit>
+ */
+function knowledgeSearchQueryRecent(?SearchFilters $filters = null, int $page = 1): LengthAwarePaginator
+{
+    return KnowledgeSearch::forViewer()->recent($filters ?? SearchFilters::none(), $page);
+}
+
+/**
+ * The titles of the recent list, in the order of the page.
+ *
+ * @return list<string>
+ */
+function knowledgeSearchQueryRecentTitles(?SearchFilters $filters = null, int $page = 1): array
+{
+    return array_values(array_map(
+        static fn ($hit): string => $hit->article->title,
+        knowledgeSearchQueryRecent($filters, $page)->items(),
     ));
 }
 
@@ -382,6 +407,91 @@ describe('the tag, folder, client and project filters (D-14, PD-22-8)', function
 
         expect(knowledgeSearchQueryTitles('Example sigma', [], 1, $filters))->toBe([$match->title])
             ->and(knowledgeSearchQueryTitles('Example nomatchword', [], 1, $filters))->toBe([]);
+    });
+});
+
+describe('the recent list of an empty query (D-15, PD-22-1, PD-22-7)', function (): void {
+    it('lists articles, hubs and retrospectives newest change first, never a sub-page, never an archived article', function (): void {
+        $project = knowledgeSearchQueryParties('Example client', 'Example project')['project'];
+        $general = KnowledgeFixtures::article(['title' => 'Example general', 'edited_at' => now()->subDays(3)]);
+        $hub = KnowledgeFixtures::incident(['title' => 'Example hub', 'edited_at' => now()->subDays(2)]);
+        $retrospective = KnowledgeFixtures::retrospective($project, ['title' => 'Example retrospective', 'edited_at' => now()->subDay()]);
+        KnowledgeFixtures::incidentPage($hub, IncidentPageType::Report, ['title' => 'Example sub-page', 'edited_at' => now()]);
+        KnowledgeFixtures::archived(['title' => 'Example archived', 'edited_at' => now()]);
+
+        expect(knowledgeSearchQueryRecentTitles())->toBe([$retrospective->title, $hub->title, $general->title]);
+    });
+
+    it('lists the sub-pages only when the kind filter contains the sub-page kind, never one of an archived hub', function (): void {
+        $corpus = KnowledgeSearchCorpus::allKinds('Example kappa');
+
+        $pages = knowledgeSearchQueryRecentTitles(SearchFilters::fromInput(['kind' => ['incident_page']]));
+        $both = knowledgeSearchQueryRecentTitles(SearchFilters::fromInput(['kind' => ['incident_page', 'incident']]));
+
+        expect($pages)->toBe([$corpus['page']->title])
+            ->and($both)->toEqualCanonicalizing([$corpus['page']->title, $corpus['hub']->title])
+            ->and(knowledgeSearchQueryRecentTitles())->not->toContain($corpus['page']->title)
+            ->and(knowledgeSearchQueryRecentTitles())->not->toContain($corpus['orphanPage']->title)
+            ->and(knowledgeSearchQueryRecentTitles())->not->toContain($corpus['archived']->title);
+    });
+
+    it('applies the filters and pages of 20', function (): void {
+        $parties = knowledgeSearchQueryParties('Example client alpha', 'Example project alpha');
+        $own = KnowledgeFixtures::article(['title' => 'Example own', 'client_id' => $parties['client']->id]);
+        KnowledgeFixtures::article(['title' => 'Example foreign']);
+
+        expect(knowledgeSearchQueryRecentTitles(SearchFilters::fromInput(['client' => $parties['client']->id])))->toBe([$own->title]);
+
+        KnowledgeSearchCorpus::many(25, 'Example theta');
+
+        $first = knowledgeSearchQueryRecent();
+        $second = knowledgeSearchQueryRecent(null, 2);
+
+        expect($first->total())->toBe(27)
+            ->and($first->items())->toHaveCount(20)
+            ->and($second->items())->toHaveCount(7);
+    });
+
+    it('gives the opening words of the body as an escaped snippet without a highlight', function (): void {
+        KnowledgeFixtures::article(['title' => 'Example markup', 'body_md' => 'Opening <b>words</b> & more of the body.']);
+        KnowledgeFixtures::article(['title' => 'Example long', 'body_md' => str_repeat('lorem ipsum dolor ', 100)]);
+        KnowledgeFixtures::article(['title' => 'Example empty body', 'body_md' => '']);
+
+        $hits = [];
+
+        foreach (knowledgeSearchQueryRecent()->items() as $hit) {
+            $hits[$hit->article->title] = $hit;
+        }
+
+        expect((string) $hits['Example markup']->snippet)->toBe('Opening &lt;b&gt;words&lt;/b&gt; &amp; more of the body.')
+            ->and($hits['Example markup']->cutEnd)->toBeFalse()
+            ->and($hits['Example markup']->matchedSection)->toBeNull()
+            ->and($hits['Example long']->cutEnd)->toBeTrue()
+            ->and((string) $hits['Example long']->snippet)->toStartWith('lorem ipsum')
+            ->and((string) $hits['Example empty body']->snippet)->toBe('')
+            ->and(array_map(static fn (SearchHit $hit): string => (string) $hit->snippet, array_values($hits)))->each->not->toContain('<mark');
+    });
+});
+
+describe('the report of a failed search (PD-22-10, T-22-14)', function (): void {
+    it('carries the class and the SQLSTATE of a database failure and no content, and no previous exception', function (): void {
+        $canary = 'canary'.'query'.'zzz';
+        $driver = new PDOException('detail '.$canary);
+        $driver->errorInfo = ['22021', 7, 'detail '.$canary];
+
+        $report = KnowledgeSearchFailed::from(new QueryException('pgsql', 'select ?', [$canary], $driver));
+
+        expect($report->getMessage())->toBe('The knowledge search failed: Illuminate\\Database\\QueryException (SQLSTATE 22021)')
+            ->and($report->getPrevious())->toBeNull()
+            ->and($report->getMessage())->not->toContain($canary);
+    });
+
+    it('names an unknown SQLSTATE for any other failure and never trusts a state that is not five characters', function (): void {
+        $driver = new PDOException('x');
+        $driver->errorInfo = ['not a state '.'canaryquery', 1, 'x'];
+
+        expect(KnowledgeSearchFailed::from(new RuntimeException('canaryquery'))->getMessage())->toBe('The knowledge search failed: RuntimeException (SQLSTATE unknown)')
+            ->and(KnowledgeSearchFailed::from($driver)->getMessage())->toBe('The knowledge search failed: PDOException (SQLSTATE unknown)');
     });
 });
 
