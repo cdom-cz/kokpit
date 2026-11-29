@@ -2,20 +2,27 @@
 
 declare(strict_types=1);
 
+use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Projects\Models\Project;
 use App\Domain\Shared\Auth\PartnerContext;
 use App\Filament\Partner\Resources\PartnerKnowledgeResource;
 use App\Filament\Partner\Resources\PartnerKnowledgeResource\Pages\ListPartnerKnowledge;
+use App\Filament\Partner\Resources\PartnerKnowledgeResource\Pages\ViewPartnerKnowledge;
 use App\Http\Controllers\KnowledgeAttachmentController;
 use Carbon\CarbonImmutable;
+use Dom\HTMLDocument;
 use Filament\Facades\Filament;
 use Filament\Navigation\NavigationItem;
 use Filament\Tables\Enums\FiltersLayout;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Tests\Support\Canary;
 use Tests\Support\KnowledgeFixtures;
+use Tests\Support\KnowledgeHostileCorpus;
 use Tests\Support\PartnerMatrix;
 
 /*
@@ -76,6 +83,41 @@ function partnerKnowledgeScreensNavigation(): array
 function partnerKnowledgeScreensNavigationLabels(): array
 {
     return array_map(static fn (array $entry): string => (string) $entry['item']->getLabel(), partnerKnowledgeScreensNavigation());
+}
+
+/**
+ * The URL of the Partner detail of an article.
+ */
+function partnerKnowledgeScreensViewUrl(string $id): string
+{
+    return route('filament.admin.resources.my-knowledge.view', ['record' => $id]);
+}
+
+/**
+ * The inner HTML of the rendered body on a page ('' when the page has no body block).
+ */
+function partnerKnowledgeScreensProse(string $html): string
+{
+    $document = HTMLDocument::createFromString($html, LIBXML_NOERROR);
+
+    return $document->querySelector('.kokpit-prose')?->innerHTML ?? '';
+}
+
+/**
+ * Runs a Livewire update and expects the 404 of the page: either the exception reaches the test or the test response
+ * carries the status. Returns the response text when there is one.
+ *
+ * @param  Closure(): Testable  $update
+ */
+function partnerKnowledgeScreensExpectNotFound(Closure $update): string
+{
+    try {
+        $test = $update()->assertStatus(404);
+
+        return $test->html();
+    } catch (NotFoundHttpException|ModelNotFoundException) {
+        return '';
+    }
 }
 
 beforeEach(function (): void {
@@ -304,4 +346,193 @@ it('shows a dash for an article without a project and clamps a long title with t
 
     expect($column->getLineClamp())->toBe(2)
         ->and($column->record($article)->getTooltip())->toBe($title);
+});
+
+it('shows nothing internal on the detail, no project part without a project and the empty body text without a link', function (): void {
+    $article = KnowledgeFixtures::shared($this->clientA, ['title' => 'Example guide without a project', 'body_md' => '']);
+    $this->actingAs(Canary::partnerFor($this->clientA));
+
+    $html = (string) $this->get(partnerKnowledgeScreensViewUrl($article->getKey()))
+        ->assertOk()
+        ->assertSee('Example guide without a project')
+        ->assertSee('Změněno')
+        ->assertSee('Článek zatím nemá žádný text.')
+        ->assertDontSee('Projekt:')
+        ->getContent();
+
+    $prose = HTMLDocument::createFromString($html, LIBXML_NOERROR);
+    $emptyText = null;
+
+    foreach ($prose->querySelectorAll('p') as $paragraph) {
+        if (str_contains($paragraph->textContent, 'Článek zatím nemá žádný text.')) {
+            $emptyText = $paragraph;
+        }
+    }
+
+    expect($emptyText)->not->toBeNull()
+        ->and($emptyText->querySelectorAll('a')->length)->toBe(0);
+
+    foreach (['Verze', 'Složka', 'Citlivý'] as $internal) {
+        expect($html)->not->toContain($internal);
+    }
+
+    $page = Livewire::test(ViewPartnerKnowledge::class, ['record' => $article->getKey()]);
+
+    expect($page->instance()->getCachedHeaderActions())->toBe([]);
+});
+
+it('wraps a long unbroken title in the detail heading and escapes it', function (): void {
+    $long = str_repeat('A', 300);
+    $article = KnowledgeFixtures::shared($this->clientA, ['title' => $long]);
+    $markup = KnowledgeFixtures::shared($this->clientA, ['title' => 'Example <b>bold</b> title']);
+    $this->actingAs(Canary::partnerFor($this->clientA));
+
+    $this->get(partnerKnowledgeScreensViewUrl($article->getKey()))
+        ->assertOk()
+        ->assertSee('<span style="overflow-wrap:anywhere">'.$long.'</span>', escape: false);
+
+    $this->get(partnerKnowledgeScreensViewUrl($markup->getKey()))
+        ->assertOk()
+        ->assertSee('<span style="overflow-wrap:anywhere">Example &lt;b&gt;bold&lt;/b&gt; title</span>', escape: false)
+        ->assertDontSee('<b>bold</b>', escape: false);
+});
+
+it('renders a hostile body on the Partner detail exactly as on the Admin view', function (string $markdown): void {
+    $article = KnowledgeFixtures::shared($this->clientA, ['title' => 'Example hostile article', 'body_md' => $markdown]);
+
+    $this->actingAs($this->admin);
+    $adminProse = partnerKnowledgeScreensProse((string) $this->get(route('filament.admin.resources.knowledge-articles.view', ['record' => $article->getKey()]))->assertOk()->getContent());
+
+    $this->actingAs(Canary::partnerFor($this->clientA));
+    $html = (string) $this->get(partnerKnowledgeScreensViewUrl($article->getKey()))->assertOk()->getContent();
+    $document = HTMLDocument::createFromString($html, LIBXML_NOERROR);
+    $body = $document->querySelector('.kokpit-prose');
+
+    expect(partnerKnowledgeScreensProse($html))->toBe($adminProse);
+
+    if ($body !== null) {
+        expect($body->querySelectorAll('script, iframe, style, img, object, embed, form, link, meta')->length)->toBe(0);
+
+        foreach ($body->querySelectorAll('*') as $element) {
+            foreach ($element->attributes as $attribute) {
+                expect($attribute->name)->not->toStartWith('on')->not->toBe('style')->not->toBe('target');
+            }
+        }
+
+        foreach ($body->querySelectorAll('a') as $anchor) {
+            expect($anchor->getAttribute('href'))->toMatch('#^(https://|http://|mailto:)#');
+        }
+    }
+})->with(KnowledgeHostileCorpus::cases());
+
+it('loads the images of the shared article and shows the image of another article as its alt text', function (): void {
+    $article = KnowledgeFixtures::shared($this->clientA, ['title' => 'Example illustrated guide']);
+    $other = KnowledgeFixtures::shared($this->clientA, ['title' => 'Example other guide']);
+    $own = KnowledgeFixtures::image($article, $this->admin);
+    $foreign = KnowledgeFixtures::image($other, $this->admin);
+
+    app(PartnerContext::class)->runAsSystem(static fn (): bool => $article->forceFill([
+        'body_md' => "![own file](kokpit-attachment:{$own->getKey()})\n\n![foreign file](kokpit-attachment:{$foreign->getKey()})",
+    ])->save());
+
+    $partner = Canary::partnerFor($this->clientA);
+    $this->actingAs($partner);
+
+    $html = (string) $this->get(partnerKnowledgeScreensViewUrl($article->getKey()))->assertOk()->getContent();
+
+    expect($html)->toContain('src="'.KnowledgeAttachmentController::path($own->getKey()).'"')
+        ->and($html)->not->toContain(KnowledgeAttachmentController::path($foreign->getKey()))
+        ->and($html)->toContain('foreign file');
+
+    $this->get(KnowledgeAttachmentController::path($own->getKey()))->assertOk();
+});
+
+it('answers every not-visible article with the same 404 that names none of them', function (): void {
+    $hiddenProject = partnerKnowledgeScreensProject($this->clientA, ['client_visible' => false]);
+    $visibleProject = partnerKnowledgeScreensProject($this->clientA);
+    $hub = KnowledgeFixtures::incident(['title' => Canary::canary('incident'), 'client_id' => $this->clientA]);
+
+    $hidden = [
+        'unshared' => KnowledgeFixtures::article(['title' => Canary::canary('unshared'), 'client_id' => $this->clientA]),
+        'sensitive' => KnowledgeFixtures::article(['title' => Canary::canary('sensitive'), 'client_id' => $this->clientA, 'sensitive' => true]),
+        'archived' => KnowledgeFixtures::archived(['title' => Canary::canary('archived'), 'client_id' => $this->clientA, 'client_visible' => true]),
+        'incident' => $hub,
+        'incident page' => KnowledgeFixtures::incidentPage($hub, attributes: ['title' => Canary::canary('page')]),
+        'retrospective' => KnowledgeFixtures::retrospective($visibleProject, ['title' => Canary::canary('retrospective')]),
+        'hidden project' => KnowledgeFixtures::shared($this->clientA, ['title' => Canary::canary('hidden_project'), 'project_id' => $hiddenProject->getKey()]),
+        'other client' => KnowledgeFixtures::shared($this->clientB, ['title' => Canary::canary('other_client')]),
+    ];
+    $visible = KnowledgeFixtures::shared($this->clientA, ['title' => Canary::canary('visible'), 'project_id' => $visibleProject->getKey()]);
+
+    $this->actingAs(Canary::partnerFor($this->clientA));
+
+    $this->get(partnerKnowledgeScreensViewUrl($visible->getKey()))->assertOk();
+
+    $ids = array_map(static fn (KnowledgeArticle $article): string => (string) $article->getKey(), $hidden);
+    $ids['unknown'] = '0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b';
+    $titles = array_map(static fn (KnowledgeArticle $article): string => $article->title, $hidden);
+
+    foreach ($ids as $label => $id) {
+        $response = $this->get(partnerKnowledgeScreensViewUrl($id));
+        $body = (string) $response->getContent();
+
+        expect($response->getStatusCode())->toBe(404, "{$label} must answer 404");
+
+        foreach ($titles as $title) {
+            expect($body)->not->toContain($title);
+        }
+    }
+});
+
+it('answers 404 on a Livewire update of an open detail once the sharing is withdrawn, without the body', function (): void {
+    $article = KnowledgeFixtures::shared($this->clientA, ['title' => 'Example withdrawn guide', 'body_md' => 'Example body that must not leak']);
+    $this->actingAs(Canary::partnerFor($this->clientA));
+
+    $page = Livewire::test(ViewPartnerKnowledge::class, ['record' => $article->getKey()])->assertSee('Example body that must not leak');
+
+    app(PartnerContext::class)->runAsSystem(static fn (): bool => KnowledgeArticle::query()->whereKey($article->getKey())->firstOrFail()->forceFill(['client_visible' => false])->save());
+
+    $leaked = partnerKnowledgeScreensExpectNotFound(static fn (): Testable => $page->call('$refresh'));
+
+    expect($leaked)->not->toContain('Example body that must not leak');
+});
+
+it('puts no column of the article into the Livewire snapshot of an open detail', function (): void {
+    $article = KnowledgeFixtures::shared($this->clientA, ['title' => 'Example snapshot guide', 'body_md' => 'Example snapshot body text']);
+    $this->actingAs(Canary::partnerFor($this->clientA));
+
+    $html = (string) $this->get(partnerKnowledgeScreensViewUrl($article->getKey()))->assertOk()->getContent();
+
+    preg_match_all('/wire:snapshot="([^"]*)"/', $html, $matches);
+
+    $snapshots = '';
+
+    foreach ($matches[1] as $snapshot) {
+        $snapshots .= json_encode(json_decode(html_entity_decode($snapshot, ENT_QUOTES), true), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+
+    expect($snapshots)->not->toBe('')
+        ->and($snapshots)->not->toContain('Example snapshot body text')
+        ->and($snapshots)->not->toContain('body_md')
+        ->and($snapshots)->not->toContain('version_no')
+        ->and($snapshots)->not->toContain('folder_id')
+        ->and($snapshots)->not->toContain('client_visible')
+        ->and($snapshots)->not->toContain('sensitive');
+});
+
+it('refuses a Partner without a client and a user without a role on both screens, and sends a guest to the login', function (): void {
+    $article = KnowledgeFixtures::shared($this->clientA, ['title' => 'Example guarded guide']);
+
+    foreach ([Canary::partnerFor(null), Canary::userWithoutRole($this->clientA)] as $user) {
+        $this->actingAs($user);
+
+        $this->get($this->listUrl)->assertForbidden();
+        $this->get(partnerKnowledgeScreensViewUrl($article->getKey()))->assertForbidden();
+
+        expect(partnerKnowledgeScreensNavigationLabels())->not->toContain('Znalosti');
+    }
+
+    auth()->logout();
+
+    $this->get($this->listUrl)->assertRedirectToRoute('filament.admin.auth.login');
 });
