@@ -171,6 +171,28 @@ final class CanaryRegistry
     }
 
     /**
+     * The title of one of the four extra general canary articles of a client (Phase 23, D-19): the canary, a space and
+     * the state, so no two states share a title and a lookup by exact title is unambiguous. The states are `unshared`,
+     * `sensitive`, `archived` and `hidden_project` (written as hidden project). The general canary article itself keeps
+     * the bare canary (articleTitle()), so every exact-title lookup of it still finds one row. The body of each of these
+     * articles equals its title, so no needle of a state is shared with another state or with the shared article.
+     */
+    public static function articleStateTitle(string $state, string $canary): string
+    {
+        return $canary.' '.str_replace('_', ' ', $state);
+    }
+
+    /**
+     * The file name of the canary image bound to one non-shared article (Phase 23, D-19): the canary, a hyphen, the
+     * label and `.png`. The label is one of unshared, sensitive, archived, hidden_project, incident, page and
+     * retrospective. The image of the shared general canary article keeps the plain name `canary.png`.
+     */
+    public static function stateImageName(string $label, string $canary): string
+    {
+        return $canary.'-'.$label.'.png';
+    }
+
+    /**
      * The id of the canary article of one kind, found by kind and the title of articleTitle() in a system run (the
      * article fixture runs before every fixture that needs it).
      */
@@ -618,9 +640,17 @@ final class CanaryRegistry
             // The canary sits in the title and body of the article, the title and body of its first version and the
             // name of a root folder. The general canary article of each client is shared with that client
             // (client_visible, Phase 23): it is the one Partner-visible article of its client, and the image fixture
-            // below binds the one Partner-visible image to it. The incident hub, its sub-page and the retrospective
-            // stay unshared (the CHECK allows sharing for kind general only), and the version and folder canaries
-            // stay deny-all to a Partner, so those are the texts a Partner must never read.
+            // below binds the one Partner-visible image to it. Every other row is one visibility state a Partner must
+            // never reach (D-19), and each stays hidden for a reason of its own:
+            //   - unshared: a general article of the client with the share flag off;
+            //   - sensitive: a general article of the client, sensitive and so never shared;
+            //   - archived: shared, but archived (deleted_at set), so no Partner scope lets it through;
+            //   - hidden_project: shared, but linked to a project of the client that is not client-visible;
+            //   - the incident hub, its sub-page and the retrospective: unshared, because the CHECK allows sharing for
+            //     kind general only.
+            // The version and folder canaries stay deny-all to a Partner. The four general states are written after the
+            // existing rows, with articleStateTitle() titles and the title as body, so every lookup by exact title or by
+            // the bare canary keeps finding the same row.
             KnowledgeArticle::class => static function (string $clientId, string $canary): void {
                 app(PartnerContext::class)->runAsSystem(static function () use ($clientId, $canary): void {
                     (new KnowledgeArticle)->forceFill([
@@ -678,6 +708,41 @@ final class CanaryRegistry
                         'version_no' => 1,
                         'edited_at' => now(),
                     ])->save();
+
+                    // The project of the hidden_project state, in the style of the Project fixture but not
+                    // client-visible, so a Partner of the client cannot see it or an article linked to it.
+                    $hiddenProject = new Project([
+                        'name' => self::articleStateTitle('hidden_project', $canary),
+                        'key' => Canary::projectKey(),
+                        'client_visible' => false,
+                    ]);
+                    $hiddenProject->forceFill(['client_id' => $clientId])->save();
+
+                    $states = [
+                        'unshared' => ['client_visible' => false, 'sensitive' => false],
+                        'sensitive' => ['client_visible' => false, 'sensitive' => true],
+                        'archived' => ['client_visible' => true, 'sensitive' => false],
+                        'hidden_project' => ['client_visible' => true, 'sensitive' => false, 'project_id' => $hiddenProject->getKey()],
+                    ];
+
+                    foreach ($states as $state => $attributes) {
+                        $title = self::articleStateTitle($state, $canary);
+
+                        $article = (new KnowledgeArticle)->forceFill([
+                            'kind' => ArticleKind::General,
+                            'title' => $title,
+                            'body_md' => $title,
+                            'client_id' => $clientId,
+                            'version_no' => 1,
+                            'edited_at' => now(),
+                            ...$attributes,
+                        ]);
+                        $article->save();
+
+                        if ($state === 'archived') {
+                            $article->delete();
+                        }
+                    }
                 });
             },
 
@@ -735,21 +800,43 @@ final class CanaryRegistry
             // A bound image of the canary article (found by title; the article fixture runs before this one), so it
             // is the one Partner-visible image of its client (images follow the article, D-11). The canary sits in
             // the file name, the only text column; no object is stored here, because no test of the canary harness
-            // reads the bytes (the route walk puts one in place). The uploader is the one planner owner.
+            // reads the bytes (the route walk puts one in place). The uploader is the one planner owner. Every other
+            // knowledge canary of the client (the unshared, sensitive, archived and hidden-project general articles, the
+            // incident hub, its sub-page and the retrospective) gets one image of its own, named by stateImageName(), and
+            // each of them is hidden from a Partner for the reason of its article (D-19). The archived article is found
+            // with withTrashed().
             KnowledgeArticleImage::class => static function (string $clientId, string $canary): void {
                 app(PartnerContext::class)->runAsSystem(static function () use ($canary): void {
                     $article = KnowledgeArticle::query()->where('title', $canary)->firstOrFail();
 
-                    (new KnowledgeArticleImage)->forceFill([
-                        'article_id' => $article->getKey(),
-                        'uploaded_by' => self::plannerOwner()->getKey(),
-                        'file_name' => $canary.'.png',
-                        'mime_type' => 'image/png',
-                        'width' => 1,
-                        'height' => 1,
-                        'size_bytes' => 1,
-                        'sha256' => str_repeat('0', 64),
-                    ])->save();
+                    $bind = static function (string $articleId, string $fileName): void {
+                        (new KnowledgeArticleImage)->forceFill([
+                            'article_id' => $articleId,
+                            'uploaded_by' => self::plannerOwner()->getKey(),
+                            'file_name' => $fileName,
+                            'mime_type' => 'image/png',
+                            'width' => 1,
+                            'height' => 1,
+                            'size_bytes' => 1,
+                            'sha256' => str_repeat('0', 64),
+                        ])->save();
+                    };
+
+                    $bind((string) $article->getKey(), $canary.'.png');
+
+                    foreach (['unshared', 'sensitive', 'archived', 'hidden_project'] as $state) {
+                        $stateArticle = KnowledgeArticle::query()
+                            ->withTrashed()
+                            ->where('kind', ArticleKind::General->value)
+                            ->where('title', self::articleStateTitle($state, $canary))
+                            ->firstOrFail();
+
+                        $bind((string) $stateArticle->getKey(), self::stateImageName($state, $canary));
+                    }
+
+                    foreach (['incident' => ArticleKind::Incident, 'page' => ArticleKind::IncidentPage, 'retrospective' => ArticleKind::Retrospective] as $label => $kind) {
+                        $bind(self::canaryArticleId($kind, $canary), self::stateImageName($label, $canary));
+                    }
                 });
             },
 
