@@ -129,7 +129,17 @@ Content, top to bottom:
 
 Images: rendered through the unchanged `kokpit-attachment` markup to `/knowledge/attachments/{uuid}` (D-11). The image has its stored alt text; if a request returns 404 the browser shows the alt text and the page does not break. No image gallery, no download, no lightbox.
 
-Not-visible cases (D-09, D-10, D-18): an unshared, sensitive, foreign, archived, non-general article, an article of an invisible project, a withdrawn article and an unknown id all give the same standard Filament 404 page. There is never a message such as "not shared" or "no permission". A Partner who has the detail open when sharing is withdrawn gets the same 404 on the next request.
+Not-visible cases (D-09, D-10, D-18): an unshared, sensitive, foreign, archived, non-general article, an article of an invisible project, a withdrawn article and an unknown id all give the same standard Filament 404 page, unchanged. There is never a message such as "not shared" or "no permission". A Partner who has the detail open when sharing is withdrawn gets the same 404 on the next request.
+
+Load failure (server error, not a not-visible case): a 5xx while loading the Partner list or detail shows the custom error state from the Copywriting Contract (heading "Stránku se nepodařilo načíst", body with the next step, "Zkusit znovu" reloading the page). It is distinct from the 404 and generic, so it reveals nothing about the article (D-18).
+
+### Focal points (one per screen)
+
+| Screen | Focal point |
+|--------|-------------|
+| Admin article view | The rendered article body card; the share switch is a quiet gray header action and the "Sdíleno s klientem" badge is the only added accent-free status cue |
+| Partner Znalosti list | The first table row (newest change), as a full-row link; the title filter is secondary above it |
+| Partner article detail | The body card under the page heading (title); the meta line is muted and secondary |
 
 ### E. Dark mode, responsive and accessibility
 
@@ -171,7 +181,7 @@ Declared for custom markup in this phase. Native Filament chrome (page heading, 
 | Heading (Partner list title cell, modal heading) | 16px | 600 | 1.2 |
 | Display (page heading: the article title and "Znalosti", produced by Filament's page header) | 24px | 600 | 1.2 |
 
-Exactly 4 sizes (12, 14, 16, 24) and 2 weights (400, 600). Do not introduce weight 500, a second heading size or a monospace font outside the export textarea. Dates in the Partner list use `font-variant-numeric: tabular-nums` (default).
+Exactly 4 sizes (12, 14, 16, 24) and 2 weights (400, 600) are declared for custom markup. Weights used by native Filament chrome (for example 500 on buttons, badges, table headers and form labels) are excluded from this declaration: they are Filament's own and are not restyled. Do not introduce weight 500, a second heading size or a monospace font outside the export textarea. Dates in the Partner list use `font-variant-numeric: tabular-nums` (default).
 
 ---
 
@@ -182,7 +192,7 @@ Exactly 4 sizes (12, 14, 16, 24) and 2 weights (400, 600). Do not introduce weig
 | Dominant (60%) | `--gray-50` `#f9fafb` (dark `--gray-950` `#030712`) | Page background (Filament default) |
 | Secondary (30%) | white `#ffffff` (dark `--gray-900` `#111827`) | Table card, body card, modal surface, row dividers `--gray-200` / `--gray-700` |
 | Accent (10%) | `--primary-600` Amber `#d97706` (dark `--primary-400` `#fbbf24`) | See the reserved list below |
-| Destructive | `--danger-600` `#dc2626` (dark `--danger-400`) | Only the danger notifications "Export není možný" and "Sdílení se nepodařilo zapnout"; no destructive action exists in this phase |
+| Destructive | `--danger-600` `#dc2626` (dark `--danger-400`) | Only the danger notifications "Export není možný" and "Sdílení se nepodařilo zapnout"; no destructive action is added in this phase. Archive (existing) is a soft, restorable action, not a destructive one, and keeps its existing non-danger styling |
 
 Accent reserved for: the submit button of the share confirmation ("Sdílet článek"), the submit button of the stop-sharing confirmation ("Ukončit sdílení"), the "Kopírovat" button in the export modal, the focus ring on controls and rows, and Filament's native active navigation item. Nothing else: the two new header actions stay gray, the "Sdíleno s klientem" badge is `success`, the automatic-withdrawal notification is `warning`, links and table rows use gray tones.
 
@@ -236,8 +246,16 @@ Language: Czech. Keys live in `lang/cs/knowledge.php`: `sharing.*` (Admin switch
 | Empty state body (filter, no match) | Zkuste kratší část názvu. | |
 | Empty state action (filter, no match) | Zrušit filtr | clears the title filter only |
 | Empty article body | Článek zatím nemá žádný text. | reuse `knowledge.empty.body` |
-| Error state | A failed Partner list or detail load uses Filament's standard error and 404 pages; no custom copy and no wording that distinguishes "not shared" from "does not exist" | D-18 |
+| Edit helper under kind select | Článek je sdílený s klientem. Změna druhu článku sdílení ukončí. | only while shared, only where kind is changeable |
+| Error state heading (Partner load failure, 5xx) | Stránku se nepodařilo načíst | custom Czech error view, not the 404 |
+| Error state body (Partner load failure, 5xx) | Na naší straně nastala chyba. Zkuste stránku načíst znovu. Pokud se to opakuje, dejte vědět správci. | states the problem and the next step |
+| Error state retry control | Zkusit znovu | button/link, reloads the current URL |
+| Not-visible state (404) | Filament's standard 404 page, unchanged; no custom copy and no wording that distinguishes "not shared" from "does not exist" | D-18 |
 | Destructive confirmation | none: this phase has no destructive action. Stop sharing and restore of a shared article use the confirmations above | |
+
+Error-state rule: the load-failure copy is for server-side failures only (HTTP 5xx while loading the Partner list or detail). It is generic by design: it never names an article, the Znalosti area, sharing or a reason, so it discloses nothing about whether an article exists (D-18). It is a separate view from the 404 page and never replaces it. Mechanism (planner may choose the exact hook): a Czech `resources/views/errors/500.blade.php` (and 503) rendered inside the panel layout where possible, with the heading, body and a "Zkusit znovu" control that reloads the current URL (`href` = current URL, no JavaScript beyond a plain link). Livewire shows the same response in its error modal when a filter or pagination request fails, so the one view covers both cases. No stack trace, exception message, id or request detail is ever rendered to the Partner.
+
+"Kopírovat" is kept as a single word on purpose: the button sits inside a modal whose heading ("Markdown pro AI") and textarea label already name the object, and it matches `ViewTask::copyMarkdownAction` so both copy modals read the same.
 
 Copy rules: no Partner-facing string names a version, folder, tag, kind, author, sensitivity or reason of absence. The Admin-facing notifications never include the article title, the client name (except in the two modal descriptions) or any body text; this matches the metadata-only activity log.
 
@@ -245,7 +263,7 @@ Copy rules: no Partner-facing string names a version, folder, tag, kind, author,
 
 ## UI Considerations
 
-Applicable state considerations resolved: 12 covered, 2 backstop, 0 unresolved. Empty-state and error-state copy live in the Copywriting Contract above and are referenced, not restated.
+Applicable state considerations resolved: 13 covered, 2 backstop, 0 unresolved. Empty-state and error-state copy live in the Copywriting Contract above and are referenced, not restated.
 
 | Category | Element(s) | Status | Resolution / Reason |
 |----------|------------|--------|---------------------|
@@ -261,6 +279,7 @@ Applicable state considerations resolved: 12 covered, 2 backstop, 0 unresolved. 
 | partial | sensitive article export | ✅ covered | The export action is visible and disabled with the tooltip on a sensitive article, and a forged or racing call yields the danger notification and no modal content |
 | loading | share confirmation, copy modal fill | ✅ covered | Filament's native button loading state and disabled submit apply while the share action runs and while the export modal fills; no custom spinner |
 | error | share write failure and forged export | ✅ covered | A failed share write (article stopped qualifying) shows the danger notification and writes nothing; a forged export call yields 403 or 404 per D-18 and never article text |
+| error | Partner list and detail server failure | ✅ covered | A 5xx shows the Czech error state "Stránku se nepodařilo načíst" with the next step and a "Zkusit znovu" reload control, distinct from the unchanged 404 and non-disclosing (D-18) |
 | populated | Partner detail with hostile body | 🧪 backstop | A body with raw HTML, script tags and `javascript:` links renders as escaped text or dropped links on the Partner detail exactly as on the Admin view; held-out rendering test over the hostile corpus (browser-level, not only string assertion) |
 | populated | Partner detail images | 🧪 backstop | Images of a shared article load through the authorised route for the Partner and return 404 for an unshared, sensitive or foreign article image; held-out UI-state test with the Partner audit image canaries |
 
