@@ -190,8 +190,9 @@ function walkedDocument(string $side): Document
 }
 
 /**
- * The canary image of a side: the row whose file name is the canary plus .png (no object is stored for it, so an Admin
- * who requests it gets 404 from the missing object and a Partner is refused before any lookup).
+ * The canary image of a side: the row whose file name is the canary plus .png. The image fixture stores no object for
+ * it, so an Admin who requests it gets 404 from the missing object; a Partner gets 404 from the scoped lookup unless
+ * the image belongs to a shared article of the own client (a test that needs the bytes puts an object at storagePath()).
  */
 function walkedKnowledgeImage(string $side): KnowledgeArticleImage
 {
@@ -753,17 +754,46 @@ it('fills the version parameter of the knowledge, incident, incident sub-page an
         ->toThrow(LogicException::class, 'does not know the parameter');
 });
 
-it('refuses the knowledge image route to Partner A for the canary images of both clients with a 403 and no trace of either', function (): void {
+it('serves the knowledge image route to Partner A for the own shared canary image and refuses client B\'s canary image with a 404 and no trace of client B', function (): void {
+    DocumentFixtures::fakeDisk();
+
+    // A one-byte object for the canary image of each side (the row says size_bytes 1), so a refusal can only come
+    // from the scoped lookup and a served image from the own shared article (D-11, D-18).
+    foreach (['a', 'b'] as $side) {
+        Storage::disk()->put(walkedKnowledgeImage($side)->storagePath(), 'x');
+    }
+
     $this->actingAs(Canary::partnerFor($this->clientA));
 
+    $route = Route::getRoutes()->getByName(KnowledgeAttachmentController::ROUTE);
+
+    $this->get(walkedUrl($route, $this->recordA->id, 'a'))
+        ->assertOk()
+        ->assertHeader('Content-Type', 'image/png')
+        ->assertHeader('X-Content-Type-Options', 'nosniff');
+
+    $response = $this->get(walkedUrl($route, $this->recordA->id, 'b'))->assertNotFound();
+    $body = (string) $response->getContent();
+
+    expect(str_contains($body, $this->canaryB))->toBeFalse()
+        ->and(str_contains($body, $this->clientB))->toBeFalse();
+});
+
+it('refuses the knowledge image route to a Partner without a client with a 403 for the canary images of both clients', function (): void {
+    DocumentFixtures::fakeDisk();
+
     foreach (['a', 'b'] as $side) {
-        $url = walkedUrl(Route::getRoutes()->getByName(KnowledgeAttachmentController::ROUTE), $this->recordA->id, $side);
-        $response = $this->get($url)->assertForbidden();
+        Storage::disk()->put(walkedKnowledgeImage($side)->storagePath(), 'x');
+    }
+
+    $this->actingAs(Canary::partnerFor(null));
+
+    foreach (['a', 'b'] as $side) {
+        $response = $this->get(walkedUrl(Route::getRoutes()->getByName(KnowledgeAttachmentController::ROUTE), $this->recordA->id, $side))->assertForbidden();
         $body = (string) $response->getContent();
 
         expect(str_contains($body, $this->canaryA))->toBeFalse()
-            ->and(str_contains($body, $this->canaryB))->toBeFalse()
-            ->and(str_contains($body, $this->clientB))->toBeFalse();
+            ->and(str_contains($body, $this->canaryB))->toBeFalse();
     }
 });
 

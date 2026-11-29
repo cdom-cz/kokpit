@@ -1006,7 +1006,8 @@ final class ChannelProbe
             }
 
             // The image route of the knowledge articles (Phase 20): the canary image of the side, requested by its path
-            // (the route has no signature). A Partner is refused before any lookup.
+            // (the route has no signature). A Partner reaches only the image of a shared article of the own client
+            // through the scoped lookup; the image of client B is a 404, like a missing one (Phase 23).
             if ($parameter === 'attachment' && $route->getName() === KnowledgeAttachmentController::ROUTE) {
                 return KnowledgeAttachmentController::path($this->walkKnowledgeImage($side)->getKey());
             }
