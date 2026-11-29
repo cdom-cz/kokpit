@@ -237,5 +237,5 @@ it('places the group Znalosti after the ungrouped entries and before Signal and 
     $group = collect(Filament::getNavigation())->first(static fn ($group): bool => (string) $group->getLabel() === 'Znalosti');
     $items = $group->getItems()->map(static fn ($item): string => (string) $item->getLabel())->values()->all();
 
-    expect($items)->toBe(['Obecné znalosti', 'Incidenty', 'Retrospektivy']);
+    expect($items)->toBe(['Obecné znalosti', 'Incidenty', 'Retrospektivy', 'Hledání']);
 });

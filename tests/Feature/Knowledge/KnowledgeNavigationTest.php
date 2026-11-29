@@ -8,11 +8,11 @@ use Illuminate\Contracts\Support\Htmlable;
 use Tests\Support\Canary;
 
 /*
- * The Knowledge menu of the Admin panel (NAV-01, D-19): the group "Znalosti" holds exactly General knowledge,
- * Incidents and Retrospectives in that order for the Admin, a Partner sees neither the group nor any of the three
- * entries, and no knowledge resource is globally searchable, so the header search never shows an incident or a
- * retrospective (search is Phase 22). Helpers carry the prefix `knowledgeNavigation`, because Pest loads every test
- * file into one namespace.
+ * The Knowledge menu of the Admin panel (NAV-01, D-19; SRCH-01, D-16): the group "Znalosti" holds exactly General
+ * knowledge, Incidents, Retrospectives and the search page "Hledání" in that order for the Admin, a Partner sees
+ * neither the group nor any of the four entries, and no knowledge resource is globally searchable, so the header search
+ * never shows an incident or a retrospective (knowledge is searched on its own page, KnowledgeSearchPage). Helpers carry
+ * the prefix `knowledgeNavigation`, because Pest loads every test file into one namespace.
  */
 
 beforeEach(function (): void {
@@ -91,13 +91,13 @@ function knowledgeNavigationKnowledgeResources(): array
     return $found;
 }
 
-it('gives the Admin the Znalosti group with General knowledge, Incidents and Retrospectives in that order', function (): void {
+it('gives the Admin the Znalosti group with General knowledge, Incidents, Retrospectives and Hledání in that order', function (): void {
     $this->actingAs(Canary::admin());
 
-    expect(knowledgeNavigationGroupItems('Znalosti'))->toBe(['Obecné znalosti', 'Incidenty', 'Retrospektivy']);
+    expect(knowledgeNavigationGroupItems('Znalosti'))->toBe(['Obecné znalosti', 'Incidenty', 'Retrospektivy', 'Hledání']);
 });
 
-it('gives a Partner of a client neither the Znalosti group nor any of its three entries', function (): void {
+it('gives a Partner of a client neither the Znalosti group nor any of its four entries', function (): void {
     $this->actingAs(Canary::partnerFor(Canary::twoClients()[0]));
 
     $labels = knowledgeNavigationAllLabels();
@@ -106,10 +106,11 @@ it('gives a Partner of a client neither the Znalosti group nor any of its three 
         ->and($labels)->not->toContain('Znalosti')
         ->and($labels)->not->toContain('Obecné znalosti')
         ->and($labels)->not->toContain('Incidenty')
-        ->and($labels)->not->toContain('Retrospektivy');
+        ->and($labels)->not->toContain('Retrospektivy')
+        ->and($labels)->not->toContain('Hledání');
 });
 
-it('gives a Partner without a client neither the Znalosti group nor any of its three entries', function (): void {
+it('gives a Partner without a client neither the Znalosti group nor any of its four entries', function (): void {
     $this->actingAs(Canary::partnerFor(null));
 
     $labels = knowledgeNavigationAllLabels();
@@ -117,7 +118,8 @@ it('gives a Partner without a client neither the Znalosti group nor any of its t
     expect(knowledgeNavigationGroupItems('Znalosti'))->toBeNull()
         ->and($labels)->not->toContain('Obecné znalosti')
         ->and($labels)->not->toContain('Incidenty')
-        ->and($labels)->not->toContain('Retrospektivy');
+        ->and($labels)->not->toContain('Retrospektivy')
+        ->and($labels)->not->toContain('Hledání');
 });
 
 it('finds at least the three knowledge resources of the panel', function (): void {

@@ -7,11 +7,15 @@ use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Knowledge\Queries\KnowledgeSearch;
 use App\Domain\Knowledge\Queries\SearchQuery;
 use App\Filament\Pages\KnowledgeSearchPage;
+use App\Filament\Resources\IncidentPageResource;
+use App\Filament\Resources\IncidentResource;
 use App\Filament\Resources\KnowledgeArticleResource;
+use App\Filament\Resources\RetrospectiveResource;
 use Filament\Facades\Filament;
 use Livewire\Livewire;
 use Tests\Support\Canary;
 use Tests\Support\KnowledgeFixtures;
+use Tests\Support\KnowledgeSearchCorpus;
 
 /*
  * The knowledge search page "Hledání" (SRCH-01, SRCH-02; D-11, D-12, D-13, D-16, D-17): the Admin submits a word and
@@ -138,5 +142,133 @@ describe('who may open the page', function (): void {
         auth()->forgetGuards();
 
         $this->get(KnowledgeSearchPage::getUrl(['q' => 'zlutoucky']))->assertRedirect(Filament::getLoginUrl());
+    });
+});
+
+/**
+ * The rendered HTML of the page for a query and a page number.
+ */
+function knowledgeSearchPageHtml(string $q, int $page = 1): string
+{
+    $parameters = $page > 1 ? ['q' => $q, 'page' => $page] : ['q' => $q];
+
+    return (string) test()->get(KnowledgeSearchPage::getUrl($parameters))->assertOk()->getContent();
+}
+
+/**
+ * The titles of the panel header search for a term, over every category.
+ *
+ * @return list<string>
+ */
+function knowledgeSearchPageGlobalTitles(string $term): array
+{
+    $results = Filament::getCurrentOrDefaultPanel()->getGlobalSearchProvider()?->getResults($term);
+    $titles = [];
+
+    foreach ($results?->getCategories() ?? [] as $items) {
+        foreach ($items as $item) {
+            $titles[] = (string) $item->title;
+        }
+    }
+
+    return $titles;
+}
+
+describe('where a result opens', function (): void {
+    it('links each kind to the view screen of its own resource', function (): void {
+        $corpus = KnowledgeSearchCorpus::allKinds('Example zeta');
+        $html = knowledgeSearchPageHtml('Example zeta');
+
+        $expected = [
+            'general article' => KnowledgeArticleResource::getUrl('view', ['record' => $corpus['general']]),
+            'incident hub' => IncidentResource::getUrl('view', ['record' => $corpus['hub']]),
+            'incident sub-page' => IncidentPageResource::getUrl('view', ['record' => $corpus['page']]),
+            'retrospective' => RetrospectiveResource::getUrl('view', ['record' => $corpus['retrospective']]),
+        ];
+
+        foreach ($expected as $kind => $url) {
+            expect(str_contains($html, 'href="'.$url.'"'))->toBeTrue($kind);
+        }
+
+        expect(knowledgeSearchPageRowIds($html))->toHaveCount(4)
+            ->and(KnowledgeSearchPage::resultUrl($corpus['page']))->toBe($expected['incident sub-page'])
+            ->and($html)->not->toContain(KnowledgeArticleResource::getUrl('view', ['record' => $corpus['archived']]));
+    });
+
+    it('keeps knowledge out of the header search while the page finds it', function (): void {
+        $corpus = KnowledgeSearchCorpus::czech();
+
+        expect(knowledgeSearchPageGlobalTitles('zlutoucky'))->not->toContain($corpus['horse']->title)
+            ->and(knowledgeSearchPageGlobalTitles('Příliš žluťoučký kůň'))->not->toContain($corpus['horse']->title)
+            ->and(knowledgeSearchPageHits('zlutoucky'))->toBe([$corpus['horse']->title]);
+    });
+});
+
+describe('pages of 20 and the count line', function (): void {
+    it('shows 20, 20 and 5 results of 45 articles on pages 1, 2 and 3 and keeps the page in the URL', function (): void {
+        $articles = KnowledgeSearchCorpus::many(45, 'Example omega');
+        $ids = array_map(static fn (KnowledgeArticle $article): string => $article->getKey(), $articles);
+
+        $first = knowledgeSearchPageHtml('omega');
+        $second = knowledgeSearchPageHtml('omega', 2);
+        $third = knowledgeSearchPageHtml('omega', 3);
+
+        expect(knowledgeSearchPageRowIds($first))->toBe(array_slice($ids, 0, 20))
+            ->and(knowledgeSearchPageRowIds($second))->toBe(array_slice($ids, 20, 20))
+            ->and(knowledgeSearchPageRowIds($third))->toBe(array_slice($ids, 40, 5))
+            ->and($first)->toContain('fi-pagination')
+            ->and($third)->toContain('fi-pagination');
+
+        // A reload of the same URL shows the same page.
+        expect(knowledgeSearchPageRowIds(knowledgeSearchPageHtml('omega', 2)))->toBe(array_slice($ids, 20, 20));
+
+        Livewire::withQueryParams(['q' => 'omega', 'page' => 3])
+            ->test(KnowledgeSearchPage::class)
+            ->assertSet('paginators.page', 3)
+            ->assertSeeHtml('wire:key="knowledge-hit-'.$ids[44].'"')
+            ->assertDontSeeHtml('wire:key="knowledge-hit-'.$ids[0].'"');
+    });
+
+    it('goes back to the first page on a submit', function (): void {
+        KnowledgeSearchCorpus::many(45, 'Example omega');
+
+        Livewire::withQueryParams(['q' => 'omega', 'page' => 2])
+            ->test(KnowledgeSearchPage::class)
+            ->assertSet('paginators.page', 2)
+            ->set('data.q', 'omega entry')
+            ->call('search')
+            ->assertSet('q', 'omega entry')
+            ->assertSet('paginators.page', 1);
+    });
+
+    it('shows no pagination for a single page', function (): void {
+        KnowledgeSearchCorpus::many(3, 'Example omega');
+
+        expect(knowledgeSearchPageHtml('omega'))->not->toContain('fi-pagination');
+    });
+
+    it('prints the count line with the Czech forms for 1, 3 and 5 results inside a polite live region', function (): void {
+        KnowledgeSearchCorpus::many(1, 'Example alfa');
+        KnowledgeSearchCorpus::many(3, 'Example bravo');
+        KnowledgeSearchCorpus::many(5, 'Example charlie');
+
+        $expected = ['alfa' => 'Nalezen 1 výsledek', 'bravo' => 'Nalezeny 3 výsledky', 'charlie' => 'Nalezeno 5 výsledků'];
+
+        foreach ($expected as $word => $line) {
+            $html = knowledgeSearchPageHtml($word);
+
+            expect(preg_match('/aria-live="polite"[^>]*>\s*([^<]+?)\s*</u', $html, $matches))->toBe(1)
+                ->and($matches[1])->toBe($line);
+        }
+    });
+
+    it('shows the empty state and no count line when nothing matches', function (): void {
+        KnowledgeSearchCorpus::czech();
+
+        $html = knowledgeSearchPageHtml('nonexistentword');
+
+        expect(knowledgeSearchPageRowIds($html))->toBe([])
+            ->and($html)->toContain('Nic jsme nenašli')
+            ->and($html)->not->toContain('aria-live="polite"');
     });
 });
