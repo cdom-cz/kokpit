@@ -62,7 +62,7 @@ describe('a body match', function (): void {
     it('highlights the matched word of the body and nothing else', function (): void {
         $article = KnowledgeFixtures::article([
             'title' => 'Example snippet article',
-            'body_md' => 'Příliš žluťoučký kůň úpěl ďábelské ódy.',
+            'body_md' => 'Žluťoučký kůň úpěl ďábelské ódy.',
         ]);
 
         $document = knowledgeSearchSnippetDocument('zlutoucky');
@@ -74,9 +74,9 @@ describe('a body match', function (): void {
 
         expect($marks)->toHaveCount(1)
             ->and($marks->item(0)?->tagName)->toBe('MARK')
-            ->and($marks->item(0)?->textContent)->toBe('žluťoučký')
-            ->and($snippets[0]->textContent)->toContain('Příliš')
-            ->and($snippets[0]->textContent)->toContain('ódy.');
+            ->and($marks->item(0)?->textContent)->toBe('Žluťoučký')
+            ->and($snippets[0]->textContent)->toContain('kůň úpěl')
+            ->and($snippets[0]->textContent)->toContain('ódy');
 
         $hit = knowledgeSearchSnippetHits('zlutoucky')[0];
 

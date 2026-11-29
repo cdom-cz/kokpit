@@ -1,7 +1,4 @@
 @php
-    use App\Domain\Knowledge\Enums\ArticleKind;
-    use App\Domain\Knowledge\Queries\SearchHit;
-    use App\Filament\Pages\KnowledgeSearchPage;
     use Filament\Support\Icons\Heroicon;
 @endphp
 
@@ -36,6 +33,7 @@
         <x-filament::section wire:loading.class="opacity-60" wire:target="search, gotoPage, previousPage, nextPage">
             @if ($results->total() > 0)
                 <p
+                    class="kokpit-search-count"
                     aria-live="polite"
                     style="margin: 0 0 1rem; font-size: 0.75rem; font-variant-numeric: tabular-nums;"
                 >
@@ -43,22 +41,8 @@
                 </p>
 
                 <ul class="kokpit-search-list" style="list-style: none; margin: 0; padding: 0;">
-                    @foreach ($results->items() as $hit)
-                        @php
-                            /** @var SearchHit $hit */
-                            $article = $hit->article;
-                        @endphp
-
-                        @include('filament.knowledge.search-result', ['row' => [
-                            'hit' => $hit,
-                            'url' => KnowledgeSearchPage::resultUrl($article),
-                            'kindLabel' => $article->kind->getLabel(),
-                            'kindColor' => match ($article->kind) {
-                                ArticleKind::General => 'gray',
-                                ArticleKind::Retrospective => 'info',
-                                default => 'warning',
-                            },
-                        ]])
+                    @foreach ($rows as $row)
+                        @include('filament.knowledge.search-result', ['row' => $row])
                     @endforeach
                 </ul>
 

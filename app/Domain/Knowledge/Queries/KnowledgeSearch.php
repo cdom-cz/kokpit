@@ -137,7 +137,7 @@ final class KnowledgeSearch
         });
 
         $this->orderHits($builder, $query);
-        $builder->with('parent:id,kind,title,incident_number');
+        $builder->with('parent:id,kind,title,incident_number,client_id,project_id');
 
         /** @var LengthAwarePaginator<int, KnowledgeArticle> $articles */
         $articles = $builder->paginate(self::PER_PAGE, ['*'], 'page', $page);
