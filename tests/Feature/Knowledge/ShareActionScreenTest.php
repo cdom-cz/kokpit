@@ -115,7 +115,7 @@ it('puts the share action after the edit button and before the archive button', 
 
     $page = Livewire::test(ViewKnowledgeArticle::class, ['record' => $article->getRouteKey()]);
 
-    expect(shareActionScreenHeader($page))->toBe(['edit', 'shareWithClient', 'archive']);
+    expect(shareActionScreenHeader($page))->toBe(['edit', 'shareWithClient', 'copyMarkdownForAi', 'archive']);
 });
 
 it('does not offer the share action to a Partner, a Partner without a client or a user without a role', function (): void {
@@ -183,7 +183,7 @@ it('shows the shared state in place after sharing and removes it after stopping'
         ->assertActionVisible('stopSharing')
         ->assertActionHasLabel('stopSharing', 'Ukončit sdílení');
 
-    expect(shareActionScreenHeader($page))->toBe(['edit', 'stopSharing', 'archive']);
+    expect(shareActionScreenHeader($page))->toBe(['edit', 'stopSharing', 'copyMarkdownForAi', 'archive']);
 
     $page->mountAction('stopSharing')
         ->assertMountedActionModalSee(['Ukončit sdílení článku?', 'Example Client s.r.o.', 'Sdílení můžete kdykoli zapnout znovu.'])

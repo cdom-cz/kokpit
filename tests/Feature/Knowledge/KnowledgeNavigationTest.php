@@ -185,7 +185,7 @@ it('makes no resource of the knowledge article globally searchable for the Admin
             $source = (string) file_get_contents((string) (new ReflectionClass($resource))->getFileName());
 
             expect($resource::canGloballySearch())->toBeFalse($resource)
-                ->and(preg_match('/\$isGloballySearchable\s*=\s*(?!false\b)/', $source))->toBe(0, "{$resource} declares a search flag other than false");
+                ->and(preg_match('/\$isGloballySearchable\s*=\s*+(?!false\b)/', $source))->toBe(0, "{$resource} declares a search flag other than false");
         }
     }
 });
