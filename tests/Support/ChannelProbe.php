@@ -39,6 +39,7 @@ use App\Domain\Tasks\Board\BoardFilters;
 use App\Domain\Tasks\Models\Task;
 use App\Domain\TimeTracking\Models\TimeEntry;
 use App\Filament\Pages\FinanceOverviewPage;
+use App\Filament\Pages\KnowledgeSearchPage;
 use App\Filament\Pages\TimeReportPage;
 use App\Filament\Pages\TimesheetPage;
 use App\Filament\RelationManagers\ActivityHistoryRelationManager;
@@ -795,8 +796,45 @@ final class ChannelProbe
 
         $this->actAs($this->partnerA);
         array_push($segments, ...$this->walkLists());
+        array_push($segments, ...$this->knowledgeSearchSegments());
 
         return $this->memo['ui'] = $segments;
+    }
+
+    /**
+     * The knowledge search page as Partner A (D-17): the route walk requests the page once without a query, so this
+     * segment carries every needle and the common prefix in the query string. Every request must answer 403, and the
+     * page mounted with Livewire must be refused; every answer is a refusal, so no entity may show in any of them.
+     *
+     * @return list<array{owners: list<class-string>|null, text: string}>
+     */
+    private function knowledgeSearchSegments(): array
+    {
+        $test = test();
+        $this->actAs($this->partnerA);
+
+        $segments = [];
+        $offenders = [];
+
+        foreach ($this->searchTerms() as $term) {
+            $response = $test->get(KnowledgeSearchPage::getUrl(['q' => $term]));
+
+            if ($response->getStatusCode() !== 403) {
+                $offenders[] = "the knowledge search page answered {$response->getStatusCode()} for a needle in its query string, expected 403";
+            }
+
+            $segments[] = ['owners' => null, 'text' => $this->describe($response)];
+        }
+
+        try {
+            Livewire::test(KnowledgeSearchPage::class)->assertForbidden();
+        } catch (\Throwable $e) {
+            $offenders[] = 'KnowledgeSearchPage mounted with Livewire did not refuse Partner A: '.$e->getMessage();
+        }
+
+        Assert::assertSame([], $offenders, "The knowledge search page answered Partner A unexpectedly:\n".implode("\n", array_values(array_unique($offenders))));
+
+        return $segments;
     }
 
     /**
