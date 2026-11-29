@@ -114,12 +114,49 @@ final class KnowledgeSearch
                 ->orWhere(static fn (Builder $pages): Builder => $pages->whereHas('parent'));
         });
 
-        $builder->orderByDesc('knowledge_articles.edited_at')->orderByDesc('knowledge_articles.id');
+        $this->orderHits($builder, $query);
         $builder->with('parent:id,kind,title,incident_number');
 
         /** @var LengthAwarePaginator<int, KnowledgeArticle> $articles */
         $articles = $builder->paginate(self::PER_PAGE, ['*'], 'page', $page);
 
         return $articles->through(static fn (KnowledgeArticle $article): SearchHit => new SearchHit($article));
+    }
+
+    /**
+     * The order of the hits, a lexicographic one because a single score is not enough (D-08): first the title tier (a
+     * title that matches every word, whatever the body holds), then `ts_rank_cd`, then the newest change, then the
+     * higher id so the pages stay stable. `ts_rank_cd` alone would put a body that repeats the word 50 times above a
+     * title that holds it once.
+     *
+     * @param  Builder<KnowledgeArticle>  $builder
+     */
+    private function orderHits(Builder $builder, SearchQuery $query): void
+    {
+        $titleTests = [];
+        $titleBindings = [];
+
+        foreach ($query->words as $word) {
+            $title = $query->wordTitleFts($word);
+
+            if ($title === null) {
+                continue;
+            }
+
+            $titleTests[] = "knowledge_articles.search_vector @@ to_tsquery('public.kokpit_cs', ?)";
+            $titleBindings[] = $title;
+        }
+
+        if ($titleTests !== []) {
+            $builder->orderByRaw('('.implode(' AND ', $titleTests).') DESC', $titleBindings);
+        }
+
+        $rank = $query->rankFts();
+
+        if ($rank !== null) {
+            $builder->orderByRaw("ts_rank_cd(knowledge_articles.search_vector, to_tsquery('public.kokpit_cs', ?)) DESC", [$rank]);
+        }
+
+        $builder->orderByDesc('knowledge_articles.edited_at')->orderByDesc('knowledge_articles.id');
     }
 }

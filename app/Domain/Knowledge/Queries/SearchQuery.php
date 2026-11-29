@@ -8,15 +8,20 @@ use App\Domain\Knowledge\Enums\ArticleKind;
 use Normalizer;
 
 /**
- * The text a user typed into the knowledge search, parsed once into everything the search needs (SRCH-02; D-05).
+ * The text a user typed into the knowledge search, parsed once into everything the search needs (SRCH-02; D-05, D-07).
  *
  * `parse()` never throws and never trusts its input: it accepts any value (a forged array from the URL is the empty
- * query), normalises the text to NFC, removes control characters, collapses whitespace and caps the size by code
- * points: 200 for the whole text, 10 words, 64 per word (T-22-03).
+ * query), normalises the text to NFC so a decomposed letter (a `z` followed by a combining caron) equals the composed
+ * one, removes control characters, collapses whitespace and caps the size by code points: 200 for the whole text, 10
+ * words, 64 per word (T-22-03).
  *
  * The text that reaches `to_tsquery` is built here and nowhere else, from the runs of letters, digits and marks of a
- * word, each suffixed `:*` (a word prefix) and joined by `&`, so no character of the input can steer the tsquery
- * (T-22-02). The caller still binds the text as a value.
+ * word, each suffixed `:*` (a word prefix) and joined by `&`. A quote, a backslash, a colon, a parenthesis, `!`, `&`,
+ * `|` or `<` of the input is never a letter, digit or mark, so none of them can reach the tsquery and no input can
+ * steer or break it (T-22-02). The caller still binds the text as a value.
+ *
+ * A word that has no token at all (only punctuation, for example `---`) and fewer than 3 code points is dropped: it
+ * cannot match anything useful. Longer ones stay for the substring leg of a later plan of this phase.
  */
 final readonly class SearchQuery
 {
@@ -97,13 +102,39 @@ final readonly class SearchQuery
      */
     public function wordFts(string $word): ?string
     {
-        $tokens = self::tokens($word);
+        return self::join(self::tokens($word), ':*');
+    }
 
-        if ($tokens === []) {
-            return null;
+    /**
+     * The same, restricted to the title weight (the title tier of the ranking, D-08).
+     */
+    public function wordTitleFts(string $word): ?string
+    {
+        return self::join(self::tokens($word), ':*A');
+    }
+
+    /**
+     * The tsquery text of the whole query for `ts_rank_cd`: the tokens of every word, joined by AND.
+     */
+    public function rankFts(): ?string
+    {
+        $tokens = [];
+
+        foreach ($this->words as $word) {
+            foreach (self::tokens($word) as $token) {
+                $tokens[] = $token;
+            }
         }
 
-        return implode(' & ', array_map(static fn (string $token): string => $token.':*', $tokens));
+        return self::join($tokens, ':*');
+    }
+
+    /**
+     * Whether the substring leg applies to the word: it needs 3 or more code points (D-07).
+     */
+    public function usesTrigram(string $word): bool
+    {
+        return mb_strlen($word) >= self::TRIGRAM_MIN_LENGTH;
     }
 
     /**
@@ -112,6 +143,44 @@ final readonly class SearchQuery
     public function isEmpty(): bool
     {
         return $this->words === [] && $this->incidentNumber === null;
+    }
+
+    /**
+     * Something was typed, but none of it can be searched (only punctuation).
+     */
+    public function isUnusable(): bool
+    {
+        return $this->hadInput && $this->isEmpty();
+    }
+
+    /**
+     * At least one word and every word under 3 code points: the substring leg is unavailable for all of them.
+     */
+    public function isShort(): bool
+    {
+        if ($this->words === []) {
+            return false;
+        }
+
+        foreach ($this->words as $word) {
+            if ($this->usesTrigram($word)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * @param  list<string>  $tokens
+     */
+    private static function join(array $tokens, string $suffix): ?string
+    {
+        if ($tokens === []) {
+            return null;
+        }
+
+        return implode(' & ', array_map(static fn (string $token): string => $token.$suffix, $tokens));
     }
 
     /**
