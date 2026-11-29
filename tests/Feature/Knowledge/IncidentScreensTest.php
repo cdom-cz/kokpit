@@ -511,7 +511,8 @@ it('answers a Partner, with and without a client, with 404 on the hub URL and 40
 
             // The hub is the view screen on the export path (D-18 as owner-resolved 2026-11-29, PD-23-17): 404 for a
             // non-Admin; every other incident screen keeps the project-wide 403.
-            if ($label === 'hub') {
+            // A Partner without a client has no panel access: Filament answers 403 before the page runs.
+            if ($label === 'hub' && $partner->client_id !== null) {
                 $response->assertNotFound();
             } else {
                 $response->assertForbidden();

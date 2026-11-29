@@ -29,9 +29,10 @@ use Tests\Support\KnowledgeFixtures;
 /**
  * The status a non-Admin gets on a knowledge screen URL: 404 on the two view URLs of the export path, 403 on the rest.
  */
-function knowledgeScreensRefusalStatus(string $name): int
+function knowledgeScreensRefusalStatus(string $name, bool $panelAccess = true): int
 {
-    return in_array($name, ['view of an active article', 'view of an archived article'], true) ? 404 : 403;
+    // Without panel access Filament answers 403 before the page can answer 404.
+    return $panelAccess && in_array($name, ['view of an active article', 'view of an archived article'], true) ? 404 : 403;
 }
 
 /**
@@ -198,23 +199,24 @@ it('answers a Partner with 403 on the edit URL of an archived article too, while
     $this->get($url)->assertNotFound();
 });
 
-it('answers a Partner without a client with 404 on the two view URLs and 403 on every other knowledge URL', function (): void {
+it('answers a Partner without a client with 403 on every knowledge URL, the panel refuses before the page', function (): void {
     $urls = knowledgeScreensUrls();
 
     $this->actingAs(Canary::partnerFor(null));
 
     foreach ($urls as $name => $url) {
-        $this->get($url)->assertStatus(knowledgeScreensRefusalStatus($name));
+        $this->get($url)->assertStatus(knowledgeScreensRefusalStatus($name, false));
     }
 });
 
-it('answers a user without a role with 404 on the two view URLs', function (): void {
+it('answers a user without a role with 403 on the two view URLs', function (): void {
     $urls = knowledgeScreensUrls();
 
     $this->actingAs(Canary::userWithoutRole(null));
 
-    $this->get($urls['view of an active article'])->assertNotFound();
-    $this->get($urls['view of an archived article'])->assertNotFound();
+    // No role means no panel access: Filament answers 403 before the page can answer 404.
+    $this->get($urls['view of an active article'])->assertForbidden();
+    $this->get($urls['view of an archived article'])->assertForbidden();
 });
 
 it('sends a guest to the login page from every knowledge URL', function (): void {

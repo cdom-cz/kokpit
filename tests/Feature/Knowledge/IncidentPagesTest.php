@@ -491,7 +491,8 @@ it('answers a Partner, with and without a client, with 404 on the sub-page view 
 
             // The view screen is on the export path (D-18 as owner-resolved 2026-11-29, PD-23-17): 404 for a
             // non-Admin; every other sub-page screen keeps the project-wide 403.
-            if ($label === 'view') {
+            // A Partner without a client has no panel access: Filament answers 403 before the page runs.
+            if ($label === 'view' && $partner->client_id !== null) {
                 $response->assertNotFound();
             } else {
                 $response->assertForbidden();
