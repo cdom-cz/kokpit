@@ -231,7 +231,7 @@ Plans:
   3. Results show highlighted snippets in which any markup from the article body appears escaped, never rendered, and the list can be filtered by kind, tag, folder, client and project
   4. Search finds incident sub-pages (which still stay out of every list) and text inside code blocks, file paths and shell commands, such as a fictional `/Users/example/` path segment or a command-line flag
   5. Results follow the viewer's visibility, proven with canary articles: no account gets a result, title or snippet from an article it cannot open, and the search page is declared in the Partner permission matrix
-**Plans:** 5/6 plans executed (5 waves; every migration, Pest and PHPStan run happens through DDEV after the merge of its wave into the HEAD branch, one process at a time; after the wave 1 and wave 2 merges run `ddev exec php artisan migrate` first, after the wave 3 merge `ddev exec php artisan filament:assets`)
+**Plans:** 6/6 plans executed (5 waves; every migration, Pest and PHPStan run happens through DDEV after the merge of its wave into the HEAD branch, one process at a time; after the wave 1 and wave 2 merges run `ddev exec php artisan migrate` first, after the wave 3 merge `ddev exec php artisan filament:assets`)
 
 Plans:
 **Wave 1**
@@ -248,7 +248,7 @@ Plans:
 - [x] 22-04-PLAN.md — Filters kind, tag, folder subtree, client and project with silent drops of forged values, help and recent lists of an empty query, empty states, reset, loading and a content-free failure report (wave 4)
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 22-05-PLAN.md — Canary proof for every kind and account through query, lists, headlines and page; the search page with every needle in the Partner channel probe; phase gate (wave 5)
+- [x] 22-05-PLAN.md — Canary proof for every kind and account through query, lists, headlines and page; the search page with every needle in the Partner channel probe; phase gate (wave 5)
 **UI hint**: yes
 
 ### Phase 23: Client Sharing and AI Export
@@ -275,7 +275,7 @@ Phases execute in numeric order: 18 → 19 → 20 → 21 → 22 → 23
 | 19. Folders, Tags and Version History | v1.1 | 12/12 | In Progress | - |
 | 20. Image Attachments | v1.1 | 11/11 | In Progress | - |
 | 21. Incidents and Retrospectives | v1.1 | 16/16 | In Progress | - |
-| 22. Knowledge Search | v1.1 | 5/6 | In Progress | - |
+| 22. Knowledge Search | v1.1 | 6/6 | In Progress | - |
 | 23. Client Sharing and AI Export | v1.1 | 0/TBD | Not started | - |
 
 v1 phases (1-17.1) are complete; their progress is in [milestones/v1-ROADMAP.md](milestones/v1-ROADMAP.md).
