@@ -183,6 +183,9 @@ final class SaveArticle
 
             Gate::forUser($actor)->authorize('update', $locked);
 
+            // D-04: the model hook withdraws the sharing in the write below; this only remembers it was shared.
+            $wasShared = $locked->client_visible;
+
             if ($locked->version_no !== $expectedVersion) {
                 throw new StaleArticle($locked->version_no);
             }
@@ -216,16 +219,16 @@ final class SaveArticle
                     $locked->forceFill($columns)->save();
                     $this->syncKnowledgeTags($locked, $classification->tags);
 
-                    return new SaveResult(SaveOutcome::ClassificationChanged, $locked, false);
+                    return new SaveResult(SaveOutcome::ClassificationChanged, $locked, false, $this->withdrawalOf($wasShared, $locked));
                 }
 
                 if ($sensitive === $locked->sensitive) {
-                    return new SaveResult(SaveOutcome::Unchanged, $locked, false);
+                    return new SaveResult(SaveOutcome::Unchanged, $locked, false, $this->withdrawalOf($wasShared, $locked));
                 }
 
                 $locked->forceFill(['sensitive' => $sensitive])->save();
 
-                return new SaveResult(SaveOutcome::SensitivityChanged, $locked, false);
+                return new SaveResult(SaveOutcome::SensitivityChanged, $locked, false, $this->withdrawalOf($wasShared, $locked));
             }
 
             $rules = $this->acknowledgedRules($body, $acknowledge);
@@ -249,13 +252,27 @@ final class SaveArticle
             $this->writeAcknowledgment($locked, $actor, $rules);
             $this->writeRestoreMarker($locked, $actor, $restoredFromVersionNo);
 
-            return new SaveResult(SaveOutcome::Updated, $locked, $rules !== []);
+            return new SaveResult(SaveOutcome::Updated, $locked, $rules !== [], $this->withdrawalOf($wasShared, $locked));
         });
 
         // The caller's instance shows the stored value, whatever it showed before.
         $article->refresh();
 
-        return new SaveResult($result->outcome, $article, $result->markedSensitive);
+        return new SaveResult($result->outcome, $article, $result->markedSensitive, $result->withdrawn);
+    }
+
+    /**
+     * The sharing withdrawal a save caused (D-04), for the screens to report: null unless the row was shared before the
+     * save and is no longer shared on the locked row after it. The sensitive reason comes before the client reason,
+     * the order of the UI-SPEC table, so a save that does both reports one line. The model hook does the withdrawal.
+     */
+    private function withdrawalOf(bool $wasShared, KnowledgeArticle $locked): ?SharingWithdrawal
+    {
+        if (! $wasShared || $locked->client_visible) {
+            return null;
+        }
+
+        return $locked->sensitive ? SharingWithdrawal::Sensitive : SharingWithdrawal::ClientChanged;
     }
 
     /**
