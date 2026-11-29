@@ -2,12 +2,18 @@
 
 declare(strict_types=1);
 
+use App\Domain\Clients\Models\Client;
 use App\Domain\Knowledge\Enums\ArticleKind;
+use App\Domain\Knowledge\Enums\IncidentPageType;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Knowledge\Queries\KnowledgeSearch;
 use App\Domain\Knowledge\Queries\SearchFilters;
 use App\Domain\Knowledge\Queries\SearchHit;
 use App\Domain\Knowledge\Queries\SearchQuery;
+use App\Domain\Projects\Models\Project;
+use App\Domain\Shared\Auth\PartnerContext;
+use App\Domain\Shared\Models\Tag;
+use App\Domain\Shared\Tags\TagType;
 use Filament\Facades\Filament;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Tests\Support\Canary;
@@ -218,6 +224,29 @@ describe('the source of the search class', function (): void {
 });
 
 /**
+ * The id of the knowledge tag of the name, created when missing, in a system run.
+ */
+function knowledgeSearchQueryTagId(string $name): string
+{
+    return app(PartnerContext::class)->runAsSystem(static fn (): string => (string) Tag::findOrCreate($name, TagType::Knowledge->value)->getKey());
+}
+
+/**
+ * A fictional client and one of its projects, written in a system run.
+ *
+ * @return array{client: Client, project: Project}
+ */
+function knowledgeSearchQueryParties(string $clientName, string $projectName): array
+{
+    return app(PartnerContext::class)->runAsSystem(static function () use ($clientName, $projectName): array {
+        $client = Client::factory()->create(['name' => $clientName]);
+        $project = Project::factory()->create(['client_id' => $client->id, 'name' => $projectName]);
+
+        return ['client' => $client, 'project' => $project];
+    });
+}
+
+/**
  * A hub numbered 42 whose text holds no 42, and a general article that mentions INC-0042 and is newer.
  *
  * @return array{hub: KnowledgeArticle, mention: KnowledgeArticle}
@@ -271,6 +300,88 @@ describe('the kind filter (D-14, PD-22-4)', function (): void {
 
         expect(knowledgeSearchQueryTitles('42', [], 1, $filters))->toBe([$corpus['hub']->title, $newer->title])
             ->and(knowledgeSearchQueryTitles('42'))->toBe([$newer->title]);
+    });
+});
+
+describe('the tag, folder, client and project filters (D-14, PD-22-8)', function (): void {
+    it('requires every selected tag', function (): void {
+        $both = KnowledgeFixtures::taggedArticle(['example-red', 'example-blue'], ['title' => 'Example sigma both tags']);
+        $red = KnowledgeFixtures::taggedArticle(['example-red'], ['title' => 'Example sigma red only']);
+        KnowledgeFixtures::article(['title' => 'Example sigma untagged']);
+
+        $titles = static fn (array $tags): array => knowledgeSearchQueryTitles('Example sigma', [], 1, SearchFilters::fromInput(['tag' => array_map(knowledgeSearchQueryTagId(...), $tags)]));
+
+        expect($titles(['example-red']))->toEqualCanonicalizing([$both->title, $red->title])
+            ->and($titles(['example-red', 'example-blue']))->toBe([$both->title])
+            ->and($titles([]))->toHaveCount(3);
+    });
+
+    it('returns the articles of the folder and of its subfolders and never a hub, a sub-page or a retrospective', function (): void {
+        $chain = KnowledgeFixtures::folderChain(2);
+        $root = KnowledgeFixtures::article(['title' => 'Example sigma in the root', 'folder_id' => $chain[0]->getKey()]);
+        $child = KnowledgeFixtures::article(['title' => 'Example sigma in the child', 'folder_id' => $chain[1]->getKey()]);
+        KnowledgeFixtures::article(['title' => 'Example sigma without a folder']);
+        KnowledgeSearchCorpus::allKinds('Example sigma');
+
+        $titles = static fn (int $level): array => knowledgeSearchQueryTitles('Example sigma', [], 1, SearchFilters::fromInput(['folder' => (string) $chain[$level]->getKey()]));
+
+        expect($titles(0))->toEqualCanonicalizing([$root->title, $child->title])
+            ->and($titles(1))->toBe([$child->title]);
+    });
+
+    it('matches the client through the hub for a sub-page and keeps the clients apart', function (): void {
+        $alpha = knowledgeSearchQueryParties('Example client alpha', 'Example project alpha');
+        $beta = knowledgeSearchQueryParties('Example client beta', 'Example project beta');
+
+        $own = KnowledgeFixtures::article(['title' => 'Example sigma own article', 'client_id' => $alpha['client']->id]);
+        $hub = KnowledgeFixtures::incident(['title' => 'Example sigma alpha hub', 'client_id' => $alpha['client']->id, 'project_id' => $alpha['project']->id]);
+        $page = KnowledgeFixtures::incidentPage($hub, IncidentPageType::Report, ['title' => 'Example sigma alpha page']);
+        KnowledgeFixtures::incident(['title' => 'Example sigma beta hub', 'client_id' => $beta['client']->id, 'project_id' => $beta['project']->id]);
+        KnowledgeFixtures::article(['title' => 'Example sigma without a client']);
+
+        $filters = SearchFilters::fromInput(['client' => $alpha['client']->id]);
+
+        expect($filters->clientId)->toBe($alpha['client']->id)
+            ->and(knowledgeSearchQueryTitles('Example sigma', [], 1, $filters))->toEqualCanonicalizing([$own->title, $hub->title, $page->title]);
+    });
+
+    it('matches the project through the hub for a sub-page and keeps the projects apart', function (): void {
+        $alpha = knowledgeSearchQueryParties('Example client alpha', 'Example project alpha');
+        $beta = knowledgeSearchQueryParties('Example client beta', 'Example project beta');
+
+        $hub = KnowledgeFixtures::incident(['title' => 'Example sigma alpha hub', 'client_id' => $alpha['client']->id, 'project_id' => $alpha['project']->id]);
+        $page = KnowledgeFixtures::incidentPage($hub, IncidentPageType::Report, ['title' => 'Example sigma alpha page']);
+        KnowledgeFixtures::article(['title' => 'Example sigma client only', 'client_id' => $alpha['client']->id]);
+        KnowledgeFixtures::incident(['title' => 'Example sigma beta hub', 'client_id' => $beta['client']->id, 'project_id' => $beta['project']->id]);
+
+        $filters = SearchFilters::fromInput(['client' => $alpha['client']->id, 'project' => $alpha['project']->id]);
+
+        expect(knowledgeSearchQueryTitles('Example sigma', [], 1, $filters))->toEqualCanonicalizing([$hub->title, $page->title]);
+    });
+
+    it('matches a tag of a hub for the hub and for its sub-page', function (): void {
+        $hub = KnowledgeFixtures::taggedArticle(['example-red'], ['kind' => ArticleKind::Incident, 'title' => 'Example sigma tagged hub']);
+        $page = KnowledgeFixtures::incidentPage($hub, IncidentPageType::Report, ['title' => 'Example sigma tagged hub page']);
+        KnowledgeFixtures::incident(['title' => 'Example sigma untagged hub']);
+        $tag = knowledgeSearchQueryTagId('example-red');
+
+        $titles = static fn (array $kinds): array => knowledgeSearchQueryTitles('Example sigma', [], 1, SearchFilters::fromInput(['tag' => [$tag], 'kind' => $kinds]));
+
+        expect($titles([]))->toEqualCanonicalizing([$hub->title, $page->title])
+            ->and($titles(['incident']))->toBe([$hub->title])
+            ->and($titles(['incident_page']))->toBe([$page->title]);
+    });
+
+    it('combines the filters with each other and with the words', function (): void {
+        $alpha = knowledgeSearchQueryParties('Example client alpha', 'Example project alpha');
+        $match = KnowledgeFixtures::taggedArticle(['example-red'], ['title' => 'Example sigma match', 'client_id' => $alpha['client']->id]);
+        KnowledgeFixtures::taggedArticle(['example-red'], ['title' => 'Example sigma other client']);
+        KnowledgeFixtures::article(['title' => 'Example sigma not tagged', 'client_id' => $alpha['client']->id]);
+
+        $filters = SearchFilters::fromInput(['tag' => [knowledgeSearchQueryTagId('example-red')], 'client' => $alpha['client']->id, 'kind' => ['general']]);
+
+        expect(knowledgeSearchQueryTitles('Example sigma', [], 1, $filters))->toBe([$match->title])
+            ->and(knowledgeSearchQueryTitles('Example nomatchword', [], 1, $filters))->toBe([]);
     });
 });
 

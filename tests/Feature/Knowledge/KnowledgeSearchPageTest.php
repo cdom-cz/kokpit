@@ -12,6 +12,8 @@ use App\Domain\Knowledge\Queries\SearchFilters;
 use App\Domain\Knowledge\Queries\SearchQuery;
 use App\Domain\Projects\Models\Project;
 use App\Domain\Shared\Auth\PartnerContext;
+use App\Domain\Shared\Models\Tag;
+use App\Domain\Shared\Tags\TagType;
 use App\Filament\Pages\KnowledgeSearchPage;
 use App\Filament\Resources\IncidentPageResource;
 use App\Filament\Resources\IncidentResource;
@@ -21,9 +23,12 @@ use Carbon\CarbonImmutable;
 use Dom\Element;
 use Dom\HTMLDocument;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\Select;
 use Filament\Support\Assets\Asset;
 use Filament\Support\Assets\Css;
 use Filament\Support\Facades\FilamentAsset;
+use Illuminate\Support\Str;
+use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use Tests\Support\Canary;
 use Tests\Support\KnowledgeFixtures;
@@ -435,6 +440,173 @@ describe('the kind filter', function (): void {
 
         expect(knowledgeSearchPageRowIds($html))->toBe([$hub->getKey(), $newer->getKey()])
             ->and(knowledgeSearchPageRowIds(knowledgeSearchPageHtml('42')))->toBe([$newer->getKey()]);
+    });
+});
+
+/**
+ * The Select of the filter form by its name.
+ */
+function knowledgeSearchPageSelect(Testable $component, string $name): Select
+{
+    foreach ($component->instance()->filtersForm->getFlatComponents() as $field) {
+        if ($field instanceof Select && $field->getName() === $name) {
+            return $field;
+        }
+    }
+
+    throw new RuntimeException("The filter {$name} is not on the page.");
+}
+
+/**
+ * The id of the knowledge tag of the name, created when missing, in a system run.
+ */
+function knowledgeSearchPageTagId(string $name): string
+{
+    return app(PartnerContext::class)->runAsSystem(static fn (): string => (string) Tag::findOrCreate($name, TagType::Knowledge->value)->getKey());
+}
+
+describe('the filters', function (): void {
+    it('shows the five Selects in the order Druh, Štítky, Složka, Klient, Projekt with their placeholders and the folder helper', function (): void {
+        $component = Livewire::test(KnowledgeSearchPage::class)->assertSee('Včetně podsložek.');
+
+        $expected = [
+            'kind' => ['Druh', 'Všechny druhy'],
+            'tag' => ['Štítky', 'Všechny štítky'],
+            'folder' => ['Složka', 'Všechny složky'],
+            'client' => ['Klient', 'Všichni klienti'],
+            'project' => ['Projekt', 'Všechny projekty'],
+        ];
+        $names = [];
+
+        foreach ($component->instance()->filtersForm->getFlatComponents() as $field) {
+            if ($field instanceof Select) {
+                $names[] = $field->getName();
+            }
+        }
+
+        expect($names)->toBe(array_keys($expected));
+
+        foreach ($expected as $name => [$label, $placeholder]) {
+            $select = knowledgeSearchPageSelect($component, $name);
+
+            expect((string) $select->getLabel())->toBe($label)
+                ->and((string) $select->getPlaceholder())->toBe($placeholder);
+        }
+    });
+
+    it('applies the tag, folder, client and project with the query on submit, keeps them in the URL and lists the same on a fresh mount', function (): void {
+        $chain = KnowledgeFixtures::folderChain(2);
+        $parties = knowledgeSearchPageParties('Example client alpha', 'Example project alpha');
+        $match = KnowledgeFixtures::taggedArticle(['example-red'], [
+            'title' => 'Example sigma match',
+            'folder_id' => $chain[1]->getKey(),
+            'client_id' => $parties['client']->id,
+            'project_id' => $parties['project']->id,
+        ]);
+        $other = KnowledgeFixtures::article(['title' => 'Example sigma other']);
+        $tag = knowledgeSearchPageTagId('example-red');
+        $root = (string) $chain[0]->getKey();
+
+        Livewire::test(KnowledgeSearchPage::class)
+            ->set('data.q', 'Example sigma')
+            ->set('filterData.tag', [$tag])
+            ->set('filterData.folder', $root)
+            ->set('filterData.client', $parties['client']->id)
+            ->set('filterData.project', $parties['project']->id)
+            ->assertSet('tag', [])
+            ->assertDontSee($match->title)
+            ->call('search')
+            ->assertSet('q', 'Example sigma')
+            ->assertSet('tag', [$tag])
+            ->assertSet('folder', $root)
+            ->assertSet('client', $parties['client']->id)
+            ->assertSet('project', $parties['project']->id)
+            ->assertSee($match->title)
+            ->assertDontSee($other->title);
+
+        Livewire::withQueryParams([
+            'q' => 'Example sigma',
+            'tag' => [$tag],
+            'folder' => $root,
+            'client' => $parties['client']->id,
+            'project' => $parties['project']->id,
+        ])
+            ->test(KnowledgeSearchPage::class)
+            ->assertSee($match->title)
+            ->assertDontSee($other->title)
+            ->assertSet('filterData.client', $parties['client']->id)
+            ->assertSet('filterData.tag', [$tag]);
+    });
+
+    it('limits the projects to the chosen client and clears a project of another client', function (): void {
+        $alpha = knowledgeSearchPageParties('Example client alpha', 'Example project alpha');
+        $beta = knowledgeSearchPageParties('Example client beta', 'Example project beta');
+
+        $component = Livewire::test(KnowledgeSearchPage::class);
+
+        expect(array_keys(knowledgeSearchPageSelect($component, 'project')->getOptions()))
+            ->toEqualCanonicalizing([$alpha['project']->id, $beta['project']->id]);
+
+        $component->set('filterData.client', $alpha['client']->id)
+            ->set('filterData.project', $alpha['project']->id)
+            ->assertSet('filterData.project', $alpha['project']->id);
+
+        expect(array_keys(knowledgeSearchPageSelect($component, 'project')->getOptions()))->toBe([$alpha['project']->id]);
+
+        $component->set('filterData.client', $beta['client']->id)
+            ->assertSet('filterData.project', null);
+
+        expect(array_keys(knowledgeSearchPageSelect($component, 'project')->getOptions()))->toBe([$beta['project']->id]);
+    });
+
+    it('drops forged values of the URL silently and lists what the same URL without them lists', function (): void {
+        $parties = knowledgeSearchPageParties('Example client alpha', 'Example project alpha');
+        KnowledgeFixtures::article(['title' => 'Example sigma one', 'client_id' => $parties['client']->id]);
+        KnowledgeFixtures::article(['title' => 'Example sigma two']);
+
+        $plain = knowledgeSearchPageRowIds(knowledgeSearchPageHtml('Example sigma'));
+        $forged = [
+            'q' => 'Example sigma',
+            'folder' => ['x'],
+            'client' => (string) Str::uuid(),
+            'project' => 'not-a-uuid',
+            'tag' => ['x', (string) Str::uuid()],
+            'kind' => 'no_such_kind',
+        ];
+
+        $html = (string) $this->get(KnowledgeSearchPage::getUrl($forged))->assertOk()->getContent();
+
+        expect($plain)->toHaveCount(2)
+            ->and(knowledgeSearchPageRowIds($html))->toBe($plain);
+
+        Livewire::withQueryParams($forged)
+            ->test(KnowledgeSearchPage::class)
+            ->assertSet('folder', null)
+            ->assertSet('client', null)
+            ->assertSet('project', null)
+            ->assertSet('tag', [])
+            ->assertSet('kind', [])
+            ->assertHasNoErrors();
+    });
+
+    it('drops a project of another client and a forged value of the payload on submit without a message', function (): void {
+        $alpha = knowledgeSearchPageParties('Example client alpha', 'Example project alpha');
+        $beta = knowledgeSearchPageParties('Example client beta', 'Example project beta');
+
+        Livewire::withQueryParams(['client' => $alpha['client']->id, 'project' => $beta['project']->id])
+            ->test(KnowledgeSearchPage::class)
+            ->assertSet('client', $alpha['client']->id)
+            ->assertSet('project', null)
+            ->assertHasNoErrors();
+
+        Livewire::test(KnowledgeSearchPage::class)
+            ->set('data.q', 'Example')
+            ->set('filterData.tag', ['not-a-uuid'])
+            ->set('filterData.client', 'not-a-uuid')
+            ->call('search')
+            ->assertHasNoErrors()
+            ->assertSet('tag', [])
+            ->assertSet('client', null);
     });
 });
 

@@ -7,6 +7,7 @@ namespace App\Domain\Knowledge\Queries;
 use App\Domain\Knowledge\Enums\ArticleKind;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Shared\Database\AccentInsensitiveSearch;
+use App\Domain\Shared\Tags\TagType;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
 
@@ -161,7 +162,14 @@ final class KnowledgeSearch
     }
 
     /**
-     * The filters of the page, ANDed with each other and with the query (D-14).
+     * The filters of the page, ANDed with each other and with the query (D-14). Every relation goes through the scoped
+     * `parent` and `tags` relations of the model, so the visibility of the model stays what it is (D-17).
+     *
+     * A sub-page has no tag, client or project of its own (the database keeps those columns null), so the tag, client
+     * and project filters match it through its incident hub (PD-22-8). A folder holds general articles only, so the
+     * folder filter never returns an incident, a sub-page or a retrospective. The folder ids come from the folder tree
+     * through SearchFilters, never from the URL. Inside a `parent` callback the hub is a self-relation with its own table
+     * alias, so its columns are qualified through the callback's builder, never by the table name.
      *
      * @param  Builder<KnowledgeArticle>  $builder
      */
@@ -172,6 +180,39 @@ final class KnowledgeSearch
                 'knowledge_articles.kind',
                 array_map(static fn (ArticleKind $kind): string => $kind->value, $filters->kinds),
             );
+        }
+
+        // Every selected tag is required: one group per tag, "the knowledge has it, or it is a sub-page whose hub has it".
+        foreach ($filters->tagIds as $tagId) {
+            $hasTag = static fn (Builder $tags): Builder => $tags
+                ->where('tags.id', $tagId)
+                ->where('tags.type', TagType::Knowledge->value);
+
+            $builder->where(static function (Builder $group) use ($hasTag): void {
+                $group->whereHas('tags', $hasTag)
+                    ->orWhere(static function (Builder $page) use ($hasTag): void {
+                        $page->where('knowledge_articles.kind', ArticleKind::IncidentPage->value)
+                            ->whereHas('parent', static fn (Builder $hub): Builder => $hub->whereHas('tags', $hasTag));
+                    });
+            });
+        }
+
+        if ($filters->folderId !== null) {
+            $builder->whereIn('knowledge_articles.folder_id', $filters->folderIds);
+        }
+
+        foreach (['client_id' => $filters->clientId, 'project_id' => $filters->projectId] as $column => $id) {
+            if ($id === null) {
+                continue;
+            }
+
+            $builder->where(static function (Builder $group) use ($column, $id): void {
+                $group->where('knowledge_articles.'.$column, $id)
+                    ->orWhere(static function (Builder $page) use ($column, $id): void {
+                        $page->where('knowledge_articles.kind', ArticleKind::IncidentPage->value)
+                            ->whereHas('parent', static fn (Builder $hub): Builder => $hub->where($hub->qualifyColumn($column), $id));
+                    });
+            });
         }
     }
 

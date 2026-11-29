@@ -15,6 +15,9 @@ use App\Domain\Knowledge\Queries\SearchQuery;
 use App\Domain\Projects\Models\Project;
 use App\Domain\Shared\Auth\AccessRule;
 use App\Domain\Shared\Auth\Audience;
+use App\Domain\Shared\Database\CzechCollation;
+use App\Domain\Shared\Models\Tag;
+use App\Domain\Shared\Tags\TagType;
 use App\Filament\Concerns\EnforcesPageAccessRule;
 use App\Filament\Concerns\InKnowledgeGroup;
 use App\Filament\Resources\IncidentPageResource;
@@ -25,9 +28,12 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Str;
 use Livewire\Attributes\Url;
 use Livewire\WithPagination;
 
@@ -67,11 +73,24 @@ final class KnowledgeSearchPage extends Page
     public mixed $q = '';
 
     /**
-     * The kind filter, applied: a list of ArticleKind values. Untyped like `q`: a forged value of the URL or of the
-     * Livewire payload reaches SearchFilters, which drops what is not valid, instead of a type error (D-17).
+     * The applied filters of D-14: kinds (ArticleKind values), knowledge tag ids, a folder, a client and a project.
+     * Untyped like `q`: a forged value of the URL or of the Livewire payload reaches SearchFilters, which drops what is
+     * not valid, instead of a type error (D-17).
      */
     #[Url]
     public mixed $kind = [];
+
+    #[Url]
+    public mixed $tag = [];
+
+    #[Url]
+    public mixed $folder = null;
+
+    #[Url]
+    public mixed $client = null;
+
+    #[Url]
+    public mixed $project = null;
 
     /**
      * The draft of the query box.
@@ -139,7 +158,13 @@ final class KnowledgeSearchPage extends Page
      */
     private function filters(): SearchFilters
     {
-        return SearchFilters::fromInput(['kind' => $this->kind]);
+        return SearchFilters::fromInput([
+            'kind' => $this->kind,
+            'tag' => $this->tag,
+            'folder' => $this->folder,
+            'client' => $this->client,
+            'project' => $this->project,
+        ]);
     }
 
     /**
@@ -150,6 +175,10 @@ final class KnowledgeSearchPage extends Page
         $url = $filters->toUrl();
 
         $this->kind = $url['kind'];
+        $this->tag = $url['tag'];
+        $this->folder = $url['folder'];
+        $this->client = $url['client'];
+        $this->project = $url['project'];
     }
 
     public function form(Schema $schema): Schema
@@ -181,9 +210,141 @@ final class KnowledgeSearchPage extends Page
                             ->label(__('knowledge.search.filters.kind'))
                             ->placeholder(__('knowledge.search.placeholders.kind'))
                             ->multiple()
+                            ->native(false)
                             ->options(ArticleKind::class),
+                        Select::make('tag')
+                            ->label(__('knowledge.search.filters.tags'))
+                            ->placeholder(__('knowledge.search.placeholders.tags'))
+                            ->multiple()
+                            ->searchable()
+                            ->native(false)
+                            ->options(fn (): array => self::tagOptions()),
+                        Select::make('folder')
+                            ->label(__('knowledge.search.filters.folder'))
+                            ->placeholder(__('knowledge.search.placeholders.folder'))
+                            ->helperText(__('knowledge.search.folder_helper'))
+                            ->searchable()
+                            ->native(false)
+                            ->options(fn (): array => self::folderOptions()),
+                        // The one live field: choosing a client narrows the projects. It never searches (D-13, D-14).
+                        Select::make('client')
+                            ->label(__('knowledge.search.filters.client'))
+                            ->placeholder(__('knowledge.search.placeholders.client'))
+                            ->searchable()
+                            ->native(false)
+                            ->options(fn (): array => self::clientOptions())
+                            ->live()
+                            ->afterStateUpdated(static function (Get $get, Set $set): void {
+                                $client = self::idOf($get('client'));
+                                $project = self::idOf($get('project'));
+
+                                if ($client !== null && $project !== null && ! self::projectBelongsTo($client, $project)) {
+                                    $set('project', null);
+                                }
+                            }),
+                        Select::make('project')
+                            ->label(__('knowledge.search.filters.project'))
+                            ->placeholder(__('knowledge.search.placeholders.project'))
+                            ->searchable()
+                            ->native(false)
+                            ->options(static fn (Get $get): array => self::projectOptions(self::idOf($get('client')))),
                     ]),
             ]);
+    }
+
+    /**
+     * The names of the knowledge tags by id, in alphabetical order (the tag type of the knowledge, never a client tag).
+     *
+     * @return array<string, string>
+     */
+    private static function tagOptions(): array
+    {
+        $options = [];
+
+        foreach (Tag::getWithType(TagType::Knowledge->value)->pluck('name', 'id') as $id => $name) {
+            $options[(string) $id] = (string) $name;
+        }
+
+        asort($options, SORT_NATURAL | SORT_FLAG_CASE);
+
+        return $options;
+    }
+
+    /**
+     * Every folder, the full path indented by its level, so the tree shows in the list (D-14).
+     *
+     * @return array<string, string>
+     */
+    private static function folderOptions(): array
+    {
+        $options = [];
+
+        foreach (FolderTree::load()->nodes() as $node) {
+            $options[$node['id']] = str_repeat("\u{00A0}\u{00A0}", $node['depth'] - 1).implode(' / ', $node['path']);
+        }
+
+        return $options;
+    }
+
+    /**
+     * Every client, archived ones included (knowledge of past work stays findable), in Czech order, the archived ones
+     * marked.
+     *
+     * @return array<string, string>
+     */
+    private static function clientOptions(): array
+    {
+        $query = Client::query()->withTrashed();
+        CzechCollation::orderBy($query, 'name');
+
+        $options = [];
+
+        foreach ($query->orderBy('id')->get(['id', 'name', 'deleted_at']) as $client) {
+            $options[(string) $client->id] = $client->trashed() ? $client->name.' '.__('kokpit.report.filters.archived') : $client->name;
+        }
+
+        return $options;
+    }
+
+    /**
+     * The projects of the chosen client, or all of them when there is none, archived ones included, in Czech order, the
+     * archived ones marked.
+     *
+     * @return array<string, string>
+     */
+    private static function projectOptions(?string $clientId): array
+    {
+        $query = Project::query()->withTrashed();
+
+        if ($clientId !== null) {
+            $query->where('client_id', $clientId);
+        }
+
+        CzechCollation::orderBy($query, 'name');
+
+        $options = [];
+
+        foreach ($query->orderBy('id')->get(['id', 'name', 'deleted_at']) as $project) {
+            $options[(string) $project->id] = $project->trashed() ? $project->name.' '.__('kokpit.report.filters.archived') : $project->name;
+        }
+
+        return $options;
+    }
+
+    /**
+     * The value when it is a UUID string, else null.
+     */
+    private static function idOf(mixed $value): ?string
+    {
+        return is_string($value) && Str::isUuid($value) ? strtolower($value) : null;
+    }
+
+    /**
+     * Whether the project (archived ones included) belongs to the client.
+     */
+    private static function projectBelongsTo(string $clientId, string $projectId): bool
+    {
+        return Project::query()->withTrashed()->where('client_id', $clientId)->whereKey($projectId)->exists();
     }
 
     /**
