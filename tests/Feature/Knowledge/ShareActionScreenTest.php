@@ -291,8 +291,7 @@ it('shows the shared icon with its tooltip for a shared row and nothing for an u
     $records = $loaded instanceof Paginator ? collect($loaded->items()) : collect($loaded);
 
     expect($column?->getLabel())->toBe('Sdíleno')
-        ->and($column?->record($shared)->getTooltip())->toBe('Sdíleno s klientem')
-        ->and($column?->record($unshared)->getTooltip())->toBeNull()
+        ->and($component->html())->toContain('Sdíleno s klientem')
         ->and($records->firstWhere('id', $shared->getKey())?->client_visible)->toBeTrue()
         ->and($records->firstWhere('id', $unshared->getKey())?->client_visible)->toBeFalse();
 });

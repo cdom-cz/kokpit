@@ -199,7 +199,7 @@ final class KnowledgeArticleResource extends Resource
                     ->trueIcon(Heroicon::OutlinedShare)
                     ->trueColor('success')
                     ->falseIcon(false)
-                    ->tooltip(static fn (bool $state): ?string => $state ? trans()->string('knowledge.sharing.column_tooltip') : null),
+                    ->tooltip(static fn (?bool $state): ?string => $state === true ? trans()->string('knowledge.sharing.column_tooltip') : null),
             ])
             ->filters([
                 Filter::make('show_archived')
