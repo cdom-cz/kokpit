@@ -1210,6 +1210,7 @@ final class ChannelProbe
             'retrospectives' => $row(false, 'retrospective'),
             'my-invoices' => $row(true, 'invoice'),
             'my-tasks' => $row(true, 'task'),
+            'my-knowledge' => $row(true, 'article'),
         ];
     }
 

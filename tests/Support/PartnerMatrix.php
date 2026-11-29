@@ -75,6 +75,7 @@ use App\Filament\Pages\TimeReportPage;
 use App\Filament\Pages\TimesheetPage;
 use App\Filament\Partner\Resources\PartnerInvoiceResource;
 use App\Filament\Partner\Resources\PartnerInvoiceResource\RelationManagers\PartnerCashReceiptsRelationManager;
+use App\Filament\Partner\Resources\PartnerKnowledgeResource;
 use App\Filament\Partner\Resources\PartnerProjectResource;
 use App\Filament\Partner\Resources\PartnerProjectResource\RelationManagers\PartnerProjectDocumentsRelationManager;
 use App\Filament\Partner\Resources\PartnerTaskResource;
@@ -196,6 +197,7 @@ final class PartnerMatrix
             PartnerProjectResource::class => ['admin' => false, 'partner' => true, 'reason' => 'Read-only list of the own client\'s visible projects; opens only for a Partner with a client.'],
             PartnerTaskResource::class => ['admin' => false, 'partner' => true, 'reason' => 'Tasks of the own client\'s visible projects; opens only for a Partner with a client.'],
             PartnerInvoiceResource::class => ['admin' => false, 'partner' => true, 'reason' => 'Issued documents of the own client, read-only; opens only for a Partner with a client.'],
+            PartnerKnowledgeResource::class => ['admin' => false, 'partner' => true, 'reason' => 'Flat read-only list of the own client\'s shared general articles; opens only for a Partner with a client.'],
 
             // Partner relation managers: checked on an own visible project or task, or an own issued invoice
             PartnerCashReceiptsRelationManager::class => ['admin' => false, 'partner' => true, 'reason' => 'Cash receipts of an own issued invoice or proforma, read-only; opens only for a Partner with a client.'],
@@ -698,6 +700,12 @@ final class PartnerMatrix
             ],
             'PartnerInvoiceResource.form' => [],
             'PartnerInvoiceResource.filters' => ['kind', 'status'],
+
+            // "Znalosti": title, project name and change date of a shared article; the detail is two View components, so no entry
+            'PartnerKnowledgeResource.table' => ['title', 'project.name', 'edited_at'],
+            'PartnerKnowledgeResource.infolist' => [],
+            'PartnerKnowledgeResource.form' => [],
+            'PartnerKnowledgeResource.filters' => ['title'],
 
             // Cash receipts of an own issued document: number, date received, the printed amount and whether cancelled (Phase 15, D-13)
             'PartnerCashReceiptsRelationManager.table' => ['number', 'received_on', 'amount', 'state'],
