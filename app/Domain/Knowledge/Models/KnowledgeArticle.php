@@ -46,6 +46,12 @@ use Spatie\Tags\HasTags;
  * request can never change the body, the version number or the sharing by mass assignment.
  *
  * `MAX_TITLE_LENGTH` and `MAX_BODY_LENGTH` equal the literals of the database CHECK constraints.
+ * `MAX_SEARCH_SECTION_LENGTH` equals the CHECK literal of the four search section columns and the `left()` cap of the
+ * refresh function.
+ *
+ * The search columns (`search_vector` and the four row-section texts) are written only by the database, the vector as a
+ * generated column and the sections by the triggers of the incident row tables, never by PHP. They are hidden from
+ * serialisation, because they are derived copies of text that is already on the hub and its rows.
  *
  * @property string $id
  * @property ArticleKind $kind
@@ -68,6 +74,11 @@ use Spatie\Tags\HasTags;
  * @property string|null $affected_system
  * @property IncidentPageType|null $page_type
  * @property string|null $parent_kind
+ * @property string|null $search_vector
+ * @property string|null $search_causes
+ * @property string|null $search_timeline
+ * @property string|null $search_actions
+ * @property string|null $search_follow_ups
  * @property CarbonImmutable|null $deleted_at
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
@@ -98,7 +109,16 @@ final class KnowledgeArticle extends KokpitModel implements PartnerIsolated
 
     public const int MAX_BODY_LENGTH = 100000;
 
+    public const int MAX_SEARCH_SECTION_LENGTH = 50000;
+
     protected $table = 'knowledge_articles';
+
+    /**
+     * The search document is database-derived and never serialised.
+     *
+     * @var list<string>
+     */
+    protected $hidden = ['search_vector', 'search_causes', 'search_timeline', 'search_actions', 'search_follow_ups'];
 
     /**
      * The package detaches every tag when a model is deleted. Archiving is a soft delete and keeps the

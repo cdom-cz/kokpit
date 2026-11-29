@@ -272,3 +272,74 @@ describe('pages of 20 and the count line', function (): void {
             ->and($html)->not->toContain('aria-live="polite"');
     });
 });
+
+describe('the rows of an incident', function (): void {
+    it('lists the hub, linked to its own view screen, for a word that only a row of it holds', function (string $word): void {
+        $corpus = KnowledgeSearchCorpus::hubWithRows();
+        KnowledgeSearchCorpus::czech();
+
+        $html = knowledgeSearchPageHtml($word);
+
+        expect(knowledgeSearchPageRowIds($html))->toBe([$corpus['hub']->getKey()])
+            ->and(str_contains($html, 'href="'.IncidentResource::getUrl('view', ['record' => $corpus['hub']]).'"'))->toBeTrue()
+            ->and(knowledgeSearchPageHits($word))->toBe([$corpus['hub']->title]);
+    })->with(['quokkacause', 'quokkatimeline', 'quokkaaction', 'quokkafollowup', 'quokkadetails']);
+});
+
+describe('the notices under the search card', function (): void {
+    $short = 'Krátký dotaz hledá jen začátky slov. Cesty a příkazy se hledají od 3 znaků.';
+    $noWords = 'Zadejte alespoň jedno slovo nebo číslo.';
+
+    it('explains a short query and still lists the results', function () use ($short): void {
+        $plain = KnowledgeFixtures::article(['title' => 'Example plain note', 'body_md' => 'We restarted nginx yesterday.']);
+
+        $html = knowledgeSearchPageHtml('ng');
+
+        expect($html)->toContain($short)
+            ->and(knowledgeSearchPageRowIds($html))->toBe([$plain->getKey()]);
+    });
+
+    it('shows no notice for a query of 3 or more characters', function () use ($short, $noWords): void {
+        KnowledgeFixtures::article(['title' => 'Example plain note', 'body_md' => 'We restarted nginx yesterday.']);
+
+        $html = knowledgeSearchPageHtml('nginx');
+
+        expect($html)->not->toContain($short)
+            ->and($html)->not->toContain($noWords);
+    });
+
+    it('shows the no-words notice and no result list for a query made only of punctuation', function () use ($short, $noWords): void {
+        KnowledgeSearchCorpus::czech();
+
+        $html = knowledgeSearchPageHtml('!!');
+
+        expect($html)->toContain($noWords)
+            ->and($html)->not->toContain($short)
+            ->and(knowledgeSearchPageRowIds($html))->toBe([])
+            ->and($html)->not->toContain('Nic jsme nenašli');
+    });
+
+    it('shows no notice on the page without a query', function () use ($short, $noWords): void {
+        $html = (string) $this->get(KnowledgeSearchPage::getUrl())->assertOk()->getContent();
+
+        expect($html)->not->toContain($short)
+            ->and($html)->not->toContain($noWords);
+    });
+});
+
+describe('an incident number', function (): void {
+    it('lists the incident as the first result for INC-0042, whatever its text', function (): void {
+        $hub = KnowledgeFixtures::incident([
+            'title' => 'Example storage outage',
+            'body_md' => 'Nothing relevant here.',
+            'incident_number' => 42,
+            'edited_at' => now()->subDays(3),
+        ]);
+        KnowledgeFixtures::article(['title' => 'Example weekly review', 'body_md' => 'We discussed INC-0042 at length.', 'edited_at' => now()]);
+
+        $ids = knowledgeSearchPageRowIds(knowledgeSearchPageHtml('INC-0042'));
+
+        expect($ids)->toHaveCount(2)
+            ->and($ids[0])->toBe($hub->getKey());
+    });
+});

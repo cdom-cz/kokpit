@@ -212,3 +212,148 @@ describe('the source of the search class', function (): void {
             ->and(knowledgeSearchQueryScopeEscapes($clean))->toBe([]);
     });
 });
+
+/**
+ * A hub numbered 42 whose text holds no 42, and a general article that mentions INC-0042 and is newer.
+ *
+ * @return array{hub: KnowledgeArticle, mention: KnowledgeArticle}
+ */
+function knowledgeSearchQueryNumberCorpus(): array
+{
+    return [
+        'hub' => KnowledgeFixtures::incident([
+            'title' => 'Example storage outage',
+            'body_md' => 'Nothing relevant here.',
+            'incident_number' => 42,
+            'edited_at' => now()->subDays(3),
+        ]),
+        'mention' => KnowledgeFixtures::article([
+            'title' => 'Example weekly review',
+            'body_md' => 'We discussed INC-0042 at length.',
+            'edited_at' => now(),
+        ]),
+    ];
+}
+
+describe('the rows of an incident (D-01)', function (): void {
+    it('returns the hub, and never a row, for a word that only one of its rows holds', function (string $word): void {
+        $corpus = KnowledgeSearchCorpus::hubWithRows();
+        KnowledgeSearchCorpus::czech();
+
+        $hits = knowledgeSearchQueryHits($word);
+        $items = $hits->items();
+
+        expect($hits->total())->toBe(1)
+            ->and($items[0]->article->getKey())->toBe($corpus['hub']->getKey())
+            ->and($items[0]->article->kind)->toBe(ArticleKind::Incident);
+    })->with([
+        'a cause' => ['quokkacause'],
+        'a timeline entry' => ['quokkatimeline'],
+        'an action taken' => ['quokkaaction'],
+        'the title of a follow-up' => ['quokkafollowup'],
+        'the details of a follow-up' => ['quokkadetails'],
+        'a prefix of a cause word' => ['quokkacau'],
+        'a cause word in capitals' => ['QUOKKACAUSE'],
+    ]);
+
+    it('stops finding the hub for a row that was deleted', function (): void {
+        $corpus = KnowledgeSearchCorpus::hubWithRows();
+
+        expect(knowledgeSearchQueryTitles('quokkaaction'))->toBe([$corpus['hub']->title]);
+
+        $corpus['action']->delete();
+
+        expect(knowledgeSearchQueryTitles('quokkaaction'))->toBe([]);
+    });
+});
+
+describe('fragments of paths, config files and commands (D-06)', function (): void {
+    it('finds the article whose text holds the typed fragment', function (string $typed, string $key): void {
+        $corpus = KnowledgeSearchCorpus::technical();
+
+        expect(knowledgeSearchQueryTitles($typed))->toBe([$corpus[$key]->title]);
+    })->with([
+        'a path segment' => ['/Users/example/', 'env'],
+        'a file of the path' => ['.env.example', 'env'],
+        'a directory inside a config path' => ['nginx', 'nginx'],
+        'a flag with its dashes' => ['--max-count', 'grep'],
+        'a flag without its dashes' => ['max-count', 'grep'],
+        'a flag with its value' => ['--max-count=5', 'grep'],
+    ]);
+
+    it('searches word prefixes only for a word under 3 characters, so ng finds the plain word but not the path', function (): void {
+        $corpus = KnowledgeSearchCorpus::technical();
+        $plain = KnowledgeFixtures::article(['title' => 'Example plain note', 'body_md' => 'We restarted nginx yesterday.']);
+
+        expect(knowledgeSearchQueryTitles('ng'))->toBe([$plain->title])
+            ->and(knowledgeSearchQueryTitles('nginx'))->toEqualCanonicalizing([$plain->title, $corpus['nginx']->title]);
+    });
+
+    it('keeps a typed % or _ a plain character, never a wildcard', function (): void {
+        $literal = KnowledgeFixtures::article(['title' => 'Example ratio', 'body_md' => 'The ratio 5%0 is written literally.']);
+        KnowledgeFixtures::article(['title' => 'Example count', 'body_md' => 'We counted 500 and 5000 items.']);
+        $underscore = KnowledgeFixtures::article(['title' => 'Example name', 'body_md' => 'The value a_b is written literally.']);
+        KnowledgeFixtures::article(['title' => 'Example other name', 'body_md' => 'The value axb is not the same.']);
+        $percent = KnowledgeFixtures::article(['title' => 'Example disk', 'body_md' => 'The disk reached 100% yesterday.']);
+
+        expect(knowledgeSearchQueryTitles('5%0'))->toBe([$literal->title])
+            ->and(knowledgeSearchQueryTitles('a_b'))->toBe([$underscore->title])
+            ->and(knowledgeSearchQueryTitles('100%'))->toBe([$percent->title]);
+    });
+
+    it('lists a title that holds the fragment above a body that holds it, though the body is newer', function (): void {
+        $title = KnowledgeFixtures::article([
+            'title' => 'Example /etc/nginx/nginx.conf notes',
+            'body_md' => 'Short unrelated body text.',
+            'edited_at' => now()->subDays(2),
+        ]);
+        $body = KnowledgeFixtures::article([
+            'title' => 'Example long notes',
+            'body_md' => 'Include /etc/nginx/nginx.conf in the server block.',
+            'edited_at' => now(),
+        ]);
+
+        expect(knowledgeSearchQueryTitles('nginx'))->toBe([$title->title, $body->title]);
+    });
+
+    it('does not widen the scope: archived knowledge holding the fragment is still not found', function (): void {
+        $corpus = KnowledgeSearchCorpus::technical();
+        KnowledgeFixtures::archived(['title' => 'Example archived config', 'body_md' => 'include /etc/nginx/archived.conf;', 'kind' => ArticleKind::General]);
+
+        expect(knowledgeSearchQueryTitles('nginx'))->toBe([$corpus['nginx']->title]);
+    });
+});
+
+describe('the incident number (D-03, D-08, PD-22-4)', function (): void {
+    it('lists the incident above the text hit for INC-0042', function (): void {
+        $corpus = knowledgeSearchQueryNumberCorpus();
+
+        expect(knowledgeSearchQueryTitles('INC-0042'))->toBe([$corpus['hub']->title, $corpus['mention']->title]);
+    });
+
+    it('puts the incident first for INC0042, inc42 and Inc-42 as well, though its text does not hold the number', function (string $typed): void {
+        $corpus = knowledgeSearchQueryNumberCorpus();
+
+        expect(knowledgeSearchQueryTitles($typed)[0] ?? null)->toBe($corpus['hub']->title);
+    })->with(['INC0042', 'inc42', 'Inc-42']);
+
+    it('treats the bare number as an incident only when the kind filter is exactly Incident', function (): void {
+        $hub = KnowledgeFixtures::incident([
+            'title' => 'Example storage outage',
+            'body_md' => 'Nothing relevant here.',
+            'incident_number' => 42,
+            'edited_at' => now()->subDays(3),
+        ]);
+        $revision = KnowledgeFixtures::article(['title' => 'Example revision note', 'body_md' => 'Revision 42 was released.']);
+
+        expect(knowledgeSearchQueryTitles('42', [ArticleKind::Incident]))->toBe([$hub->title, $revision->title])
+            ->and(knowledgeSearchQueryTitles('42'))->toBe([$revision->title])
+            ->and(knowledgeSearchQueryTitles('42', [ArticleKind::Incident, ArticleKind::General]))->toBe([$revision->title]);
+    });
+
+    it('finds no incident for a number that no incident has', function (): void {
+        knowledgeSearchQueryNumberCorpus();
+
+        expect(knowledgeSearchQueryTitles('INC-0043'))->toBe([]);
+    });
+});
