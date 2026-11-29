@@ -222,7 +222,7 @@ final class PartnerMatrix
             IncidentPageResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Sub-pages of an incident of the Admin; a Partner never sees one.'],
             IncidentResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Incidents of the Admin and their post-mortem; a Partner never sees one.'],
             InvoiceResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Billing documents carry rates, payments and drafts.'],
-            KnowledgeArticleResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Internal knowledge articles of the Admin; sharing arrives in Phase 23.'],
+            KnowledgeArticleResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Internal knowledge articles of the Admin; a Partner reads only the shared ones, through the Partner knowledge list.'],
             ProjectResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Projects carry rates, prices and billing terms.'],
             ReportExportResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Report exports hold measured time and rates.'],
             RetrospectiveResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Retrospectives and their time overview are internal to the Admin; a Partner never sees one.'],
@@ -394,12 +394,14 @@ final class PartnerMatrix
     public const array CLASS_ABILITIES = ['viewAny', 'create'];
 
     /** @var list<string> */
-    public const array RECORD_ABILITIES = ['view', 'update', 'delete', 'comment', 'escalate', 'clearEscalation', 'editDescription', 'attach'];
+    public const array RECORD_ABILITIES = ['view', 'update', 'delete', 'comment', 'escalate', 'clearEscalation', 'editDescription', 'attach', 'share', 'export'];
 
     /**
      * What a Partner with a client may do with each entity a Partner can see (D-03, R-12-04-1). Per model class:
      * 'class' answers the abilities asked without a record, 'records' answers each record ability per record state.
-     * The Admin may do everything. For `attach` the record is the task the file would hang on.
+     * The Admin may do everything. For `attach` the record is the task the file would hang on. KnowledgeArticle and
+     * KnowledgeArticleImage are Partner-visible since Phase 23 (only the shared general article of the own client and
+     * its images); `share` and `export` are declared false for a Partner in every record state (PD-23-6).
      *
      * @return array<class-string, array{class: array<string, bool>, records: array<string, array<string, bool>>}>
      */
@@ -465,6 +467,24 @@ final class PartnerMatrix
                     'view' => ['own_visible' => true, 'foreign' => false],
                     'update' => ['own_visible' => false, 'foreign' => false],
                     'delete' => ['own_visible' => false, 'foreign' => false],
+                ],
+            ],
+            KnowledgeArticle::class => [
+                'class' => ['viewAny' => true, 'create' => false],
+                'records' => [
+                    'view' => ['own_visible' => true, 'own_hidden' => false, 'foreign' => false],
+                    'update' => ['own_visible' => false, 'own_hidden' => false, 'foreign' => false],
+                    'delete' => ['own_visible' => false, 'own_hidden' => false, 'foreign' => false],
+                    'share' => ['own_visible' => false, 'own_hidden' => false, 'foreign' => false],
+                    'export' => ['own_visible' => false, 'own_hidden' => false, 'foreign' => false],
+                ],
+            ],
+            KnowledgeArticleImage::class => [
+                'class' => ['viewAny' => true, 'create' => false],
+                'records' => [
+                    'view' => ['own_visible' => true, 'own_hidden' => false, 'foreign' => false],
+                    'update' => ['own_visible' => false, 'own_hidden' => false, 'foreign' => false],
+                    'delete' => ['own_visible' => false, 'own_hidden' => false, 'foreign' => false],
                 ],
             ],
             Tag::class => [
@@ -541,11 +561,9 @@ final class PartnerMatrix
             Transaction::class => 'Income and expense are finance.',
             DocumentArchive::class => 'ZIP archives bundle the files of every client.',
             ReportExport::class => 'Report exports hold measured time and rates.',
-            KnowledgeArticle::class => 'Internal knowledge articles of the Admin; client sharing arrives in Phase 23.',
             KnowledgeArticleVersion::class => 'Immutable versions of the knowledge articles of the Admin.',
             KnowledgeFolder::class => 'The folder tree of the knowledge articles of the Admin.',
             KnowledgeVersionRedaction::class => 'Redaction records of the knowledge versions of the Admin: version, actor, scope and the length of the reason, never its text.',
-            KnowledgeArticleImage::class => 'Re-encoded images of the knowledge articles of the Admin, pending or bound; the file name is shown only to the Admin.',
             KnowledgeArticleVersionImage::class => 'Which stored knowledge version references which image of the same article.',
             IncidentCause::class => 'Causes of an incident of the Admin: hypothesis, confirmed or ruled out.',
             IncidentTimelineEntry::class => 'Timeline entries of an incident of the Admin.',

@@ -615,10 +615,12 @@ final class CanaryRegistry
                 });
             },
 
-            // The three knowledge models are deny-all (DeniesPartners): the canary sits in the title and body of
-            // the article, the title and body of its first version and the name of a root folder, which are
-            // exactly the texts a Partner must never read. The article carries the client of the fixture, so a
-            // client-bound constraint added later would have something to filter on.
+            // The canary sits in the title and body of the article, the title and body of its first version and the
+            // name of a root folder. The general canary article of each client is shared with that client
+            // (client_visible, Phase 23): it is the one Partner-visible article of its client, and the image fixture
+            // below binds the one Partner-visible image to it. The incident hub, its sub-page and the retrospective
+            // stay unshared (the CHECK allows sharing for kind general only), and the version and folder canaries
+            // stay deny-all to a Partner, so those are the texts a Partner must never read.
             KnowledgeArticle::class => static function (string $clientId, string $canary): void {
                 app(PartnerContext::class)->runAsSystem(static function () use ($clientId, $canary): void {
                     (new KnowledgeArticle)->forceFill([
@@ -626,6 +628,7 @@ final class CanaryRegistry
                         'title' => $canary,
                         'body_md' => $canary,
                         'client_id' => $clientId,
+                        'client_visible' => true,
                         'version_no' => 1,
                         'edited_at' => now(),
                     ])->save();
@@ -729,9 +732,10 @@ final class CanaryRegistry
                 });
             },
 
-            // A bound image of the canary article (found by title; the article fixture runs before this one). The
-            // canary sits in the file name, the only text column; no object is stored, because no test of the
-            // canary harness reads the bytes. The uploader is the one planner owner.
+            // A bound image of the canary article (found by title; the article fixture runs before this one), so it
+            // is the one Partner-visible image of its client (images follow the article, D-11). The canary sits in
+            // the file name, the only text column; no object is stored here, because no test of the canary harness
+            // reads the bytes (the route walk puts one in place). The uploader is the one planner owner.
             KnowledgeArticleImage::class => static function (string $clientId, string $canary): void {
                 app(PartnerContext::class)->runAsSystem(static function () use ($canary): void {
                     $article = KnowledgeArticle::query()->where('title', $canary)->firstOrFail();
