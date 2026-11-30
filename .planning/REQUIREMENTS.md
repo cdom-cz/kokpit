@@ -19,18 +19,18 @@
 
 ### Organisation (ORG)
 
-- [ ] **ORG-01**: Admin manages a folder tree (create, rename, move; depth is capped, cycles are impossible)
-- [ ] **ORG-02**: A non-empty folder cannot be deleted
-- [ ] **ORG-03**: Articles are filed in folders and tagged with a dedicated tag type separate from client tags
-- [ ] **ORG-04**: An article can be linked to a client and/or a project; client and project pages show a Knowledge tab
+- [x] **ORG-01**: Admin manages a folder tree (create, rename, move; depth is capped, cycles are impossible)
+- [x] **ORG-02**: A non-empty folder cannot be deleted
+- [x] **ORG-03**: Articles are filed in folders and tagged with a dedicated tag type separate from client tags
+- [x] **ORG-04**: An article can be linked to a client and/or a project; client and project pages show a Knowledge tab
 
 ### Versions (VER)
 
 - [x] **VER-01**: Every content change creates an immutable version (gap-free numbering, no version for a save without changes)
-- [ ] **VER-02**: Admin can see the version history and view an earlier version
-- [ ] **VER-03**: Restoring creates a new version and passes the secret guard again
-- [ ] **VER-04**: Admin can see the difference between two versions
-- [ ] **VER-05**: Admin can redact a secret that reached a stored version
+- [x] **VER-02**: Admin can see the version history and view an earlier version
+- [x] **VER-03**: Restoring creates a new version and passes the secret guard again
+- [x] **VER-04**: Admin can see the difference between two versions
+- [x] **VER-05**: Admin can redact a secret that reached a stored version
 
 ### Secret guard (SEC)
 
@@ -121,15 +121,15 @@ Which phases cover which requirements. Updated during roadmap creation.
 | KB-06 | Phase 18 | Complete |
 | KB-07 | Phase 18 | Complete |
 | KB-08 | Phase 18 | Complete |
-| ORG-01 | Phase 19 | Pending |
-| ORG-02 | Phase 19 | Pending |
-| ORG-03 | Phase 19 | Pending |
-| ORG-04 | Phase 19 | Pending |
+| ORG-01 | Phase 19 | Complete |
+| ORG-02 | Phase 19 | Complete |
+| ORG-03 | Phase 19 | Complete |
+| ORG-04 | Phase 19 | Complete |
 | VER-01 | Phase 18 | Complete |
-| VER-02 | Phase 19 | Pending |
-| VER-03 | Phase 19 | Pending |
-| VER-04 | Phase 19 | Pending |
-| VER-05 | Phase 19 | Pending |
+| VER-02 | Phase 19 | Complete |
+| VER-03 | Phase 19 | Complete |
+| VER-04 | Phase 19 | Complete |
+| VER-05 | Phase 19 | Complete |
 | SEC-01 | Phase 18 | Complete |
 | SEC-02 | Phase 18 | Complete |
 | SEC-03 | Phase 18 | Complete |

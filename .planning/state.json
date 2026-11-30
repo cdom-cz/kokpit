@@ -6,12 +6,12 @@
     {
       "number": "18",
       "name": "Knowledge Articles and Secret Guard",
-      "status": "in_progress"
+      "status": "complete"
     },
     {
       "number": "19",
       "name": "Folders, Tags and Version History",
-      "status": "in_progress"
+      "status": "complete"
     },
     {
       "number": "20",
@@ -36,8 +36,8 @@
   ],
   "next": {
     "command": "/gsd-progress --next",
-    "label": "Advance to the next step",
-    "reason": "Phase 6 of 6 · 0% · executing"
+    "label": "Advance to the next step (verify)",
+    "reason": "Phase 3 of 6 · 33% · ready to verify"
   },
-  "updated_at": "2026-11-29T15:29:22.021Z"
+  "updated_at": "2026-11-30T10:23:42.796Z"
 }

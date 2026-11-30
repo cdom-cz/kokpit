@@ -48,7 +48,7 @@ Full phase details: [milestones/v1-ROADMAP.md](milestones/v1-ROADMAP.md). Requir
 The milestone is built schema and write seam first, guard before content, sharing last. Phase 18 lays down the knowledge data model for every article kind, the fail-closed Partner access seam and the single save path (optimistic version check, secret guard, version row, metadata-only activity log in one transaction), and delivers the core Admin article on top of it. Phases 19 and 20 add organisation, version history and images to that article. Phase 21 builds the two special sections, incidents and retrospectives, as further article kinds. Phase 22 adds the own full-text search once every kind exists, so it covers incident sub-pages from the start. Phase 23 is the only phase that opens anything to a Partner, and it ships the AI-readable export through the same seam that excludes sensitive articles.
 
 - [x] **Phase 18: Knowledge Articles and Secret Guard** - Markdown articles with separate view and edit screens, a hardened renderer, server preview, archive, optimistic locking, immutable versions and a secret guard on every save (completed 2026-11-30)
-- [ ] **Phase 19: Folders, Tags and Version History** - Folder tree, knowledge tags, client and project links with Knowledge tabs, and version history with view, diff, restore and redaction
+- [x] **Phase 19: Folders, Tags and Version History** - Folder tree, knowledge tags, client and project links with Knowledge tabs, and version history with view, diff, restore and redaction (completed 2026-11-30)
 - [ ] **Phase 20: Image Attachments** - Image-only uploads on private storage, re-encoded without EXIF, served through an authorised route, with orphan cleanup that respects stored versions
 - [ ] **Phase 21: Incidents and Retrospectives** - Numbered incident hubs with causes, timeline, follow-ups and hidden sub-pages, and one fixed-format retrospective per project with an Admin-only time overview
 - [ ] **Phase 22: Knowledge Search** - Dedicated diacritics-insensitive full-text search with ranking, safe snippets, filters and the viewer's visibility rules
@@ -133,7 +133,7 @@ Plans:
   3. Admin links an article to a client, a project or both, and the client and project detail pages show a Knowledge tab listing the linked articles
   4. Admin opens an article's version history, views any earlier version read-only and sees the difference between two chosen versions
   5. Restoring an earlier version adds a new version on top (nothing in the history is lost) and passes the secret guard exactly like a save; Admin can redact a secret from a stored version so it no longer appears in that version's view, diff or restore, and the redaction is logged without the value
-**Plans:** 12/12 plans executed (4 waves; every Composer, Pest and PHPStan run happens through DDEV after the merge of its wave into the HEAD branch, one process at a time; after the wave 1 merge run `ddev composer require sebastian/diff:^9.0.1` (19-03) and `ddev exec php artisan migrate` first)
+**Plans:** 12/12 plans complete (4 waves; every Composer, Pest and PHPStan run happens through DDEV after the merge of its wave into the HEAD branch, one process at a time; after the wave 1 merge run `ddev composer require sebastian/diff:^9.0.1` (19-03) and `ddev exec php artisan migrate` first)
 
 Plans:
 **Wave 1**
@@ -300,7 +300,7 @@ Phases execute in numeric order: 18 → 19 → 20 → 21 → 22 → 23
 | Phase | Milestone | Plans Complete | Status | Completed |
 |-------|-----------|----------------|--------|-----------|
 | 18. Knowledge Articles and Secret Guard | v1.1 | 17/17 | Complete    | 2026-11-30 |
-| 19. Folders, Tags and Version History | v1.1 | 12/12 | In Progress | - |
+| 19. Folders, Tags and Version History | v1.1 | 12/12 | Complete    | 2026-11-30 |
 | 20. Image Attachments | v1.1 | 11/11 | In Progress | - |
 | 21. Incidents and Retrospectives | v1.1 | 16/16 | In Progress | - |
 | 22. Knowledge Search | v1.1 | 6/6 | In Progress | - |
