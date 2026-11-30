@@ -25,6 +25,7 @@ use Livewire\Livewire;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Yaml\Yaml;
 use Tests\Support\Canary;
+use Tests\Support\ClickHandlerHtml;
 use Tests\Support\KnowledgeFixtures;
 
 /*
@@ -141,7 +142,8 @@ it('shows the heading, the description, the preview label and the copy button, w
     $component = Livewire::test(ViewKnowledgeArticle::class, ['record' => $article->getRouteKey()])
         ->mountAction('copyMarkdownForAi')
         ->assertMountedActionModalSee(['Markdown pro AI', 'Markdown s metadaty', 'Kopírovat', 'Zavřít'])
-        ->assertMountedActionModalSeeHtml(['navigator.clipboard', 'mountedActions[0].data.markdown', 'readonly', 'rows="16"'])
+        ->assertMountedActionModalSeeHtml(['kokpitCopyText($el', 'data-kokpit-copy-source', 'readonly', 'rows="16"'])
+        ->assertMountedActionModalDontSeeHtml(['mountedActions[0]'])
         ->assertMountedActionModalDontSeeHtml(['download=', '/download']);
 
     $action = $component->instance()->getMountedAction();
@@ -149,6 +151,37 @@ it('shows the heading, the description, the preview label and the copy button, w
     expect($action)->toBeInstanceOf(Action::class)
         ->and($action->getModalSubmitAction())->toBeNull()
         ->and($action->getModalCancelActionLabel())->toBe('Zavřít');
+});
+
+it('puts Kopírovat in the modal footer on the line of Zavřít', function (): void {
+    $article = copyMarkdownForAiArticle();
+
+    $component = Livewire::test(ViewKnowledgeArticle::class, ['record' => $article->getRouteKey()])
+        ->mountAction('copyMarkdownForAi')
+        ->assertMountedActionModalSee(['Kopírovat', 'Zavřít']);
+
+    $footer = $component->instance()->getMountedAction()->getVisibleModalFooterActions();
+
+    expect(array_keys($footer))->toBe(['copyMarkdownForAiToClipboard', 'cancel'])
+        ->and($footer['copyMarkdownForAiToClipboard']->getLabel())->toBe('Kopírovat')
+        ->and($footer['copyMarkdownForAiToClipboard']->getColor())->toBe('primary')
+        ->and($footer['copyMarkdownForAiToClipboard']->getLivewireClickHandler())->toBeNull()
+        ->and($footer['copyMarkdownForAiToClipboard']->getAlpineClickHandler())->toStartWith('kokpitCopyText($el')
+        ->and($footer['cancel']->getLabel())->toBe('Zavřít');
+});
+
+it('gives the Kopírovat button a click expression that an HTML parser reads whole', function (): void {
+    $article = copyMarkdownForAiArticle();
+
+    $component = Livewire::test(ViewKnowledgeArticle::class, ['record' => $article->getRouteKey()])
+        ->mountAction('copyMarkdownForAi');
+
+    $footer = $component->instance()->getMountedAction()->getVisibleModalFooterActions();
+    $button = ClickHandlerHtml::button($component->html(), ['writeText', 'kokpitCopyText']);
+
+    expect($button)->not->toBeNull()
+        ->and(ClickHandlerHtml::problems($button))->toBe([])
+        ->and($button['value'])->toBe($footer['copyMarkdownForAiToClipboard']->getAlpineClickHandler());
 });
 
 it('puts the action after the share action and before the archive action', function (): void {
