@@ -216,13 +216,16 @@
             return null
         }
 
-        var component = window.Livewire.find(root.getAttribute('wire:id'))
+        // find() already returns the wire object of the component, so nothing is unwrapped here. Only the upload check
+        // tells a real wire object from anything else: Livewire's proxy answers every unknown property with a
+        // server-call function, so the storeImageUpload check is a defensive guard and cannot fail on a real object.
+        var wire = window.Livewire.find(root.getAttribute('wire:id'))
 
-        if (!component) {
+        if (!wire || typeof wire.upload !== 'function' || typeof wire.storeImageUpload !== 'function') {
             return null
         }
 
-        return component.$wire ? component.$wire : component
+        return wire
     }
 
     function notify(field, title, body) {
