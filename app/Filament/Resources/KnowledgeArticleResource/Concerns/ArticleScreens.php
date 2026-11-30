@@ -29,6 +29,7 @@ use App\Domain\Shared\Tags\TagType;
 use App\Filament\Resources\ClientResource;
 use App\Filament\Resources\ProjectResource;
 use App\Filament\Resources\RetrospectiveResource;
+use App\Filament\Support\CopyToClipboardAction;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\MarkdownEditor;
@@ -37,7 +38,6 @@ use Filament\Forms\Components\TagsInput;
 use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
-use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Html;
@@ -519,9 +519,10 @@ trait ArticleScreens
 
     /**
      * The AI export action of every knowledge view screen (AI-02, D-16, D-17): a modal with a read-only preview of the
-     * canonical export and a button that copies exactly that text, the pattern of the task copy modal. Nothing is
-     * written, no file is made and no route exists. The export is composed on the server by ArticleMarkdownExport and
-     * only when the modal is mounted, so a sensitive article never puts its text into the page or the component state.
+     * canonical export and a Kopírovat footer action next to Zavřít that copies exactly that text through the shared
+     * clipboard script (CopyToClipboardAction). Nothing is written, no file is made and no route exists. The export is
+     * composed on the server by ArticleMarkdownExport and only when the modal is mounted, so a sensitive article never
+     * puts its text into the page or the component state.
      *
      * The action is visible for the Admin on every article, an archived one included, and disabled with a reason for a
      * sensitive article (a disabled action cannot be mounted). `/livewire/update` is public, so the fill checks the
@@ -538,6 +539,9 @@ trait ArticleScreens
             ->modalDescription(__('knowledge.export.description'))
             ->modalWidth(Width::ThreeExtraLarge)
             ->modalSubmitAction(false)
+            ->extraModalFooterActions([
+                CopyToClipboardAction::make('copyMarkdownForAiToClipboard', __('knowledge.export.copy'), __('knowledge.export.copied')),
+            ])
             ->modalCancelActionLabel(__('knowledge.export.close'))
             ->visible(static fn (Model $record): bool => $record instanceof KnowledgeArticle && static::canAccess())
             ->disabled(static fn (Model $record): bool => $record instanceof KnowledgeArticle && $record->sensitive)
@@ -572,18 +576,8 @@ trait ArticleScreens
                         'class' => 'font-mono',
                         'x-on:focus' => '$el.select()',
                         'x-on:click' => '$el.select()',
+                        ...CopyToClipboardAction::sourceAttributes(),
                     ]),
-                Actions::make([
-                    Action::make('copyMarkdownForAiToClipboard')
-                        ->label(__('knowledge.export.copy'))
-                        ->icon(Heroicon::OutlinedClipboard)
-                        ->color('primary')
-                        ->alpineClickHandler(
-                            'navigator.clipboard?.writeText($wire.mountedActions[0].data.markdown).then(() => new FilamentNotification().title('
-                            .json_encode(__('knowledge.export.copied'), JSON_THROW_ON_ERROR | JSON_HEX_APOS | JSON_HEX_QUOT)
-                            .').success().send())',
-                        ),
-                ]),
             ]);
     }
 
