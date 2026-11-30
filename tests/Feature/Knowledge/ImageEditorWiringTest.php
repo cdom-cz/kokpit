@@ -196,3 +196,22 @@ it('takes the wire object from Livewire.find() as it is and refuses a component 
         ->and($region)->toContain('typeof wire.storeImageUpload')
         ->and($region)->not->toContain('.'.'$wire');
 });
+
+it('reports client side upload failures to the console, never calls failed without a stage and catches a throwing store call', function (): void {
+    $script = (string) preg_replace('#^\s*//.*$#m', '', (string) preg_replace('#/\*.*?\*/#s', '', imageEditorWiringScript()));
+    $upload = imageEditorWiringFunction('uploadOne');
+    $reply = imageEditorWiringFunction('handleReply');
+
+    expect($script)->toContain('console.error(')
+        ->and($upload)->toContain('report(')
+        ->and($reply)->toContain('report(')
+        ->and($upload)->not->toMatch('/\bfailed\(\)/');
+
+    // The store call runs inside a Promise executor, so a synchronous throw (it runs in Livewire's finish callback,
+    // outside the try around the upload call) becomes a rejection that reaches the trailing catch and the queue goes on.
+    $flat = (string) preg_replace('/\s+/', ' ', $upload);
+
+    expect($flat)->toContain('new Promise(function (settle) { settle(wire.storeImageUpload()) })')
+        ->and($flat)->toContain('.catch(')
+        ->and($flat)->not->toContain('Promise.'.'resolve(wire.storeImageUpload');
+});
