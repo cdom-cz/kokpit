@@ -227,12 +227,12 @@ it('is not globally searchable', function (): void {
     expect(KnowledgeArticleResource::canGloballySearch())->toBeFalse();
 });
 
-it('places the group Znalosti after the ungrouped entries and before Signal and Správa', function (): void {
+it('places the group Znalosti after Signal and before Správa', function (): void {
     $labels = knowledgeResourceGroupLabels();
-    $known = array_values(array_intersect($labels, ['Znalosti', 'Signal', 'Správa']));
+    $known = array_values(array_intersect($labels, ['Signal', 'Znalosti', 'Správa']));
 
     expect($labels[0])->toBe('')
-        ->and($known)->toBe(['Znalosti', 'Signal', 'Správa']);
+        ->and($known)->toBe(['Signal', 'Znalosti', 'Správa']);
 
     $group = collect(Filament::getNavigation())->first(static fn ($group): bool => (string) $group->getLabel() === 'Znalosti');
     $items = $group->getItems()->map(static fn ($item): string => (string) $item->getLabel())->values()->all();

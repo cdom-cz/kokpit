@@ -7,7 +7,7 @@ namespace App\Filament\Concerns;
 use UnitEnum;
 
 /**
- * Puts a resource into the navigation group "Znalosti", which sits after the work entries and before "Signal".
+ * Puts a resource into the navigation group "Znalosti", which sits after the ungrouped entries, after "Signal" and before "Správa".
  */
 trait InKnowledgeGroup
 {
