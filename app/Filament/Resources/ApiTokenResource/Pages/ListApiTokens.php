@@ -9,6 +9,7 @@ use App\Domain\Identity\ApiAbility;
 use App\Domain\Identity\ApiTokenExpiry;
 use App\Domain\Identity\Models\User;
 use App\Filament\Resources\ApiTokenResource;
+use App\Filament\Support\CopyToClipboardAction;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
 use Filament\Auth\MultiFactor\App\AppAuthentication;
@@ -210,18 +211,8 @@ final class ListApiTokens extends ListRecords
                         'style' => 'word-break: break-all; user-select: all;',
                         'x-on:focus' => '$el.select()',
                         'x-on:click' => '$el.select()',
+                        ...CopyToClipboardAction::sourceAttributes(),
                     ]),
-                Actions::make([
-                    Action::make('copyToken')
-                        ->label(__('kokpit.api_tokens.one_time.copy'))
-                        ->icon(Heroicon::OutlinedClipboard)
-                        ->color('gray')
-                        ->alpineClickHandler(
-                            'navigator.clipboard?.writeText($wire.mountedActions[0].data.token).then(() => new FilamentNotification().title('
-                            .json_encode(__('kokpit.api_tokens.one_time.copied'), JSON_THROW_ON_ERROR | JSON_HEX_APOS | JSON_HEX_QUOT)
-                            .').success().send())',
-                        ),
-                ]),
                 Actions::make([
                     Action::make('usageDocs')
                         ->label(__('kokpit.api_tokens.actions.docs'))
@@ -229,6 +220,9 @@ final class ListApiTokens extends ListRecords
                         ->url(self::docsUrl(), shouldOpenInNewTab: true)
                         ->extraAttributes(['rel' => 'noopener']),
                 ])->label(__('kokpit.api_tokens.one_time.usage')),
+            ])
+            ->extraModalFooterActions([
+                CopyToClipboardAction::make('copyToken', __('kokpit.api_tokens.one_time.copy'), __('kokpit.api_tokens.one_time.copied'), 'gray'),
             ])
             ->action(function (): void {
                 $this->plainToken = null;

@@ -20,6 +20,7 @@ use Livewire\Livewire;
 use PragmaRX\Google2FAQRCode\Google2FA;
 use Tests\Support\ApiFixtures;
 use Tests\Support\Canary;
+use Tests\Support\ClickHandlerHtml;
 use Tests\Support\FinanceApiFixtures;
 
 /*
@@ -532,6 +533,28 @@ it('keeps no part of the plain token in the page after the one-time modal is clo
         ->and($page->html())->not->toContain($secret)
         ->and($snapshot)->not->toContain($secret)
         ->and($page->instance()->mountedActions)->toBe([]);
+});
+
+it('puts the copy button of the one-time modal in the footer and renders its click expression whole', function (): void {
+    $page = Livewire::test(ListApiTokens::class)
+        ->callAction('createToken', screenCreateData($this))
+        ->assertActionMounted('showToken')
+        ->assertMountedActionModalSee(['Token mám uložený', 'Zkopírovat token'])
+        ->assertMountedActionModalSeeHtml(['kokpitCopyText($el', 'data-kokpit-copy-source']);
+
+    $secret = explode('|', (string) $page->get('plainToken'))[1];
+    $footer = $page->instance()->getMountedAction()->getVisibleModalFooterActions();
+    $button = ClickHandlerHtml::button($page->html(), ['writeText', 'kokpitCopyText']);
+
+    expect(array_keys($footer))->toBe(['submit', 'copyToken'])
+        ->and($footer['copyToken']->getLabel())->toBe('Zkopírovat token')
+        ->and($footer['copyToken']->getColor())->toBe('gray')
+        ->and($footer['copyToken']->getLivewireClickHandler())->toBeNull()
+        ->and($footer['copyToken']->getAlpineClickHandler())->toStartWith('kokpitCopyText($el')
+        ->and($button)->not->toBeNull()
+        ->and(ClickHandlerHtml::problems($button))->toBe([])
+        ->and($button['value'])->toBe($footer['copyToken']->getAlpineClickHandler())
+        ->and($button['value'])->not->toContain($secret);
 });
 
 it('writes the token into no notification and no log line', function (): void {
