@@ -3,7 +3,7 @@ status: complete
 phase: 18-knowledge-articles-and-secret-guard
 source: 18-01-SUMMARY.md, 18-02-SUMMARY.md, 18-04-SUMMARY.md, 18-05-SUMMARY.md, 18-06-SUMMARY.md, 18-08-SUMMARY.md, 18-09-SUMMARY.md, 18-10-SUMMARY.md, 18-11-SUMMARY.md, 18-12-SUMMARY.md, 18-14-SUMMARY.md
 started: 2026-11-30T06:34:35Z
-updated: 2026-11-30T08:34:06Z
+updated: 2026-11-30T09:48:17.877Z
 ---
 
 ## Current Test
@@ -51,11 +51,27 @@ result: pass
 expected: Logged in as a Partner (client account), the knowledge section is not in the navigation and opening its URL directly returns 403. No article data is reachable.
 result: pass
 
+### 10. Re-check G-18-2 and G-18-5: Kopírovat in the three copy modals
+expected: In the 'Markdown pro AI' article modal, the task modal 'Zadání úkolu v Markdownu' and the one-time token modal, clicking Kopírovat copies the text (paste it to check), shows a success toast, and the button sits on the same footer line as Zavřít (token modal: both footer buttons on one line; Escape and click-away still do not close it). Check light and dark mode.
+result: pass
+
+### 11. Re-check G-18-2: Kopírovat failure path
+expected: With the clipboard unavailable (delete navigator.clipboard in the dev tools console), clicking Kopírovat selects the textarea text and shows a warning toast "Kopírování se nepovedlo" with a Ctrl+C / Cmd+C hint; nothing throws in the console.
+result: pass
+
+### 12. Re-check G-18-4: Folders panel alignment
+expected: On the knowledge list at 1024 px or wider, with and without a selected folder, in light and dark mode, the top edge of the Složky panel is level with the top edge of the articles table; with a folder selected the chip sits above the table.
+result: pass
+
+### 13. Re-check G-18-1: Navigation group order
+expected: The sidebar shows the Znalosti group after Signál and before Správa.
+result: pass
+
 ## Summary
 
-total: 9
-passed: 9
-issues: 4
+total: 13
+passed: 13
+issues: 0
 pending: 0
 skipped: 0
 blocked: 0
@@ -63,8 +79,10 @@ blocked: 0
 ## Gaps
 
 - gap_id: G-18-1
+  resolved_by: 18-15-PLAN.md
+  resolved_at: 2026-11-30
   truth: "The Knowledge navigation group sits after the Signál group and before the Správa group"
-  status: failed
+  status: resolved
   reason: "User reported: the knowledge group should be placed after the Signál group, but before the Správa group"
   severity: minor
   test: 1
@@ -85,8 +103,10 @@ blocked: 0
 
 
 - gap_id: G-18-4
+  resolved_by: 18-15-PLAN.md
+  resolved_at: 2026-11-30
   truth: "On the knowledge list, the top edge of the left Složky (folders) panel is aligned with the top edge of the articles table"
-  status: failed
+  status: resolved
   reason: "User reported: the left folders column sits visually above the content part (table); the top edges should be aligned (screenshot: folders panel starts about 23 px higher than the table)"
   severity: cosmetic
   test: 2
@@ -102,8 +122,10 @@ blocked: 0
   debug_session: ".planning/debug/knowledge-folders-panel-alignment.md"
 
 - gap_id: G-18-2
+  resolved_by: 18-17-PLAN.md
+  resolved_at: 2026-11-30
   truth: "The Kopírovat button in the 'Markdown pro AI' article modal and the 'Zadání úkolu v Markdownu' task modal copies the Markdown text to the clipboard and gives feedback"
-  status: failed
+  status: resolved
   reason: "User reported: neither Kopírovat button works (article modal 'Markdown pro AI' and task modal 'Zadání úkolu v Markdownu'); screenshots provided"
   severity: major
   test: 3
@@ -122,8 +144,10 @@ blocked: 0
   debug_session: ".planning/debug/knowledge-copy-in-modal.md"
 
 - gap_id: G-18-5
+  resolved_by: 18-17-PLAN.md
+  resolved_at: 2026-11-30
   truth: "In the copy modals the Kopírovat button sits on the same line as the Zavřít button"
-  status: failed
+  status: resolved
   reason: "User reported: the Kopírovat button should be on the same line as Zavřít (screenshots: Kopírovat is a form field below the text area, Zavřít is a separate footer row)"
   severity: cosmetic
   test: 3
