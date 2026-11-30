@@ -16,6 +16,7 @@ use Filament\Facades\Filament;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 use Tests\Support\Canary;
+use Tests\Support\ClickHandlerHtml;
 
 /*
  * The Admin copies a task's assignment as Markdown from the task page: a modal previews the H1
@@ -91,13 +92,44 @@ it('has a Czech text for every key of the modal', function (): void {
     }
 });
 
-it('wires the modal to the clipboard', function (): void {
+it('wires the modal to the shared clipboard script', function (): void {
     $task = taskMdTask('Example markdown task', '<p>Example body</p>');
 
     Livewire::test(ViewTask::class, ['record' => $task->reference])
         ->mountAction('copyMarkdown')
         ->assertMountedActionModalSee([__('kokpit.tasks.markdown.heading'), __('kokpit.tasks.markdown.copy')])
-        ->assertMountedActionModalSeeHtml(['navigator.clipboard', 'mountedActions[0].data.markdown']);
+        ->assertMountedActionModalSeeHtml(['kokpitCopyText($el', 'data-kokpit-copy-source'])
+        ->assertMountedActionModalDontSeeHtml(['mountedActions[0]']);
+});
+
+it('gives the Kopírovat button a click expression that an HTML parser reads whole', function (): void {
+    $task = taskMdTask('Example markdown task', '<p>Example body</p>', key: 'MDP');
+
+    $component = Livewire::test(ViewTask::class, ['record' => $task->reference])
+        ->mountAction('copyMarkdown');
+
+    $footer = $component->instance()->getMountedAction()->getVisibleModalFooterActions();
+    $button = ClickHandlerHtml::button($component->html(), ['writeText', 'kokpitCopyText']);
+
+    expect($button)->not->toBeNull()
+        ->and(ClickHandlerHtml::problems($button))->toBe([])
+        ->and($button['value'])->toBe($footer['copyMarkdownToClipboard']->getAlpineClickHandler());
+});
+
+it('puts Kopírovat in the modal footer on the line of Zavřít', function (): void {
+    $task = taskMdTask('Example markdown task', '<p>Example body</p>', key: 'MDL');
+
+    $component = Livewire::test(ViewTask::class, ['record' => $task->reference])
+        ->mountAction('copyMarkdown')
+        ->assertMountedActionModalSee(['Kopírovat', 'Zavřít']);
+
+    $footer = $component->instance()->getMountedAction()->getVisibleModalFooterActions();
+
+    expect(array_keys($footer))->toBe(['copyMarkdownToClipboard', 'cancel'])
+        ->and($footer['copyMarkdownToClipboard']->getLabel())->toBe(__('kokpit.tasks.markdown.copy'))
+        ->and($footer['copyMarkdownToClipboard']->getLivewireClickHandler())->toBeNull()
+        ->and($footer['copyMarkdownToClipboard']->getAlpineClickHandler())->toStartWith('kokpitCopyText($el')
+        ->and($footer['cancel']->getLabel())->toBe('Zavřít');
 });
 
 it('gives only the heading for a task without a description', function (): void {
