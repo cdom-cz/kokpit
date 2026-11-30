@@ -68,6 +68,22 @@ function imageEditorWiringScript(): string
     return (string) $source;
 }
 
+/**
+ * The code (comments removed) of one top-level function of the editor script, from its declaration to the closing
+ * brace at the indentation of the script's own body (four spaces), so a source assertion looks at that function only.
+ */
+function imageEditorWiringFunction(string $name): string
+{
+    $source = (string) preg_replace('#/\*.*?\*/#s', '', imageEditorWiringScript());
+    $source = (string) preg_replace('#^\s*//.*$#m', '', $source);
+
+    $found = preg_match('/function '.preg_quote($name, '/').'\(.*?\n    \}\n/s', $source, $matches);
+
+    expect($found)->toBe(1, 'the function '.$name.' is missing from the editor script');
+
+    return $matches[0];
+}
+
 beforeEach(function (): void {
     Filament::setCurrentPanel(Filament::getPanel('admin'));
     Storage::fake();
@@ -168,4 +184,34 @@ it('gives the editor script the calls the page depends on and no word of its own
 
     // No character of the Czech alphabet (or any other non-ASCII one): every text arrives in a data attribute.
     expect(preg_match('/[^\x00-\x7F]/', $source))->toBe(0);
+});
+
+it('takes the wire object from Livewire.find() as it is and refuses a component that cannot upload', function (): void {
+    $region = imageEditorWiringFunction('wireOf');
+
+    // Livewire.find() already returns the wire object of the component: no property is read off it to unwrap it
+    // (the needle is assembled from two fragments so this file does not hold the read itself).
+    expect($region)->toContain('window.Livewire.find(')
+        ->and($region)->toContain('typeof wire.upload')
+        ->and($region)->toContain('typeof wire.storeImageUpload')
+        ->and($region)->not->toContain('.'.'$wire');
+});
+
+it('reports client side upload failures to the console, never calls failed without a stage and catches a throwing store call', function (): void {
+    $script = (string) preg_replace('#^\s*//.*$#m', '', (string) preg_replace('#/\*.*?\*/#s', '', imageEditorWiringScript()));
+    $upload = imageEditorWiringFunction('uploadOne');
+    $reply = imageEditorWiringFunction('handleReply');
+
+    expect($script)->toContain('console.error(')
+        ->and($upload)->toContain('report(')
+        ->and($reply)->toContain('report(')
+        ->and($upload)->not->toMatch('/\bfailed\(\)/');
+
+    // The store call runs inside a Promise executor, so a synchronous throw (it runs in Livewire's finish callback,
+    // outside the try around the upload call) becomes a rejection that reaches the trailing catch and the queue goes on.
+    $flat = (string) preg_replace('/\s+/', ' ', $upload);
+
+    expect($flat)->toContain('new Promise(function (settle) { settle(wire.storeImageUpload()) })')
+        ->and($flat)->toContain('.catch(')
+        ->and($flat)->not->toContain('Promise.'.'resolve(wire.storeImageUpload');
 });
