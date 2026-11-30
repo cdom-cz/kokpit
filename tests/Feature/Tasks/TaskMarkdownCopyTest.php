@@ -109,7 +109,7 @@ it('gives the Kopírovat button a click expression that an HTML parser reads who
         ->mountAction('copyMarkdown');
 
     $footer = $component->instance()->getMountedAction()->getVisibleModalFooterActions();
-    $button = ClickHandlerHtml::button($component->html(), ['writeText', 'kokpitCopyText']);
+    $button = ClickHandlerHtml::button($component->getMountedActionModalHtml(), ['writeText', 'kokpitCopyText']);
 
     expect($button)->not->toBeNull()
         ->and(ClickHandlerHtml::problems($button))->toBe([])

@@ -544,7 +544,7 @@ it('puts the copy button of the one-time modal in the footer and renders its cli
 
     $secret = explode('|', (string) $page->get('plainToken'))[1];
     $footer = $page->instance()->getMountedAction()->getVisibleModalFooterActions();
-    $button = ClickHandlerHtml::button($page->html(), ['writeText', 'kokpitCopyText']);
+    $button = ClickHandlerHtml::button($page->getMountedActionModalHtml(), ['writeText', 'kokpitCopyText']);
 
     expect(array_keys($footer))->toBe(['submit', 'copyToken'])
         ->and($footer['copyToken']->getLabel())->toBe('Zkopírovat token')
