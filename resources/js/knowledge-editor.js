@@ -38,7 +38,9 @@
  * and the submit buttons of the page are disabled (re-applied after every Livewire request, because a re-render
  * resets them); when it ends they are enabled again and the done text shows for four seconds. Every text travels in
  * a data attribute: this file holds no user-facing words. The reply of the server is only ever used as text (a
- * notification title and body) or as the Markdown reference that CodeMirror inserts.
+ * notification title and body) or as the Markdown reference that CodeMirror inserts. The one exception is the console
+ * diagnostics: a client-side break of the upload chain writes one stage-named English developer message to the browser
+ * console, which is never shown in the page; a refusal by the server is a normal outcome and writes nothing.
  */
 (function () {
     'use strict'
@@ -228,6 +230,24 @@
         return wire
     }
 
+    // The one place that writes to the browser console: a client-side break of the upload chain, named by its stage, so
+    // it can be told from a refusal by the server. The detail (an error or a reply) is a separate argument.
+    function report(message, detail) {
+        var sink = window.console
+
+        if (!sink || typeof sink.error !== 'function') {
+            return
+        }
+
+        var args = ['kokpit knowledge editor: ' + message]
+
+        if (detail !== undefined) {
+            args.push(detail)
+        }
+
+        window.console.error(...args)
+    }
+
     function notify(field, title, body) {
         if (typeof window.FilamentNotification !== 'function') {
             return
@@ -241,6 +261,7 @@
                 .send()
         } catch (error) {
             // A notification that cannot be shown must never stop the queue.
+            report('the failure notification could not be shown', error)
         }
     }
 
@@ -376,21 +397,37 @@
             return
         }
 
+        report('storeImageUpload() answered with neither a reference nor a refusal', reply)
         notify(field, '', '')
     }
 
     function uploadOne(field, codemirror, state, file) {
         return new Promise(function (resolve) {
-            function failed() {
+            function failed(stage, reason) {
+                report(stage, reason)
                 notify(field, '', '')
                 resolve()
             }
 
+            // Livewire calls the error callback without arguments, so the message points at the Network tab.
+            function uploadFailed() {
+                failed('the Livewire temporary upload reported an error; check the temporary upload requests in the Network tab')
+            }
+
+            // The store call is made inside a Promise executor: it runs in Livewire's finish callback, outside the try
+            // around the upload call, and a synchronous throw there would escape to Livewire and leave the queue stuck.
+            // Here a throw, a rejection and a throwing reply handler all end in the same catch.
             function stored() {
-                Promise.resolve(wire.storeImageUpload()).then(function (reply) {
-                    handleReply(field, codemirror, state, reply)
-                    resolve()
-                }, failed)
+                new Promise(function (settle) {
+                    settle(wire.storeImageUpload())
+                })
+                    .then(function (reply) {
+                        handleReply(field, codemirror, state, reply)
+                        resolve()
+                    })
+                    .catch(function (error) {
+                        failed('storeImageUpload() or the handling of its reply failed', error)
+                    })
             }
 
             if (file.size > parseInt(attributeOf(field, 'max-bytes'), 10)) {
@@ -403,15 +440,15 @@
             var wire = wireOf(field)
 
             if (!wire) {
-                failed()
+                failed('no usable Livewire component found for the editor (missing root, missing Livewire or no upload method)')
 
                 return
             }
 
             try {
-                wire.upload('imageUpload', file, stored, failed, function () {})
+                wire.upload('imageUpload', file, stored, uploadFailed, function () {})
             } catch (error) {
-                failed()
+                failed('wire.upload() threw before the upload started', error)
             }
         })
     }
