@@ -71,6 +71,13 @@ return [
         'passed' => 'Nasazení je připravené, všech šest kontrol prošlo.',
     ],
 
+    // The warning toast of the Kopírovat button of the copy modals when the browser refuses to write to the clipboard
+    // (resources/js/kokpit-clipboard.js); the success texts stay the keys of each modal.
+    'clipboard' => [
+        'failed_title' => 'Kopírování se nepovedlo',
+        'failed_body' => 'Text je označený, zkopírujte ho ručně pomocí Ctrl+C, na Macu Cmd+C.',
+    ],
+
     'overrun_timers' => [
         'done' => 'Ukončeno běžících záznamů delších než :hours h: :count',
     ],

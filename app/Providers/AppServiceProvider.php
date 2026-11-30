@@ -8,6 +8,8 @@ use App\Domain\Notifications\Mail\EmbedMailLogo;
 use App\Domain\Notifications\Mail\MailBrand;
 use App\Filament\Support\AccentInsensitiveTextColumn;
 use App\Support\ProductionConfigGuard;
+use Filament\Support\Assets\Js;
+use Filament\Support\Facades\FilamentAsset;
 use Filament\Tables\Columns\TextColumn;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -50,6 +52,13 @@ class AppServiceProvider extends ServiceProvider
 
         // The supplier logo travels as one inline cid part of the message (D-03); domain folders are not discovered.
         Event::listen(MessageSending::class, EmbedMailLogo::class);
+
+        // The Kopírovat script of the copy modals (the knowledge article export, the task export, the API token). It is
+        // shared by all of them, so it lives in the app package and not in a domain provider; `filament:assets`
+        // publishes it to public/js/app.
+        FilamentAsset::register([
+            Js::make('kokpit-clipboard', resource_path('js/kokpit-clipboard.js')),
+        ]);
 
         RateLimiter::for('invitation', fn (Request $request): Limit => Limit::perMinute(10)->by($request->ip()));
 
