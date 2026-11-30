@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Knowledge\Models\KnowledgeFolder;
 use App\Filament\Resources\KnowledgeArticleResource\Pages\ListKnowledgeArticles;
+use Dom\HTMLDocument;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -210,4 +211,40 @@ it('keeps every selector of the stylesheet under the diff or tree root', functio
     foreach ($selectors as $selector) {
         expect(preg_match('/^(\.dark )?\.kokpit-(diff|tree)/', $selector))->toBe(1, "unscoped selector: {$selector}");
     }
+});
+
+it('renders the right column of the list without the schema grid gap', function (): void {
+    $fixture = folderTreeListFixture();
+
+    $parse = static fn (string $html): HTMLDocument => HTMLDocument::createFromString(
+        '<!DOCTYPE html><html><body>'.$html.'</body></html>',
+        LIBXML_NOERROR,
+    );
+
+    // No folder selected: the chip renders nothing, so the table must start at the top edge of the folders panel.
+    $dom = $parse(folderTreeListOpen(null)->html());
+    $columns = $dom->querySelectorAll('.kokpit-tree-main');
+
+    expect($columns->length)->toBe(1);
+
+    $schema = $columns->item(0)->querySelector('.fi-sc');
+
+    expect($schema)->not->toBeNull()
+        ->and($schema->classList->contains('fi-sc'))->toBeTrue()
+        ->and($schema->classList->contains('fi-sc-has-gap'))->toBeFalse()
+        ->and($columns->item(0)->querySelector('.kokpit-tree-chip-row'))->toBeNull();
+
+    // A folder selected: the chip row sits in the column and keeps only its own margin above the table.
+    $dom = $parse(folderTreeListOpen((string) $fixture['root']->getKey())->html());
+    $columns = $dom->querySelectorAll('.kokpit-tree-main');
+
+    expect($columns->length)->toBe(1);
+
+    $schema = $columns->item(0)->querySelector('.fi-sc');
+
+    expect($schema)->not->toBeNull()
+        ->and($schema->classList->contains('fi-sc-has-gap'))->toBeFalse()
+        ->and($columns->item(0)->querySelector('.kokpit-tree-chip-row'))->not->toBeNull()
+        ->and($dom->querySelector('nav.kokpit-tree'))->not->toBeNull()
+        ->and($columns->item(0)->querySelector('nav.kokpit-tree'))->toBeNull();
 });

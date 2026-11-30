@@ -99,7 +99,9 @@ final class ListKnowledgeArticles extends ListRecords
 
     /**
      * The tree panel left of the list and the table with the folder chip above it (R-19-08-2): the two render hooks
-     * and the table are those of ListRecords::content(), in their default order.
+     * and the table are those of ListRecords::content(), in their default order. The right column is a Group without
+     * the grid gap: its child schema would otherwise add the 24 px gap above the table even when the chip renders
+     * nothing, and the chip row already carries its own margin (G-18-4).
      */
     public function content(Schema $schema): Schema
     {
@@ -115,7 +117,7 @@ final class ListKnowledgeArticles extends ListRecords
                     RenderHook::make(PanelsRenderHook::RESOURCE_PAGES_LIST_RECORDS_TABLE_BEFORE),
                     EmbeddedTable::make(),
                     RenderHook::make(PanelsRenderHook::RESOURCE_PAGES_LIST_RECORDS_TABLE_AFTER),
-                ])->extraAttributes(['class' => 'kokpit-tree-main']),
+                ])->gap(false)->extraAttributes(['class' => 'kokpit-tree-main']),
             ])->from('lg'),
         ]);
     }
