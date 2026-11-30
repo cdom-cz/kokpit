@@ -79,7 +79,7 @@ The milestone is built schema and write seam first, guard before content, sharin
   3. Saving a body that contains an unambiguous secret (a fake credential assembled at runtime in the test) is refused with a message that names the rule and the line but never the value; an ambiguous finding saves only after explicit acknowledgment and marks the article sensitive, and that override covers the one save only and appears in the activity log without the content
   4. A save that changes the content raises the article's version number by one and keeps the content as an immutable version, a save without changes creates no version, and when two edit screens save from the same starting version the second save is rejected with a notice instead of overwriting the first
   5. A Partner account sees no Knowledge menu group and is refused on every knowledge screen and URL; the new screens and routes are declared in the Partner permission matrix and the Partner audit stays green
-**Plans:** 14/14 plans executed (5 waves, then 3 gap closure waves: 18-11 to 18-13 close 18-VERIFICATION.md gaps 1 and 2 and review findings IN-01, WR-02 and IN-04; 18-14 closes the re-verification gap SC3b with gap-closure review findings CR-01, WR-01 and WR-03; every Pest run happens after the merge into the HEAD branch, one at a time against the shared `kokpit_test` database; after the wave 1 merge run `ddev composer install` first)
+**Plans:** 14/17 plans executed (5 waves, then 3 gap closure waves: 18-11 to 18-13 close 18-VERIFICATION.md gaps 1 and 2 and review findings IN-01, WR-02 and IN-04; 18-14 closes the re-verification gap SC3b with gap-closure review findings CR-01, WR-01 and WR-03; then 2 UAT gap closure waves: 18-15 to 18-17 close the 18-UAT.md gaps G-18-1, G-18-2, G-18-4 and G-18-5; every Pest run happens after the merge into the HEAD branch, one at a time against the shared `kokpit_test` database; after the wave 1 merge run `ddev composer install` first)
 
 Plans:
 **Wave 1**
@@ -114,6 +114,13 @@ Plans:
 
 **Gap closure wave 3** *(from the 18-VERIFICATION.md re-verification, gap SC3b; blocked on gap closure wave 2)*
 - [x] 18-14-PLAN.md — Secret scanner: per-line private key check (one base64 line of 40 or more, or two of 16, with comment, list, quote and continuation decoration trimmed in code and one blank line tolerated), control characters in the fold, proved in the Unit dataset, through `SaveArticle` and on the create screen (gap-closure review CR-01, WR-01, WR-03)
+
+**UAT gap closure wave 1** *(from 18-UAT.md; no dependency on earlier waves)*
+- [ ] 18-15-PLAN.md — Menu order Signal, Znalosti, Správa (a changed requirement, G-18-1) and the folders panel and the articles table on one top edge (G-18-4)
+- [ ] 18-16-PLAN.md — The dead Kopírovat click reproduced and fixed at its root cause (a double quote ended the Alpine click attribute), shared clipboard script and action factory with failure feedback, the 'Markdown pro AI' modal with Kopírovat in the footer (G-18-2, G-18-5)
+
+**UAT gap closure wave 2** *(blocked on UAT gap closure wave 1: 18-16)*
+- [ ] 18-17-PLAN.md — The task Markdown modal and the one-time API token modal on the shared clipboard mechanism, Kopírovat in the footer (G-18-2, G-18-5)
 **UI hint**: yes
 
 ### Phase 19: Folders, Tags and Version History

@@ -21,23 +21,23 @@
     {
       "number": "21",
       "name": "Incidents and Retrospectives",
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "number": "22",
       "name": "Knowledge Search",
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "number": "23",
       "name": "Client Sharing and AI Export",
-      "status": "pending"
+      "status": "in_progress"
     }
   ],
   "next": {
     "command": "/gsd-progress --next",
     "label": "Advance to the next step",
-    "reason": "Phase 4 of 6 · 0% · executing"
+    "reason": "Phase 6 of 6 · 0% · executing"
   },
-  "updated_at": "2026-11-28T14:46:52.728Z"
+  "updated_at": "2026-11-29T15:29:22.021Z"
 }
