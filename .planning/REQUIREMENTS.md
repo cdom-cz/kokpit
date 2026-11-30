@@ -41,9 +41,9 @@
 
 ### Images (IMG)
 
-- [ ] **IMG-01**: Only images (PNG, JPEG, WebP, GIF) can be attached; SVG is rejected
-- [ ] **IMG-02**: Images are stored privately, re-encoded without EXIF and delivered only through an authorised route
-- [ ] **IMG-03**: Orphaned images are cleaned up, respecting references from stored versions
+- [x] **IMG-01**: Only images (PNG, JPEG, WebP, GIF) can be attached; SVG is rejected
+- [x] **IMG-02**: Images are stored privately, re-encoded without EXIF and delivered only through an authorised route
+- [x] **IMG-03**: Orphaned images are cleaned up, respecting references from stored versions
 
 ### Search (SRCH)
 
@@ -134,9 +134,9 @@ Which phases cover which requirements. Updated during roadmap creation.
 | SEC-02 | Phase 18 | Complete |
 | SEC-03 | Phase 18 | Complete |
 | SEC-04 | Phase 23 | Pending |
-| IMG-01 | Phase 20 | Pending |
-| IMG-02 | Phase 20 | Pending |
-| IMG-03 | Phase 20 | Pending |
+| IMG-01 | Phase 20 | Complete |
+| IMG-02 | Phase 20 | Complete |
+| IMG-03 | Phase 20 | Complete |
 | SRCH-01 | Phase 22 | Pending |
 | SRCH-02 | Phase 22 | Pending |
 | SRCH-03 | Phase 22 | Pending |

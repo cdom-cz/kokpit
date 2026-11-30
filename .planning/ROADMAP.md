@@ -49,7 +49,7 @@ The milestone is built schema and write seam first, guard before content, sharin
 
 - [x] **Phase 18: Knowledge Articles and Secret Guard** - Markdown articles with separate view and edit screens, a hardened renderer, server preview, archive, optimistic locking, immutable versions and a secret guard on every save (completed 2026-11-30)
 - [x] **Phase 19: Folders, Tags and Version History** - Folder tree, knowledge tags, client and project links with Knowledge tabs, and version history with view, diff, restore and redaction (completed 2026-11-30)
-- [ ] **Phase 20: Image Attachments** - Image-only uploads on private storage, re-encoded without EXIF, served through an authorised route, with orphan cleanup that respects stored versions
+- [x] **Phase 20: Image Attachments** - Image-only uploads on private storage, re-encoded without EXIF, served through an authorised route, with orphan cleanup that respects stored versions (completed 2026-11-30)
 - [ ] **Phase 21: Incidents and Retrospectives** - Numbered incident hubs with causes, timeline, follow-ups and hidden sub-pages, and one fixed-format retrospective per project with an Admin-only time overview
 - [ ] **Phase 22: Knowledge Search** - Dedicated diacritics-insensitive full-text search with ranking, safe snippets, filters and the viewer's visibility rules
 - [ ] **Phase 23: Client Sharing and AI Export** - Per-article client sharing, read-only Partner view proven by the Partner audit, and the canonical AI-readable export with Copy as Markdown for AI
@@ -165,7 +165,7 @@ Plans:
   1. From the article editor Admin uploads a PNG, JPEG, WebP or GIF image and sees it inline in the preview and on the view screen; an SVG, a non-image file renamed to an image extension, or a file over the size cap is rejected with a message
   2. A stored image carries no EXIF data (a fictional test photo with a GPS position comes back without it) and is served only through an authorised route: a guest, a Partner without access to the article, or a stale signed link is refused, and no direct bucket URL appears in the page
   3. After an image is removed from an article body, the cleanup job deletes it once no stored version references it, while an image still referenced by an earlier version survives and shows when that version is viewed or restored
-**Plans:** 11/11 plans executed (4 waves; every migration, Composer, Pest and PHPStan run happens through DDEV after the merge of its wave into the HEAD branch, one process at a time; after the wave 1 merge run `ddev exec php artisan migrate` and `ddev composer require "ext-gd:*"` (20-03) first)
+**Plans:** 12/12 plans complete (4 waves, then 1 UAT gap closure wave: 20-12 closes the 20-UAT.md gap G-20-1; every migration, Composer, Pest and PHPStan run happens through DDEV after the merge of its wave into the HEAD branch, one process at a time; after the wave 1 merge run `ddev exec php artisan migrate` and `ddev composer require "ext-gd:*"` (20-03) first)
 
 Plans:
 **Wave 1**
@@ -186,6 +186,9 @@ Plans:
 
 **Wave 4** *(blocked on Wave 3 completion)*
 - [x] 20-11-PLAN.md — Obrázky relation manager (thumbnails through the route, usage badges, delete-for-good modal), Partner matrix declaration, CONTRIBUTING hand-over (wave 4)
+
+**UAT gap closure wave 1** *(from 20-UAT.md; no dependency on earlier waves)*
+- [x] 20-12-PLAN.md — Editor image upload repaired at its root cause (wireOf unwrapped the Livewire wire object a second time, so no upload request was ever sent): direct `Livewire.find()` result with a capability guard, stage-named console diagnostics for client-side failures, region-scoped Pest guards, asset republished, UAT test 1 re-run in a browser (G-20-1)
 **UI hint**: yes
 
 ### Phase 21: Incidents and Retrospectives
@@ -301,7 +304,7 @@ Phases execute in numeric order: 18 → 19 → 20 → 21 → 22 → 23
 |-------|-----------|----------------|--------|-----------|
 | 18. Knowledge Articles and Secret Guard | v1.1 | 17/17 | Complete    | 2026-11-30 |
 | 19. Folders, Tags and Version History | v1.1 | 12/12 | Complete    | 2026-11-30 |
-| 20. Image Attachments | v1.1 | 11/11 | In Progress | - |
+| 20. Image Attachments | v1.1 | 12/12 | Complete    | 2026-11-30 |
 | 21. Incidents and Retrospectives | v1.1 | 16/16 | In Progress | - |
 | 22. Knowledge Search | v1.1 | 6/6 | In Progress | - |
 | 23. Client Sharing and AI Export | v1.1 | 0/10 | Planned | - |

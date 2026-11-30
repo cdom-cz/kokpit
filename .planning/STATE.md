@@ -2,20 +2,20 @@
 gsd_state_version: "1.0"
 milestone: v1.1
 milestone_name: Knowledge Center
-current_phase: 20
-current_phase_name: Image Attachments
+current_phase: 21
+current_phase_name: Incidents and Retrospectives
 status: verifying
-stopped_at: Phase 19 complete, ready to verify Phase 20
-last_updated: "2026-11-30T10:23:42.746Z"
+stopped_at: Phase 20 complete, ready to verify Phase 21
+last_updated: "2026-11-30T15:25:09.525Z"
 last_activity: 2026-11-30
-last_activity_desc: Phase 19 complete, transitioned to Phase 20
-state_head: aa2a761b1f1ff50e82a5cb22ed839fdd20e761c8
+last_activity_desc: Phase 20 complete, transitioned to Phase 21
+state_head: a78fe38e69343414f92dce27a8f499abccdbb2d4
 progress:
   total_phases: 6
-  completed_phases: 2
-  total_plans: 72
-  completed_plans: 72
-  percent: 33
+  completed_phases: 3
+  total_plans: 73
+  completed_plans: 73
+  percent: 50
 ---
 
 # Project State
@@ -29,18 +29,18 @@ See: .planning/PROJECT.md (updated 2026-11-25)
 
 ## Current Position
 
-Phase: 20 — Image Attachments
-Plan: 11
+Phase: 21 — Incidents and Retrospectives
+Plan: 16
 Status: Phase complete — ready for verification
-Last activity: 2026-11-30 — Phase 19 complete, transitioned to Phase 20
+Last activity: 2026-11-30 — Phase 20 complete, transitioned to Phase 21
 
-Progress: [███░░░░░░░] 33%
+Progress: [█████░░░░░] 50%
 
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 284
+- Total plans completed: 296
 - Average duration: - min
 - Total execution time: 0.0 hours
 
@@ -65,6 +65,7 @@ Progress: [███░░░░░░░] 33%
 | 10 | 41 | - | - |
 | 17.1 | 3 | - | - |
 | 19 | 12 | - | - |
+| 20 | 12 | - | - |
 
 **Recent Trend:**
 - Last 5 plans: -
@@ -990,7 +991,7 @@ Items acknowledged and deferred at milestone close, most recent first:
 ## Session Continuity
 
 Last session: 2026-11-29T10:58:32.099Z
-Stopped at: Phase 19 complete, ready to verify Phase 20
+Stopped at: Phase 20 complete, ready to verify Phase 21
 Resume file: .planning/phases/23-client-sharing-and-ai-export/23-UI-SPEC.md
 
 ## Operator Next Steps

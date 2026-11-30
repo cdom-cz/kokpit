@@ -1,8 +1,8 @@
 ---
 phase: 20-image-attachments
-verified: 2026-11-27T12:00:00Z
-status: human_needed
-score: 3/3 roadmap success criteria verified (code and tests); 11/11 plans' must-haves verified; 2 browser/deploy-only items routed to a human
+verified: 2026-11-30T16:30:00Z
+status: passed
+score: 3/3 roadmap success criteria verified; 12/12 plans' must-haves verified; both former human items passed in 20-UAT.md
 covered_files:
   - ".planning/phases/20-image-attachments/20-01-PLAN.md"
   - ".planning/phases/20-image-attachments/20-01-SUMMARY.md"
@@ -26,6 +26,8 @@ covered_files:
   - ".planning/phases/20-image-attachments/20-10-SUMMARY.md"
   - ".planning/phases/20-image-attachments/20-11-PLAN.md"
   - ".planning/phases/20-image-attachments/20-11-SUMMARY.md"
+  - ".planning/phases/20-image-attachments/20-12-PLAN.md"
+  - ".planning/phases/20-image-attachments/20-12-SUMMARY.md"
   - "app/Domain/Knowledge/Actions/BindArticleImages.php"
   - "app/Domain/Knowledge/Actions/DeleteImageForGood.php"
   - "app/Domain/Knowledge/Actions/PruneImages.php"
@@ -36,24 +38,35 @@ covered_files:
   - "app/Http/Controllers/KnowledgeAttachmentController.php"
   - "database/migrations/2026_11_27_000100_create_knowledge_article_images_tables.php"
   - "resources/js/knowledge-editor.js"
-covered_digest: "v4:sha256:db9cfc7c2d5de8ae670e21a67397716272a735ce4ff50ebb03124d6422f472ef"
+  - "tests/Feature/Knowledge/ImageEditorWiringTest.php"
+covered_digest: "v4:sha256:741bd67fd982cf6b7023f8b6fad19b82b148da9e50ea2539f5146f58e6672f79"
 behavior_unverified: 0
 overrides_applied: 0
-human_verification:
-  - test: "In DDEV after `ddev exec php artisan filament:assets`, open Znalosti, create a new article and: (1) click 'Vložit obrázek' and choose a PNG; (2) paste a screenshot from the clipboard; (3) drop two files at once on the editor, one of them an SVG; (4) paste plain text; (5) switch to Náhled; (6) save, open the version history and compare two versions where one adds a reference; (7) repeat with a file whose name is 120 characters long and with a transparent PNG in dark mode."
-    expected: "(1)-(2) the reference appears at the cursor with the file name selected, the status line shows 'Nahrávám obrázek…' with a spinner while the save button is disabled, then 'Obrázek byl vložen'; the warning callout appears above 'Citlivý článek' and stays; (3) the files upload one after the other, the PNG gets its own line, the SVG shows 'Obrázek nebyl nahrán' with the SVG text and inserts nothing; (4) plain text pastes normally; (5) the preview shows the images inline; (6) the diff row with the reference wraps inside the cell; (7) the long alt text wraps without widening the page and the transparent PNG keeps a visible 1px border in dark mode."
-    why_human: "The repository has no JS test tooling. The toolbar button, clipboard paste, drag and drop, CodeMirror events and Livewire morphs (assumption A4) are observable only in a browser. The server side of every step (upload action, refusals, preview rendering, secret notice flag) is covered by Pest tests that pass."
-  - test: "In the next Zerops deploy rehearsal, read the init-command output of `php artisan kokpit:deploy:verify` on a new container."
-    expected: "The output contains 'Knihovna obrázků GD: v pořádku' and 'všech pět kontrol prošlo'; `sudo apk add` reported no unknown package php85-gd."
-    why_human: "Only a real Zerops container proves the Alpine package name php85-gd (assumption A7) and WebP support in its GD (assumption A1). DDEV GD reports WebP true, which says nothing about the Alpine package. The new fifth readiness check fails the deploy loudly if either assumption is wrong, so the risk is a failed deploy, not a silent defect."
+re_verification:
+  previous_status: human_needed
+  previous_score: 3/3
+  gaps_closed:
+    - "G-20-1 (20-UAT.md): editor image upload sent no request because wireOf() unwrapped the Livewire wire object a second time; closed by plan 20-12 and confirmed by a passing browser re-run (UAT test 1)"
+  gaps_remaining: []
+  regressions: []
 ---
 
 # Phase 20: Image Attachments Verification Report
 
 **Phase Goal:** Admin can put screenshots and other images into an article while no image becomes publicly reachable or carries hidden metadata
-**Verified:** 2026-11-27
-**Status:** human_needed (no gaps; two items that only a browser or a real deploy can confirm)
-**Re-verification:** No, initial verification
+**Verified:** 2026-11-30
+**Status:** passed
+**Re-verification:** Yes. The previous report (status `human_needed`) went stale when `resources/js/knowledge-editor.js` changed through gap-closure plan 20-12 (G-20-1) and its follow-up fix, and its two open human items were later recorded as passed in `20-UAT.md`.
+
+## What changed since the previous report
+
+| Change | Commits | Effect on the Phase 20 goal |
+|--------|---------|------------------------------|
+| UAT test 1 failed on 2026-11-30 (gap G-20-1, severity blocker): the editor showed the generic failed toast and no upload request was sent | `c2c1080c` | The phase goal was not reachable from the editor until this was repaired. The server side was never affected. |
+| Plan 20-12: `wireOf()` returns the object `Livewire.find()` returns, with a capability guard; client-side breaks of the upload chain are reported to the console with a named stage; the store call runs inside a Promise executor so a throw cannot hang the serial queue | `67f4111d`, `0088588c`, `54300cb9`, `45e44488`, merge `272e8886` | Root cause fixed. Two new region-scoped source guards in `ImageEditorWiringTest` (9 tests in the file now). |
+| UAT re-run | `a78fe38e` | `20-UAT.md`: 2 tests, 2 passed, 0 issues, 0 pending; G-20-1 `status: resolved`. |
+
+No other covered implementation file changed after the previous report's last checked state (a `git log` since the start of 2026-11-30 over every covered source path lists only the two 20-12 fix commits above).
 
 ## Goal Achievement
 
@@ -61,70 +74,72 @@ human_verification:
 
 | # | Truth | Status | Evidence |
 |---|-------|--------|----------|
-| 1 | Admin uploads a PNG, JPEG, WebP or GIF from the article editor and sees it inline in the preview and on the view screen; an SVG, a renamed non-image or a file over the cap is rejected with a message | VERIFIED (server side; editor browser behaviour is in human verification) | `ImagePipeline::process()` decides the type by magic bytes (`ImageFormat::sniff`), cross-checks the header (`getimagesizefromstring` type must equal the sniffed one, PNG must start with IHDR), refuses SVG with its own reason (`looksLikeSvg`), anything else as `NotAnImage`, over 10 MiB as `TooLarge`, over 24 MP or more than the memory limit leaves as `TooManyPixels` before decode, animated GIF/APNG/WebP as `Animated`. `HandlesImageUploads::storeImageUpload()` returns the Czech refusal (`knowledge.images.errors.*`) and always deletes the Livewire temp original in `finally`. `KnowledgeArticleResource` lines 419 and 535 and `ViewArticleVersion` line 122 build the `ImageContext` via `ArticleImages::forBody()`, so the preview, view screen and version view render the img. `fileAttachments(false)` keeps Filament's public attachment flow off. Tests: `ImagePipelineTest`, `ImageUploadTest` (SVG, non-image, over-limit, storage failure, Partner 403), `KnowledgeImageScreensTest` (preview of unsaved article, view screen, edit preview, version view, restore). I re-ran `ImagePipelineTest` and `ImageMetadataStripTest`: 56 passed. |
-| 2 | A stored image carries no EXIF (a fictional GPS photo comes back without it) and is served only through an authorised route: a guest, a Partner without access or a stale signed link is refused, and no direct bucket URL appears in the page | VERIFIED | Only GD-encoded output is ever stored (`reencode()` draws onto a fresh canvas; no input byte is copied). `ImageMetadataStripTest` builds a JPEG with a GPS section and Orientation 6 plus a sentinel in every container of every format and asserts the output has no `Exif\0\0`, no GPS section, no orientation tag and no sentinel; it also asserts the visual orientation is preserved. Delivery: `KnowledgeAttachmentController` (route `/admin/knowledge/attachments/{attachment}`, panel auth middleware, `SetNoReferrerPolicy`, own limiter, no `signed` middleware) refuses a Partner 403 before any lookup, 404s unknown/malformed ids, serves a pending image only to its uploader, authorises a bound image through the article policy (archived included), answers 304 only after authorisation, and streams bytes through `Storage::disk()->response()` with `nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`, `Cache-Control: private, max-age=300`, inline disposition and no file name. No `temporaryUrl`/redirect appears in the controller. A guest is redirected to the login (route test), and a session after logout gets the same; with no signature there is no stale signed link to replay. `InternalImageSrcSanitizer::PATTERN` drops any img src other than the internal route path, so no bucket host can enter rendered HTML; `KnowledgeImageScreensTest` asserts no bucket host, presigned query or livewire-tmp path on the view, version view and preview. The s3 disk has no public visibility and the project's bucket is private. I re-ran `KnowledgeAttachmentRouteTest` (with the prune, delete, save and Arch seam tests): 73 passed. |
-| 3 | After an image is removed from an article body, the cleanup job deletes it once no stored version references it, while an image still referenced by an earlier version survives and shows when that version is viewed or restored | VERIFIED | `SaveArticle` calls `BindArticleImages::lockReferenced()` and `bindAndIndex()` in the save transaction (lines 108/126 and 207/223) and writes one reference row per image per version; rows of older versions are never touched. `PruneImages` decides from SQL over the reference table only (`whereDoesntHave('references')`, `whereHas('references')`), never parses Markdown: pending images go after 24 h, an image with no reference gets `orphaned_at`, a stamped image is deleted (object first, then row) more than 7 days later after a recheck under `lockForUpdate`; a reference appearing meanwhile clears the stamp. The reference foreign keys are RESTRICT, so a referenced image cannot be deleted at all. `RedactVersion` deletes the reference rows a redaction removed (line 170), so a fully redacted image becomes collectable. Scheduled daily on one server (`routes/console.php`, `PruneKnowledgeImages`, `#[Idempotent]`). Tests: `PruneKnowledgeImagesTest` (still-referenced image never stamped or deleted, orphan deleted after 7 days, stamp cleared by a new reference, idempotent, schedule), `KnowledgeImageScreensTest` (version view shows the image while an earlier version references it, after restore it shows again, a restored version with a deleted image restores without error and shows alt text), `KnowledgeImageCleanupConcurrencyTest` (real-process race against a save; part of the green full suite). I re-ran the prune and save tests: green. |
+| 1 | Admin uploads a PNG, JPEG, WebP or GIF from the article editor and sees it inline in the preview and on the view screen; an SVG, a renamed non-image or a file over the cap is rejected with a message | VERIFIED | Server: `ImagePipeline::process()` decides the type by magic bytes, refuses SVG with its own reason, anything else as not-an-image, over the size cap, over the pixel and memory budget (header only, before decode) and animated formats; `HandlesImageUploads::storeImageUpload()` returns the Czech refusal and deletes the Livewire temporary original in `finally`; preview, view screen, version view and restore build their `ImageContext` from the article's own images (`ImagePipelineTest`, `ImageUploadTest`, `KnowledgeImageScreensTest` and `ImageEditorWiringTest` were green when the previous report was written, and none of those sources changed since). Editor: the former blocker is fixed. `wireOf()` (lines 214-231 of `resources/js/knowledge-editor.js`) now returns `window.Livewire.find(id)` as is and returns null unless `upload` and `storeImageUpload` are functions; there is no `.$wire` read left (grep: 0 matches). I extracted the real `wireOf()` text and ran it under Node against a Livewire-shaped proxy (accepted), a bare function carrying a `$wire` property (rejected) and null (rejected). `node --check` on the script is clean. The published asset `public/js/app/knowledge-editor.js` is byte-identical to the source. UAT test 1 (button, paste, drop with an SVG, as in the old human item 1) passed in a real browser after the fix, which is the behavioral evidence for the clipboard, drag and drop, CodeMirror and Livewire morph behavior that no test in this repository can exercise. |
+| 2 | A stored image carries no EXIF (a fictional GPS photo comes back without it) and is served only through an authorised route: a guest, a Partner without access or a stale signed link is refused, and no direct bucket URL appears in the page | VERIFIED | Only GD-encoded output is stored (fresh canvas, no input byte copied); `ImageMetadataStripTest` asserts no EXIF, GPS, orientation or sentinel bytes in any format. I re-read `KnowledgeAttachmentController` in full: `viewAny` Gate else 403, UUID shape 404, lowercase lookup 404, a pending image only to its uploader, a bound image only if the article `view` Gate allows (else the same 404), the 304 only after authorisation, bytes through `Storage::disk()->response()` with `nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`, `Cache-Control: private, max-age=300`, inline disposition, no file name. No `temporaryUrl`, redirect or `signed` middleware exists, so there is no signed link that could go stale and nothing opens after logout. The renderer's `InternalImageSrcSanitizer` lets through only the internal route path. `KnowledgeAttachmentRouteTest` and `KnowledgeImageScreensTest` pin the refusals and the absence of a bucket host, presigned query or `livewire-tmp` path in the rendered pages. |
+| 3 | After an image is removed from an article body, the cleanup job deletes it once no stored version references it, while an image still referenced by an earlier version survives and shows when that version is viewed or restored | VERIFIED | `SaveArticle` binds and indexes references per version inside the save transaction (`BindArticleImages`). The reference table's two foreign keys are `ON DELETE RESTRICT` (migration lines 111-112), so a referenced image cannot be deleted at all. `PruneImages` decides from SQL over the reference table only, rechecks under `lockForUpdate` before every delete (lines 107 and 181), and since `01db6f3f` counts refused object deletes in `$failures`, keeps those rows, lets the other images and all four passes carry on, and `PruneKnowledgeImages` throws after all passes when `failures() > 0` (job lines 34-35). `PruneKnowledgeImagesTest`, `SaveArticleImagesTest`, `DeleteImageForGoodTest` and `KnowledgeImageScreensTest` (earlier version shows the image, restore shows it again, restore with a deleted image shows alt text) cover the transitions by name, and `KnowledgeImageCleanupConcurrencyTest` covers the real-process race against a save. |
 
-**Score:** 3/3 roadmap criteria verified in code and tests; 0 behavior-unverified truths (each state-transition truth has a named passing test).
+**Score:** 3/3 roadmap criteria verified. 0 behavior-unverified truths: every state-transition or cleanup truth has a named test, and the editor interaction has a passing UAT run.
 
-### Plan must-haves (all 11 plans)
+### Plan must-haves (all 12 plans)
 
 | Plan | Requirements | Key must-haves checked | Status |
 |------|--------------|------------------------|--------|
-| 20-01 | IMG-02, IMG-03 | Migration: `article_id` NULL = pending; trigger `knowledge_article_images_frozen` raises KP001 on any change except `article_id` (NULL to value) and `orphaned_at`; composite FKs `(version_id, article_id)` and `(image_id, article_id)`, RESTRICT both ways; CHECKs on mime, 1..2400 dimensions, 1 byte..32 MiB, sha256 hex, `orphaned_at` only on a bound image; `down()` refuses while rows exist. Models, morph map, Partner matrix, canary and channel rows present. | VERIFIED |
-| 20-02 | IMG-01, IMG-02 | `ImagePipeline` order of checks, header-only pixel and memory gate, animation structure checks, JPEG orientation applied before the strip, 2400 px downscale, same-format re-encode, local error handler, refusal carries a reason only. | VERIFIED |
-| 20-03 | IMG-02 | `GdCapability` + fifth step `gd` in `DeployVerifyCommand`; `php85-gd` in `zerops.yml`; `"ext-gd": "*"` in `composer.json`. The real-container proof is a human item. | VERIFIED (deploy proof pending, human) |
-| 20-04 | IMG-01, IMG-02 | Renderer takes a per-call `ImageContext` that is reset after the call; unknown/foreign/deleted uuid renders as muted alt text; external image URL stays text; `InternalImageSrcSanitizer` keeps only the route path; Czech copy in `lang/cs/knowledge.php` (`images` block); no page-wide CSP. | VERIFIED |
-| 20-05 | IMG-01, IMG-02 | `StoreArticleImage` stores the object first and the row second (removes the object if the row fails), pending, on the default disk under `knowledge/images/<uuid>.<ext>`; `HandlesImageUploads` deletes the temporary original in `finally`; `ImageNames` sanitises alt text; notice flag only after a success; Partner refused by mount and Gate. | VERIFIED |
-| 20-06 | IMG-03 | `BindArticleImages` locks image rows in id order after the article row, refuses foreign or another user's pending images with the Czech field error on `body`, skips unknown/deleted ones, binds pending ones and indexes per version; `RedactVersion` resyncs references; `KnowledgeSeamTest` pins the reviewed writers of the reference table. | VERIFIED |
-| 20-07 | IMG-02 | Controller and route as described under criterion 2; limiter registered in `AppServiceProvider`; route walk and channel probe know the parameter. | VERIFIED |
-| 20-08 | IMG-01, IMG-02, IMG-03 | Images on preview, view screen, version view and restore (`ArticleImages`); editor wiring (`knowledge-editor.js` 620 lines: button, paste, drop, serial queue, status line) with `data-kokpit-image*` attributes from the resource; secret notice callout above the sensitive toggle; Filament attachment flow and built-in preview off. Script registered via `KnowledgeServiceProvider` (`Js::make('knowledge-editor', ...)`). | VERIFIED (server side) / browser behaviour is a human item |
-| 20-09 | IMG-03 | `PruneImages` four passes with recheck under row lock; `PruneKnowledgeImages` scheduled daily on one server; concurrency test file and worker script present. | VERIFIED |
-| 20-10 | IMG-03 | `DeleteImageForGood`: reason validated by the shared `ReasonText` and dropped, one `image_deleted` activity row with `reason_recorded: true` only, object + image row + all reference rows in one transaction, failures surface as `ArticleWriteFailed` with a SQLSTATE or `storage` only, Partner refused, archived article allowed. | VERIFIED |
-| 20-11 | IMG-02, IMG-03 | `KnowledgeArticleImagesRelationManager` registered in `KnowledgeArticleResource::getRelations()`; Partner matrix declaration present; CONTRIBUTING.md has the "Phase 20 (knowledge images)" hand-over bullet pinned by `RepositoryFilesTest`. | VERIFIED |
+| 20-01 | IMG-02, IMG-03 | Image and reference tables, composite same-article keys, frozen-column trigger, CHECKs, models, morph map, matrix and canary rows | VERIFIED (migration present, RESTRICT keys confirmed in source) |
+| 20-02 | IMG-01, IMG-02 | `ImagePipeline` check order, header-only pixel gate, animation refusal, orientation, downscale, same-format re-encode without metadata | VERIFIED |
+| 20-03 | IMG-02 | `GdCapability`, fifth `gd` step of `kokpit:deploy:verify`, `php85-gd`, `ext-gd` | VERIFIED; the real-container proof (assumptions A1, A7) is UAT test 2, passed |
+| 20-04 | IMG-01, IMG-02 | Per-call `ImageContext`, muted fallback for unknown or foreign ids, `InternalImageSrcSanitizer`, Czech copy | VERIFIED |
+| 20-05 | IMG-01, IMG-02 | `StoreArticleImage` object first then pending row, temporary original deleted, refusals, inert alt text | VERIFIED |
+| 20-06 | IMG-03 | `BindArticleImages` lock order, foreign or other-user pending images refused, deleted images skipped on restore, `RedactVersion` resync, Arch rule on reference writers | VERIFIED |
+| 20-07 | IMG-02 | Authorised delivery route and headers as under criterion 2 (with the Phase 23 Partner share widening) | VERIFIED |
+| 20-08 | IMG-01, IMG-02, IMG-03 | Images on every surface; editor wiring (button, paste, drop, serial queue, status line, secret notice) | VERIFIED; browser behavior proven by UAT test 1 |
+| 20-09 | IMG-03 | Four-pass `PruneImages`, recheck under row lock, daily job on one server, concurrency proof, refused-delete hardening | VERIFIED |
+| 20-10 | IMG-03 | `DeleteImageForGood` with discarded reason and metadata-only history row, object deleted last before commit | VERIFIED |
+| 20-11 | IMG-02, IMG-03 | Obrazky relation manager, Admin-only, matrix row, CONTRIBUTING hand-over (the Phase 20 bullet and the deploy-verify bullet both mention GD) | VERIFIED |
+| 20-12 | IMG-01 (gap G-20-1) | `wireOf()` direct `find()` result with capability guard; single `console.error` call site (`report`) with stage-named `failed()`; store call inside a Promise executor; asset republished; UAT test 1 re-run | VERIFIED (source read, Node check, UAT pass) |
 
 ### Required Artifacts
 
 | Artifact | Status | Details |
 |----------|--------|---------|
-| `database/migrations/2026_11_27_000100_create_knowledge_article_images_tables.php` | VERIFIED | 131 lines, constraints and trigger as above |
-| `app/Domain/Knowledge/Images/*` (pipeline, animation, orientation, capability, names, formats) | VERIFIED | Substantive, used by `StoreArticleImage` and `DeployVerifyCommand` |
-| `app/Domain/Knowledge/Actions/{StoreArticleImage,BindArticleImages,PruneImages,DeleteImageForGood,ReasonText}.php` | VERIFIED | Wired: handler trait, `SaveArticle`, job, relation manager |
-| `app/Http/Controllers/KnowledgeAttachmentController.php` | VERIFIED | Registered in `AdminPanelProvider` and confirmed by `route:list` |
-| `app/Domain/Knowledge/Support/{ImageContext,ImageReferences,InternalImageSrcSanitizer,KnowledgeMarkdown}.php` | VERIFIED | Used by the resource preview, view screen and version view |
-| `app/Filament/RelationManagers/KnowledgeArticleImagesRelationManager.php` | VERIFIED | Registered, Partner matrix row present |
-| `resources/js/knowledge-editor.js` | VERIFIED (static) | Registered as a Filament asset; runtime behaviour is a human item |
-| `routes/console.php` schedule `kokpit-knowledge-image-prune` | VERIFIED | Daily, one server |
+| `database/migrations/2026_11_27_000100_create_knowledge_article_images_tables.php` | VERIFIED | RESTRICT keys and trigger present; unchanged |
+| `app/Domain/Knowledge/Images/ImagePipeline.php` and siblings | VERIFIED | Used by `StoreArticleImage` and `GdCapability` |
+| `app/Domain/Knowledge/Actions/{StoreArticleImage,BindArticleImages,PruneImages,DeleteImageForGood}.php` | VERIFIED | Wired through the upload trait, `SaveArticle`, the job and the relation manager |
+| `app/Domain/Knowledge/Jobs/PruneKnowledgeImages.php` | VERIFIED | Fails visibly after all passes when an object delete was refused |
+| `app/Http/Controllers/KnowledgeAttachmentController.php` | VERIFIED | Read in full; route constant used by `path()` and the sanitiser |
+| `app/Filament/RelationManagers/KnowledgeArticleImagesRelationManager.php` | VERIFIED | Registered, Admin-only |
+| `resources/js/knowledge-editor.js` | VERIFIED | Fixed `wireOf()`, named-stage diagnostics, executor-wrapped store call; published asset identical |
+| `tests/Feature/Knowledge/ImageEditorWiringTest.php` | VERIFIED | 9 tests, including the two region-scoped guards added by 20-12 (lines 189 and 200) |
 
 ### Key Link Verification
 
 | From | To | Status |
 |------|----|--------|
-| Editor script -> `storeImageUpload()` -> `StoreArticleImage` -> `ImagePipeline` -> private disk + pending row | WIRED |
+| Editor script -> `wireOf()` -> `wire.upload('imageUpload', ...)` -> `storeImageUpload()` -> `StoreArticleImage` -> `ImagePipeline` -> private disk and pending row | WIRED (UAT test 1 passed end to end after 20-12) |
 | `SaveArticle` -> `BindArticleImages` (lock, bind, index) inside the save transaction | WIRED |
-| `RedactVersion` / `DeleteImageForGood` -> reference table (reviewed writers, pinned by Arch test) | WIRED |
-| Renderer `kokpit-attachment:<uuid>` -> `ImageContext` -> `KnowledgeAttachmentController::path()` -> sanitiser pattern | WIRED |
-| `PruneKnowledgeImages` job -> `PruneImages` -> reference-table SQL | WIRED |
+| `RedactVersion` / `DeleteImageForGood` -> reference table (the reviewed writers) | WIRED |
+| Renderer reference `kokpit-attachment:<uuid>` -> `ImageContext` -> `KnowledgeAttachmentController::path()` -> sanitiser pattern | WIRED |
+| Controller -> `KnowledgeArticle` view Gate for a bound image | WIRED |
+| `PruneKnowledgeImages` -> `PruneImages::run()` / `failures()` -> reference-table SQL | WIRED |
 | `DeployVerifyCommand` -> `GdCapability` | WIRED |
 
 ### Data-Flow Trace (Level 4)
 
 | Artifact | Data | Source | Real data | Status |
 |----------|------|--------|-----------|--------|
-| Preview / view / version view img | `ImageContext` | `ArticleImages::forBody()` queries `knowledge_article_images` by uuids named in the body, scoped to the article (and the Admin's own pending images in the preview) | Yes | FLOWING |
-| Obrázky table | thumbnail URL, usage badge | image rows and reference table; thumbnail is the application route URL | Yes | FLOWING |
+| Preview, view screen, version view `img` | `ImageContext` | `ArticleImages::forBody()` over `knowledge_article_images` by the uuids in the body | Yes | FLOWING |
+| Obrazky table | thumbnail, usage badge | image rows and the reference table | Yes | FLOWING |
 | Image route | bytes | private disk object of the stored row | Yes | FLOWING |
+| Editor insertion | reference text and file name | `storeImageUpload()` reply | Yes (UAT test 1) | FLOWING |
 
 ### Behavioral Spot-Checks
 
 | Behavior | Command | Result | Status |
 |----------|---------|--------|--------|
-| Pipeline strips EXIF/GPS/sentinel, keeps orientation, refuses SVG/bomb/animated | `ddev exec ... pest tests/Unit/Knowledge/ImageMetadataStripTest.php tests/Unit/Knowledge/ImagePipelineTest.php` | 56 passed, 164 assertions | PASS |
-| Route authorisation, prune, delete-for-good, save indexing, Arch reviewed writers | `ddev exec ... pest KnowledgeAttachmentRouteTest PruneKnowledgeImagesTest DeleteImageForGoodTest SaveArticleImagesTest KnowledgeSeamTest` | 73 passed, 305 assertions | PASS |
-| Route registered | `ddev exec php artisan route:list --path=knowledge/attachments` | `GET admin/knowledge/attachments/{attachment}` present | PASS |
-| DDEV GD supports WebP | `ddev exec php -r 'var_dump(gd_info()["WebP Support"]);'` | `bool(true)` | PASS (DDEV only) |
-
-The full suite (9113 passed, 3 skipped), PHPStan level 8 and Pint were reported green by the caller; I did not re-run them.
+| Editor script is valid JavaScript | `node --check resources/js/knowledge-editor.js` | no output, exit 0 | PASS |
+| `wireOf()` accepts a Livewire-shaped proxy, rejects a bare function and null | Node harness over the real function text | `proxy ok: true`, `bare fn rejected: true`, `null rejected: true` | PASS |
+| Published asset equals the source | `cmp resources/js/knowledge-editor.js public/js/app/knowledge-editor.js` | identical | PASS |
+| No second unwrap left | `grep -n '\.\$wire' resources/js/knowledge-editor.js` | 0 matches | PASS |
+| Database-backed Pest suite | not run here, by the project rule (worktree and migration discipline in `.claude/CLAUDE.md`) | the previous report recorded 173 phase-relevant tests green and the orchestrator's full suite green (7468 passed, 0 failed, 3 skipped); the only source change since is `knowledge-editor.js` plus its source-string test | SKIPPED (stated, not claimed) |
 
 ### Probe Execution
 
@@ -134,44 +149,41 @@ No phase-declared probe scripts. Step skipped.
 
 | Requirement | Source plans | Description | Status | Evidence |
 |-------------|--------------|-------------|--------|----------|
-| IMG-01 | 20-02, 20-04, 20-05, 20-08 | Only images (PNG, JPEG, WebP, GIF) can be attached; SVG is rejected | SATISFIED | Content-based sniff, SVG refusal reason, `ImagePipelineTest`, `ImageUploadTest`; DB CHECK on mime type as backstop |
-| IMG-02 | 20-01, 20-02, 20-03, 20-04, 20-05, 20-07, 20-08, 20-11 | Images stored privately, re-encoded without EXIF, delivered only through an authorised route | SATISFIED (deploy GD proof pending, human) | Pipeline, private default disk, controller, sanitiser, route tests |
-| IMG-03 | 20-01, 20-06, 20-08, 20-09, 20-10, 20-11 | Orphaned images cleaned up, respecting references from stored versions | SATISFIED | Reference table with RESTRICT keys, `PruneImages`, schedule, concurrency test, delete-for-good |
+| IMG-01 | 20-02, 20-04, 20-05, 20-08, 20-12 | Only images (PNG, JPEG, WebP, GIF) can be attached; SVG is rejected | SATISFIED | Content-based sniff and SVG refusal in the pipeline, DB CHECK on mime type as backstop, editor upload works in a browser after 20-12 (UAT test 1) |
+| IMG-02 | 20-01, 20-02, 20-03, 20-04, 20-05, 20-07, 20-08, 20-11 | Images are stored privately, re-encoded without EXIF and delivered only through an authorised route | SATISFIED | Pipeline, private default disk, controller, sanitiser, route tests; GD on the real deploy target proven by UAT test 2 |
+| IMG-03 | 20-01, 20-06, 20-08, 20-09, 20-10, 20-11 | Orphaned images are cleaned up, respecting references from stored versions | SATISFIED | RESTRICT reference keys, `PruneImages` with recheck under lock, schedule, concurrency test, delete-for-good |
 
-All three IDs declared in the PLAN frontmatter (IMG-01, IMG-02, IMG-03) are mapped to Phase 20 in REQUIREMENTS.md and covered; there are no orphaned requirement IDs for this phase.
+The IDs declared in the PLAN frontmatter across the 12 plans are exactly IMG-01, IMG-02 and IMG-03, and all three exist in `.planning/REQUIREMENTS.md` (lines 44-46, traceability rows 137-139, each mapped to Phase 20). The ROADMAP Requirements line for the phase lists the same three. No orphaned requirement ID.
 
 ### Anti-Patterns Found
 
-None blocking. A scan of the phase's source files for `TBD`, `FIXME`, `XXX`, `TODO` and `HACK` found no matches. No stub returns, hardcoded empty props or console-only handlers in the new files.
+None. `TBD`, `FIXME`, `XXX`, `TODO` and `HACK` found no match in the covered implementation files. No stub returns, hardcoded empty props or console-only handlers (the one `console.error` call site in the editor script is the deliberate diagnostic channel of 20-12).
+
+### Human Verification
+
+None pending. The two items of the previous report were run and recorded in `20-UAT.md`:
+
+| Former item | UAT test | Result |
+|-------------|----------|--------|
+| Editor behavior in a real browser (button, paste, drop with an SVG, and so on) | Test 1 | pass, after gap G-20-1 was closed by plan 20-12 |
+| First Zerops deploy rehearsal prints the GD check (`php85-gd`, WebP in GD) | Test 2 | pass |
+
+`20-UAT.md` frontmatter: `status: complete`, total 2, passed 2, issues 0, pending 0. `20-UAT.md` records only the verdict "pass" for each test, not a per-step log; I take the verdict as given and mark it as the single piece of evidence that is not independently reproducible from the repository.
 
 ### Advisory Observations (not gaps)
 
 | # | Observation | Severity |
 |---|-------------|----------|
-| 1 | `.planning/REQUIREMENTS.md` still shows IMG-01..IMG-03 unchecked and "Pending" in the traceability table, and the ROADMAP Phase 20 line is unchecked. Tracking update for the orchestrator after this verification. | Info |
-| 2 | The deploy bullet in `CONTRIBUTING.md` (the "Each deploy pushes the `kokpit` setup once" paragraph) lists the checks of `kokpit:deploy:verify` without the new GD check, although the command now has five. A documentation drift only. | Info |
-| 3 | The image route path `/admin/knowledge/attachments/` is pinned to the panel path `admin` in `InternalImageSrcSanitizer::PATTERN`; a Feature test pins that it equals `KnowledgeAttachmentController::path()`, so a panel path change fails a test instead of silently dropping images. | Info |
-| 4 | `Cache-Control: private, max-age=300` lets a browser keep a copy for up to five minutes after a delete or logout; this is accepted decision D-12 and the server refuses every fresh request. | Info |
-
-### Human Verification Required
-
-#### 1. Editor behaviour in a real browser
-
-**Test:** See the `human_verification` entry 1 in the frontmatter (toolbar button, pasted screenshot, dropped files including an SVG, plain text paste, preview, diff wrap, 120-character name, transparent PNG in dark mode), after `ddev exec php artisan filament:assets`.
-**Expected:** As listed in the frontmatter.
-**Why human:** Clipboard, drag and drop, CodeMirror and Livewire morph behaviour have no JS test tooling in this repository.
-
-#### 2. First Zerops deploy rehearsal
-
-**Test:** Read the `kokpit:deploy:verify` output of the next deploy rehearsal.
-**Expected:** 'Knihovna obrázků GD: v pořádku', 'všech pět kontrol prošlo', and no unknown-package error for `php85-gd`.
-**Why human:** Only a real Alpine container proves the package name (A7) and WebP support in its GD (A1).
+| 1 | Tracking not yet updated: `.planning/ROADMAP.md` still shows `[ ] 20-12-PLAN.md` and `11/12 plans executed` (the working-tree edit adds the 20-12 entry unchecked), and `.planning/REQUIREMENTS.md` still shows IMG-01 to IMG-03 unchecked and "Pending". Orchestrator bookkeeping once this report is accepted. | Info |
+| 2 | The 20-07 plan text and its summary still say a Partner is refused 403 before any lookup; since Phase 23 a Partner with a client reaches the scoped lookup and gets the same 404 for every image it may not open. Code and controller doc comment are correct and tested; only old plan prose drifted. | Info |
+| 3 | The ImageEditorWiringTest guards are source-string assertions (the repository has no JS test runner). They pin the shape that caused G-20-1, but a future Livewire change in what `find()` returns would again be caught only by a browser run or a console message, which the new diagnostics make visible. | Info |
+| 4 | `Cache-Control: private, max-age=300` lets a browser keep a copy for up to five minutes after a delete or logout; accepted decision D-12, the server refuses every fresh request. | Info |
 
 ### Gaps Summary
 
-No gaps. Every ROADMAP success criterion and every plan must-have is backed by code I read and by passing tests I re-ran in DDEV, and the caller's full-suite, PHPStan and Pint results are green. The status is `human_needed` solely because the editor's browser-only interactions and the first real deploy's GD/package check cannot be proven from the codebase.
+No gaps. Every ROADMAP success criterion and every plan must-have (including 20-12) is backed by source read in this verification, by the checks listed above and by the passed UAT. The G-20-1 blocker is closed with evidence in both code (no second unwrap, capability guard, diagnostics) and behavior (UAT test 1 passed in a browser). The database-backed suite was not re-run from this session by project rule; the last recorded full-suite result is green and the only later source change is the editor script and its string-guard test.
 
 ---
 
-_Verified: 2026-11-27_
+_Verified: 2026-11-30_
 _Verifier: Claude (gsd-verifier)_
