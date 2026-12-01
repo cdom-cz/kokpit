@@ -1,5 +1,5 @@
 ---
-status: diagnosed
+status: complete
 phase: 21-incidents-and-retrospectives
 source: 21-01-SUMMARY.md, 21-02-SUMMARY.md, 21-03-SUMMARY.md, 21-04-SUMMARY.md, 21-05-SUMMARY.md, 21-06-SUMMARY.md, 21-07-SUMMARY.md, 21-08-SUMMARY.md, 21-09-SUMMARY.md, 21-10-SUMMARY.md, 21-11-SUMMARY.md, 21-12-SUMMARY.md, 21-13-SUMMARY.md, 21-14-SUMMARY.md, 21-15-SUMMARY.md, 21-16-SUMMARY.md
 started: 2026-11-30T00:00:00Z
@@ -36,15 +36,14 @@ result: pass
 
 ### 6. Create retrospective from a project (two tabs) and time overview
 expected: On a project press Create retrospective, then press it again in a second tab opened before the first press. Both tabs end on the same single live retrospective (label switches to Open retrospective); the overview block shows worked, billed, unbilled, estimate and difference with no rates or amounts; Refresh updates the computation time.
-result: issue
-reported: "Time overview is not readable in dark mode (figures and labels have too little contrast against the dark card background)."
-severity: major
+result: pass
+note: "Initially reported unreadable in dark mode; fixed inline in da8efcc9 and re-verified by the user."
 
 ## Summary
 
 total: 6
-passed: 5
-issues: 1
+passed: 6
+issues: 0
 pending: 0
 skipped: 0
 blocked: 0
@@ -53,7 +52,9 @@ blocked: 0
 
 - gap_id: G-21-6
   truth: "Retrospective time overview block is readable in both light and dark mode, showing worked, billed, unbilled, estimate and difference"
-  status: failed
+  status: resolved
+  resolved_by: "fast fix, commit da8efcc9 (no gap plan)"
+  resolved_at: 2026-12-01
   reason: "User reported: time overview is not readable in dark mode"
   severity: major
   test: 6
