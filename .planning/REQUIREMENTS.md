@@ -54,19 +54,19 @@
 
 ### Incidents (INC)
 
-- [ ] **INC-01**: Admin can create an incident with metadata (time with timezone, severity, status, affected system)
-- [ ] **INC-02**: An incident records causes (hypothesis, confirmed, ruled out), a timeline, actions taken and follow-ups with due date and status
-- [ ] **INC-03**: An incident has sub-pages (overview, report, changes, runbook, monitoring, tasks) that are hidden from listings but searchable
-- [ ] **INC-04**: Incidents get a number `INC-NNNN` from the existing number sequences
-- [ ] **INC-05**: A follow-up can create a Kokpit task one way
-- [ ] **INC-06**: Only Admin can see incidents
+- [x] **INC-01**: Admin can create an incident with metadata (time with timezone, severity, status, affected system)
+- [x] **INC-02**: An incident records causes (hypothesis, confirmed, ruled out), a timeline, actions taken and follow-ups with due date and status
+- [x] **INC-03**: An incident has sub-pages (overview, report, changes, runbook, monitoring, tasks) that are hidden from listings but searchable
+- [x] **INC-04**: Incidents get a number `INC-NNNN` from the existing number sequences
+- [x] **INC-05**: A follow-up can create a Kokpit task one way
+- [x] **INC-06**: Only Admin can see incidents
 
 ### Retrospectives (RETRO)
 
-- [ ] **RETRO-01**: A project has a Create retrospective button; at most one live retrospective exists per project (the button opens the existing one)
-- [ ] **RETRO-02**: A retrospective has fixed sections: description and output, what went well, what we learned, what to do better
-- [ ] **RETRO-03**: A time overview (worked, billed, unbilled, estimate vs actual) is built from tracked time, visible to Admin only, without rates or prices, kept out of the Markdown body, with a Refresh action
-- [ ] **RETRO-04**: Only Admin can see retrospectives
+- [x] **RETRO-01**: A project has a Create retrospective button; at most one live retrospective exists per project (the button opens the existing one)
+- [x] **RETRO-02**: A retrospective has fixed sections: description and output, what went well, what we learned, what to do better
+- [x] **RETRO-03**: A time overview (worked, billed, unbilled, estimate vs actual) is built from tracked time, visible to Admin only, without rates or prices, kept out of the Markdown body, with a Refresh action
+- [x] **RETRO-04**: Only Admin can see retrospectives
 
 ### Client sharing (SHARE)
 
@@ -77,7 +77,7 @@
 
 ### Navigation and AI (NAV, AI)
 
-- [ ] **NAV-01**: The left menu has a Knowledge group with General knowledge, Incidents and Retrospectives
+- [x] **NAV-01**: The left menu has a Knowledge group with General knowledge, Incidents and Retrospectives
 - [ ] **AI-01**: Every article has a canonical AI-readable export (YAML front matter plus the original Markdown)
 - [ ] **AI-02**: A Copy as Markdown for AI action exists
 
@@ -141,21 +141,21 @@ Which phases cover which requirements. Updated during roadmap creation.
 | SRCH-02 | Phase 22 | Pending |
 | SRCH-03 | Phase 22 | Pending |
 | SRCH-04 | Phase 22 | Pending |
-| INC-01 | Phase 21 | Pending |
-| INC-02 | Phase 21 | Pending |
-| INC-03 | Phase 21 | Pending |
-| INC-04 | Phase 21 | Pending |
-| INC-05 | Phase 21 | Pending |
-| INC-06 | Phase 21 | Pending |
-| RETRO-01 | Phase 21 | Pending |
-| RETRO-02 | Phase 21 | Pending |
-| RETRO-03 | Phase 21 | Pending |
-| RETRO-04 | Phase 21 | Pending |
+| INC-01 | Phase 21 | Complete |
+| INC-02 | Phase 21 | Complete |
+| INC-03 | Phase 21 | Complete |
+| INC-04 | Phase 21 | Complete |
+| INC-05 | Phase 21 | Complete |
+| INC-06 | Phase 21 | Complete |
+| RETRO-01 | Phase 21 | Complete |
+| RETRO-02 | Phase 21 | Complete |
+| RETRO-03 | Phase 21 | Complete |
+| RETRO-04 | Phase 21 | Complete |
 | SHARE-01 | Phase 23 | Pending |
 | SHARE-02 | Phase 23 | Pending |
 | SHARE-03 | Phase 23 | Pending |
 | SHARE-04 | Phase 23 | Pending |
-| NAV-01 | Phase 21 | Pending |
+| NAV-01 | Phase 21 | Complete |
 | AI-01 | Phase 23 | Pending |
 | AI-02 | Phase 23 | Pending |
 

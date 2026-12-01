@@ -50,7 +50,7 @@ The milestone is built schema and write seam first, guard before content, sharin
 - [x] **Phase 18: Knowledge Articles and Secret Guard** - Markdown articles with separate view and edit screens, a hardened renderer, server preview, archive, optimistic locking, immutable versions and a secret guard on every save (completed 2026-11-30)
 - [x] **Phase 19: Folders, Tags and Version History** - Folder tree, knowledge tags, client and project links with Knowledge tabs, and version history with view, diff, restore and redaction (completed 2026-11-30)
 - [x] **Phase 20: Image Attachments** - Image-only uploads on private storage, re-encoded without EXIF, served through an authorised route, with orphan cleanup that respects stored versions (completed 2026-11-30)
-- [ ] **Phase 21: Incidents and Retrospectives** - Numbered incident hubs with causes, timeline, follow-ups and hidden sub-pages, and one fixed-format retrospective per project with an Admin-only time overview
+- [x] **Phase 21: Incidents and Retrospectives** - Numbered incident hubs with causes, timeline, follow-ups and hidden sub-pages, and one fixed-format retrospective per project with an Admin-only time overview (completed 2026-12-01)
 - [ ] **Phase 22: Knowledge Search** - Dedicated diacritics-insensitive full-text search with ranking, safe snippets, filters and the viewer's visibility rules
 - [ ] **Phase 23: Client Sharing and AI Export** - Per-article client sharing, read-only Partner view proven by the Partner audit, and the canonical AI-readable export with Copy as Markdown for AI
 
@@ -201,7 +201,7 @@ Plans:
   3. Admin adds overview, report, changes, runbook, monitoring and tasks sub-pages to an incident; they open from the hub but never appear in the article or incident lists
   4. The Create retrospective button on a project opens a new retrospective with the four fixed sections (description and output, what went well, what we learned, what to do better); pressing it again, even from two tabs at once, opens the same live retrospective instead of creating a second one
   5. The retrospective shows a time overview (worked, billed, unbilled, estimate vs actual) built from tracked time with a Refresh action, without rates, prices or amounts and with none of it in the Markdown body; a Partner, even of the project's own client, sees no incident, sub-page, retrospective or time overview anywhere
-**Plans:** 16/16 plans executed (5 waves; every migration, Pest and PHPStan run happens through DDEV after the merge of its wave into the HEAD branch, one process at a time; after the wave 1 merge run `ddev exec php artisan migrate` and `ddev exec php artisan filament:assets` first)
+**Plans:** 16/16 plans complete (5 waves; every migration, Pest and PHPStan run happens through DDEV after the merge of its wave into the HEAD branch, one process at a time; after the wave 1 merge run `ddev exec php artisan migrate` and `ddev exec php artisan filament:assets` first)
 
 Plans:
 **Wave 1**
@@ -305,7 +305,7 @@ Phases execute in numeric order: 18 → 19 → 20 → 21 → 22 → 23
 | 18. Knowledge Articles and Secret Guard | v1.1 | 17/17 | Complete    | 2026-11-30 |
 | 19. Folders, Tags and Version History | v1.1 | 12/12 | Complete    | 2026-11-30 |
 | 20. Image Attachments | v1.1 | 12/12 | Complete    | 2026-11-30 |
-| 21. Incidents and Retrospectives | v1.1 | 16/16 | In Progress | - |
+| 21. Incidents and Retrospectives | v1.1 | 16/16 | Complete    | 2026-12-01 |
 | 22. Knowledge Search | v1.1 | 6/6 | In Progress | - |
 | 23. Client Sharing and AI Export | v1.1 | 0/10 | Planned | - |
 

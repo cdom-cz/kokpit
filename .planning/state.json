@@ -21,7 +21,7 @@
     {
       "number": "21",
       "name": "Incidents and Retrospectives",
-      "status": "in_progress"
+      "status": "complete"
     },
     {
       "number": "22",
@@ -37,7 +37,7 @@
   "next": {
     "command": "/gsd-progress --next",
     "label": "Advance to the next step (verify)",
-    "reason": "Phase 4 of 6 · 50% · ready to verify"
+    "reason": "Phase 5 of 6 · 67% · ready to verify"
   },
-  "updated_at": "2026-11-30T15:25:09.563Z"
+  "updated_at": "2026-12-01T09:03:33.102Z"
 }
