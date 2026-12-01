@@ -47,10 +47,10 @@
 
 ### Search (SRCH)
 
-- [ ] **SRCH-01**: A dedicated knowledge search page exists, separate from the Filament global search
-- [ ] **SRCH-02**: Search ignores diacritics and case, supports prefix matching and ranks titles above body text
-- [ ] **SRCH-03**: Results show snippets and filters (kind, tag, folder, client, project) and respect the viewer's visibility
-- [ ] **SRCH-04**: Search also finds incident sub-pages and the content of code, paths and commands
+- [x] **SRCH-01**: A dedicated knowledge search page exists, separate from the Filament global search
+- [x] **SRCH-02**: Search ignores diacritics and case, supports prefix matching and ranks titles above body text
+- [x] **SRCH-03**: Results show snippets and filters (kind, tag, folder, client, project) and respect the viewer's visibility
+- [x] **SRCH-04**: Search also finds incident sub-pages and the content of code, paths and commands
 
 ### Incidents (INC)
 
@@ -137,10 +137,10 @@ Which phases cover which requirements. Updated during roadmap creation.
 | IMG-01 | Phase 20 | Complete |
 | IMG-02 | Phase 20 | Complete |
 | IMG-03 | Phase 20 | Complete |
-| SRCH-01 | Phase 22 | Pending |
-| SRCH-02 | Phase 22 | Pending |
-| SRCH-03 | Phase 22 | Pending |
-| SRCH-04 | Phase 22 | Pending |
+| SRCH-01 | Phase 22 | Complete |
+| SRCH-02 | Phase 22 | Complete |
+| SRCH-03 | Phase 22 | Complete |
+| SRCH-04 | Phase 22 | Complete |
 | INC-01 | Phase 21 | Complete |
 | INC-02 | Phase 21 | Complete |
 | INC-03 | Phase 21 | Complete |

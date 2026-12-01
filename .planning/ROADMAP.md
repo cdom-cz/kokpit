@@ -51,7 +51,7 @@ The milestone is built schema and write seam first, guard before content, sharin
 - [x] **Phase 19: Folders, Tags and Version History** - Folder tree, knowledge tags, client and project links with Knowledge tabs, and version history with view, diff, restore and redaction (completed 2026-11-30)
 - [x] **Phase 20: Image Attachments** - Image-only uploads on private storage, re-encoded without EXIF, served through an authorised route, with orphan cleanup that respects stored versions (completed 2026-11-30)
 - [x] **Phase 21: Incidents and Retrospectives** - Numbered incident hubs with causes, timeline, follow-ups and hidden sub-pages, and one fixed-format retrospective per project with an Admin-only time overview (completed 2026-12-01)
-- [ ] **Phase 22: Knowledge Search** - Dedicated diacritics-insensitive full-text search with ranking, safe snippets, filters and the viewer's visibility rules
+- [x] **Phase 22: Knowledge Search** - Dedicated diacritics-insensitive full-text search with ranking, safe snippets, filters and the viewer's visibility rules (completed 2026-12-01)
 - [ ] **Phase 23: Client Sharing and AI Export** - Per-article client sharing, read-only Partner view proven by the Partner audit, and the canonical AI-readable export with Copy as Markdown for AI
 
 **Mapping notes** (how the 45 v1.1 requirements were assigned, each to exactly one phase):
@@ -241,7 +241,7 @@ Plans:
   3. Results show highlighted snippets in which any markup from the article body appears escaped, never rendered, and the list can be filtered by kind, tag, folder, client and project
   4. Search finds incident sub-pages (which still stay out of every list) and text inside code blocks, file paths and shell commands, such as a fictional `/Users/example/` path segment or a command-line flag
   5. Results follow the viewer's visibility, proven with canary articles: no account gets a result, title or snippet from an article it cannot open, and the search page is declared in the Partner permission matrix
-**Plans:** 6/6 plans executed (5 waves; every migration, Pest and PHPStan run happens through DDEV after the merge of its wave into the HEAD branch, one process at a time; after the wave 1 and wave 2 merges run `ddev exec php artisan migrate` first, after the wave 3 merge `ddev exec php artisan filament:assets`)
+**Plans:** 6/6 plans complete (5 waves; every migration, Pest and PHPStan run happens through DDEV after the merge of its wave into the HEAD branch, one process at a time; after the wave 1 and wave 2 merges run `ddev exec php artisan migrate` first, after the wave 3 merge `ddev exec php artisan filament:assets`)
 
 Plans:
 **Wave 1**
@@ -306,7 +306,7 @@ Phases execute in numeric order: 18 → 19 → 20 → 21 → 22 → 23
 | 19. Folders, Tags and Version History | v1.1 | 12/12 | Complete    | 2026-11-30 |
 | 20. Image Attachments | v1.1 | 12/12 | Complete    | 2026-11-30 |
 | 21. Incidents and Retrospectives | v1.1 | 16/16 | Complete    | 2026-12-01 |
-| 22. Knowledge Search | v1.1 | 6/6 | In Progress | - |
+| 22. Knowledge Search | v1.1 | 6/6 | Complete    | 2026-12-01 |
 | 23. Client Sharing and AI Export | v1.1 | 0/10 | Planned | - |
 
 v1 phases (1-17.1) are complete; their progress is in [milestones/v1-ROADMAP.md](milestones/v1-ROADMAP.md).
