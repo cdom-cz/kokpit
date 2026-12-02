@@ -6,10 +6,10 @@ current_phase: 24
 current_phase_name: Knowledge Center MCP Server
 status: executing
 stopped_at: Phase 24 context gathered
-last_updated: "2026-12-02T08:46:38.610Z"
+last_updated: "2026-12-02T16:03:56.650Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 24 execution started
-state_head: 8529ea9b929a4265fbcc82d0f9e18c071941e9bb
+state_head: 620bd998f752f1bc5d61d3d2b9e80d0a523d5fed
 progress:
   total_phases: 7
   completed_phases: 5
@@ -32,7 +32,7 @@ See: .planning/PROJECT.md (updated 2026-11-25)
 Phase: 24 (Knowledge Center MCP Server) — EXECUTING
 Plan: 1 of 10
 Status: Executing Phase 24
-Last activity: 2026-12-02 — Phase 24 execution started
+Last activity: 2026-12-02 - Completed quick task 261202-new: MCP review warnings WR-01 and WR-03 (tests pending after merge)
 
 Progress: [███████░░░] 71%
 
@@ -954,6 +954,7 @@ Housekeeping: `.planning/codebase/` was committed before hygiene tooling and is 
 | 6 | Fix contact birth year rejected as integral float; birthday fieldset spans full width | 2026-11-12 | 57d9325 | — |
 | 261202-7zq | Show only unfinished projects in the default filter of the admin projects list | 2026-12-02 | e82c017d | [261202-7zq-show-only-unfinished-projects-in-the-def](./quick/261202-7zq-show-only-unfinished-projects-in-the-def/) |
 | 261202-7yg | Link task detail to its project and show project/task codes in breadcrumbs | 2026-12-02 | f4d3ac80 | [261202-7yg-from-the-task-detail-link-through-to-the](./quick/261202-7yg-from-the-task-detail-link-through-to-the/) |
+| 261202-new | MCP review WR-01/WR-03: nullable update_task schema fields, link targets and list numbers in task description reads | 2026-12-02 | 620bd998 | [261202-new-fix-mcp-review-warnings-nullable-task-up](./quick/261202-new-fix-mcp-review-warnings-nullable-task-up/) |
 
 ### Roadmap Evolution
 
