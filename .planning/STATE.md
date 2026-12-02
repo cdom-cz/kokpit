@@ -6,10 +6,10 @@ current_phase: 24
 current_phase_name: Knowledge Center MCP Server
 status: executing
 stopped_at: Phase 24 context gathered
-last_updated: "2026-12-02T16:03:56.650Z"
+last_updated: "2026-12-02T16:48:06.141Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 24 execution started
-state_head: 620bd998f752f1bc5d61d3d2b9e80d0a523d5fed
+state_head: ab1056529a0ea58ebfe83eb333c333c3c4e9e891
 progress:
   total_phases: 7
   completed_phases: 5
@@ -955,6 +955,7 @@ Housekeeping: `.planning/codebase/` was committed before hygiene tooling and is 
 | 261202-7zq | Show only unfinished projects in the default filter of the admin projects list | 2026-12-02 | e82c017d | [261202-7zq-show-only-unfinished-projects-in-the-def](./quick/261202-7zq-show-only-unfinished-projects-in-the-def/) |
 | 261202-7yg | Link task detail to its project and show project/task codes in breadcrumbs | 2026-12-02 | f4d3ac80 | [261202-7yg-from-the-task-detail-link-through-to-the](./quick/261202-7yg-from-the-task-detail-link-through-to-the/) |
 | 261202-new | MCP review WR-01/WR-03: nullable update_task schema fields, link targets and list numbers in task description reads | 2026-12-02 | 620bd998 | [261202-new-fix-mcp-review-warnings-nullable-task-up](./quick/261202-new-fix-mcp-review-warnings-nullable-task-up/) |
+| 12 | MCP review WR-02: get_task marks a non-empty task description as untrusted data (description_notice) | 2026-12-02 | ab105652 | — |
 
 ### Roadmap Evolution
 
