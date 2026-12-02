@@ -6,6 +6,9 @@ namespace App\Mcp\Support;
 
 use App\Domain\Knowledge\Actions\ArticleClassification;
 use App\Domain\Knowledge\Actions\ArticleInput;
+use App\Domain\Knowledge\Models\KnowledgeArticle;
+use App\Domain\Shared\Models\Tag;
+use App\Domain\Shared\Tags\TagType;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 
 /**
@@ -84,6 +87,133 @@ final class ArticleWriteInput
             'tags.*' => ['string'],
             'mark_sensitive' => ['nullable', 'boolean'],
         ];
+    }
+
+    /**
+     * The JSON schema of update_article, for the AI client; every description is English. A field that is omitted keeps
+     * its stored value; for the three links and the tags, null or an empty list clears.
+     *
+     * @return array<string, mixed>
+     */
+    public static function updateSchema(JsonSchema $schema): array
+    {
+        return [
+            'article_id' => $schema->string()
+                ->format('uuid')
+                ->description('The UUID of the article to change, as returned by get_article, search_knowledge or list_recent.')
+                ->required(),
+            'base_version' => $schema->integer()
+                ->min(1)
+                ->description('The version returned by get_article. A newer stored version refuses the change: read the article again and retry.')
+                ->required(),
+            'base_redaction_no' => $schema->integer()
+                ->min(0)
+                ->description('The redaction_no returned by get_article. A redaction of the current version since then refuses the change.')
+                ->required(),
+            'title' => $schema->string()
+                ->description('The new title, 1 to 200 characters. Omit to keep the title.'),
+            'body' => $schema->string()
+                ->description('The new article text as Markdown, replacing the whole text. Omit to keep it. Not accepted for a retrospective (use sections). A text that looks like a secret (a key, a token, a password) is refused.'),
+            'sections' => $schema->object([
+                'description' => $schema->string()->description('The section "Popis a výstup".'),
+                'went_well' => $schema->string()->description('The section "Co se povedlo".'),
+                'learned' => $schema->string()->description('The section "Co jsme se naučili".'),
+                'do_better' => $schema->string()->description('The section "Co udělat lépe".'),
+            ])->description('Only for a retrospective: the sections to replace; an omitted section keeps its text.'),
+            'folder_id' => $schema->string()
+                ->format('uuid')
+                ->nullable()
+                ->description('General articles only: the UUID of the knowledge folder; null removes the folder, omit keeps it.'),
+            'client_id' => $schema->string()
+                ->format('uuid')
+                ->nullable()
+                ->description('General articles and incidents only: the UUID of the client; null removes the client, omit keeps it.'),
+            'project_id' => $schema->string()
+                ->format('uuid')
+                ->nullable()
+                ->description('General articles and incidents only: the UUID of a project of the client; null removes the project, omit keeps it.'),
+            'tags' => $schema->array()
+                ->items($schema->string()->max(ArticleClassification::MAX_TAG_LENGTH))
+                ->max(ArticleClassification::MAX_TAGS)
+                ->nullable()
+                ->description('General articles and incidents only: the complete list of knowledge tag names, at most 20 of at most 40 characters; an empty list removes all tags, omit keeps them. A name equal to an existing tag ignoring case and accents uses that tag.'),
+            'mark_sensitive' => $schema->boolean()
+                ->description('true marks the article sensitive and hides it from this server; there is no way to clear the mark here.'),
+        ];
+    }
+
+    /**
+     * The validation rules of update_article.
+     *
+     * @return array<string, list<string>>
+     */
+    public static function updateRules(): array
+    {
+        return [
+            'article_id' => ['required', 'string'],
+            'base_version' => ['required', 'integer', 'min:1'],
+            'base_redaction_no' => ['required', 'integer', 'min:0'],
+            'title' => ['nullable', 'string'],
+            'body' => ['nullable', 'string'],
+            'sections' => ['nullable', 'array'],
+            'sections.description' => ['nullable', 'string'],
+            'sections.went_well' => ['nullable', 'string'],
+            'sections.learned' => ['nullable', 'string'],
+            'sections.do_better' => ['nullable', 'string'],
+            'folder_id' => ['nullable', 'string'],
+            'client_id' => ['nullable', 'string'],
+            'project_id' => ['nullable', 'string'],
+            'tags' => ['nullable', 'array', 'max:'.ArticleClassification::MAX_TAGS],
+            'tags.*' => ['string'],
+            'mark_sensitive' => ['nullable', 'boolean'],
+        ];
+    }
+
+    /**
+     * The input of an update of the stored article, from arguments validated with {@see self::updateRules()}. An
+     * omitted field keeps the stored value; the manual clear of the sensitive flag is always false and the share flag is
+     * never named (D-11). The classification is null (SaveArticle keeps the stored one) unless a link or the tags are
+     * given.
+     *
+     * @param  array<string, mixed>  $validated
+     */
+    public static function forUpdate(KnowledgeArticle $stored, array $validated): ArticleInput
+    {
+        $title = $validated['title'] ?? $stored->title;
+        $body = $validated['body'] ?? $stored->body_md;
+
+        return ArticleInput::from(
+            $title,
+            $body,
+            filter_var($validated['mark_sensitive'] ?? false, FILTER_VALIDATE_BOOLEAN),
+            false,
+            self::classificationForUpdate($stored, $validated),
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     */
+    private static function classificationForUpdate(KnowledgeArticle $stored, array $validated): ?ArticleClassification
+    {
+        $keys = ['folder_id', 'client_id', 'project_id', 'tags'];
+
+        if (array_intersect($keys, array_keys($validated)) === []) {
+            return null;
+        }
+
+        $given = $validated['tags'] ?? null;
+
+        $tags = is_array($given)
+            ? array_values(array_filter($given, is_string(...)))
+            : $stored->tagsWithType(TagType::Knowledge->value)->map(static fn (Tag $tag): string => (string) $tag->name)->values()->all();
+
+        return ArticleClassification::from(
+            array_key_exists('folder_id', $validated) ? $validated['folder_id'] : $stored->folder_id,
+            array_key_exists('client_id', $validated) ? $validated['client_id'] : $stored->client_id,
+            array_key_exists('project_id', $validated) ? $validated['project_id'] : $stored->project_id,
+            $tags,
+        );
     }
 
     /**
