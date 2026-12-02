@@ -357,10 +357,10 @@ final class ArticleWriteInput
             return null;
         }
 
-        $given = $validated['tags'] ?? null;
-
-        $tags = is_array($given)
-            ? CreateKnowledgeTag::canonicalNames(array_values(array_filter($given, is_string(...))))
+        // A present tags key decides: a list gives its names and null the empty list, as the three links clear on null;
+        // an absent key keeps the stored tags (D-26, PD-24-10).
+        $tags = array_key_exists('tags', $validated)
+            ? CreateKnowledgeTag::canonicalNames(is_array($validated['tags']) ? array_values(array_filter($validated['tags'], is_string(...))) : [])
             : $stored->tagsWithType(TagType::Knowledge->value)->map(static fn (Model $tag): string => (string) $tag->getAttribute('name'))->values()->all();
 
         return ArticleClassification::from(

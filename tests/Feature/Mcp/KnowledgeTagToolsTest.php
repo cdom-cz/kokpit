@@ -222,3 +222,41 @@ it('changes the tags of an incident hub and hides create_tag from a knowledge:re
         ->and(McpHttp::isError($call))->toBeTrue()
         ->and(knowledgeTagToolsTypeNames('knowledge'))->toBe(['výpadek']);
 });
+
+it('removes every tag of a general article when update_article gets tags null, without a new version and with folder and client kept', function (): void {
+    [, $token] = knowledgeTagToolsToken();
+    $client = ApiFixtures::client();
+    $folder = KnowledgeFixtures::folder();
+    $article = KnowledgeFixtures::taggedArticle(['Ukázka', 'Postup'], [
+        'title' => 'Ukázkový postup',
+        'body_md' => knowledgeTagToolsBody('Původní text.'),
+        'folder_id' => $folder->getKey(),
+        'client_id' => $client->getKey(),
+    ]);
+    $id = (string) $article->getKey();
+    $before = knowledgeTagToolsStored($id);
+
+    $response = McpHttp::call($token, 'update_article', ['article_id' => $id, 'base_version' => 1, 'base_redaction_no' => 0, 'tags' => null]);
+    $after = knowledgeTagToolsStored($id);
+
+    expect(McpHttp::isError($response))->toBeFalse()
+        ->and(McpHttp::structured($response)['outcome'])->toBe('classification_changed')
+        ->and(McpHttp::structured($response)['version'])->toBe(1)
+        ->and(knowledgeTagToolsArticleTags($id))->toBe([])
+        ->and($after->folder_id)->toBe($before->folder_id)
+        ->and($after->client_id)->toBe($before->client_id)
+        ->and($after->version_no)->toBe(1)
+        ->and($after->edited_at?->format('Y-m-d H:i:s.u'))->toBe($before->edited_at?->format('Y-m-d H:i:s.u'));
+});
+
+it('keeps the tags of a general article when update_article omits the tags key', function (): void {
+    [, $token] = knowledgeTagToolsToken();
+    $article = KnowledgeFixtures::taggedArticle(['Ukázka', 'Postup'], ['title' => 'Ukázkový postup', 'body_md' => knowledgeTagToolsBody('Původní text.')]);
+    $id = (string) $article->getKey();
+
+    $response = McpHttp::call($token, 'update_article', ['article_id' => $id, 'base_version' => 1, 'base_redaction_no' => 0, 'title' => 'Změněný název']);
+
+    expect(McpHttp::isError($response))->toBeFalse()
+        ->and(knowledgeTagToolsStored($id)->title)->toBe('Změněný název')
+        ->and(knowledgeTagToolsArticleTags($id))->toBe(['Postup', 'Ukázka']);
+});
