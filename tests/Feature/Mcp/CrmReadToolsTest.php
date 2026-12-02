@@ -7,6 +7,7 @@ use App\Domain\Identity\ApiAbility;
 use App\Domain\Projects\Models\Project;
 use App\Domain\Shared\Auth\PartnerContext;
 use App\Domain\Shared\Money\Money;
+use App\Domain\Tasks\Models\Task;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -298,4 +299,184 @@ it('never lets a company number, an invoice address or a rate of a client reach 
             ->and($text)->not->toContain('rate')
             ->and($text)->not->toContain('email');
     }
+});
+
+/**
+ * Three selectable tasks: two in the first project and one in the second.
+ *
+ * @return array{projects: array{0: Project, 1: Project}, tasks: array{0: Task, 1: Task, 2: Task}}
+ */
+function crmReadToolsTasks(): array
+{
+    $client = ApiFixtures::client();
+    $first = ApiFixtures::project($client, 'ALPHA');
+    $second = ApiFixtures::project($client, 'BRAVO');
+
+    return [
+        'projects' => [$first, $second],
+        'tasks' => [
+            ApiFixtures::task($first),
+            ApiFixtures::task($first),
+            ApiFixtures::task($second),
+        ],
+    ];
+}
+
+it('lists the tasks with exactly the REST keys and in the REST order', function (): void {
+    $tokens = crmReadToolsTokens();
+    crmReadToolsTasks();
+
+    $items = crmReadToolsItems($tokens['mcp'], 'list_tasks');
+
+    expect($items)->toBe(crmReadToolsRest($tokens['rest'], '/api/v1/tasks'))
+        ->and($items)->toHaveCount(3)
+        ->and(array_keys($items[0]))->toBe(['id', 'project_id', 'reference', 'title', 'status', 'priority']);
+});
+
+it('lists only the tasks of the project given by its key or uuid and nothing for an unknown key', function (): void {
+    $tokens = crmReadToolsTokens();
+    $fixture = crmReadToolsTasks();
+    [$first, $second] = $fixture['tasks'];
+
+    $byKey = crmReadToolsItems($tokens['mcp'], 'list_tasks', ['project' => 'BRAVO']);
+    $byId = crmReadToolsItems($tokens['mcp'], 'list_tasks', ['project' => $fixture['projects'][0]->id]);
+
+    expect(crmReadToolsIds($byKey))->toBe([$fixture['tasks'][2]->id])
+        ->and($byKey)->toBe(crmReadToolsRest($tokens['rest'], '/api/v1/tasks?filter[project]=BRAVO'))
+        ->and(crmReadToolsIds($byId))->toEqualCanonicalizing([$first->id, $second->id])
+        ->and(crmReadToolsItems($tokens['mcp'], 'list_tasks', ['project' => 'NOPE']))->toBe([])
+        ->and(crmReadToolsItems($tokens['mcp'], 'list_tasks', ['project' => 'not a key']))->toBe([]);
+});
+
+it('filters tasks by status and by a title typed without diacritics and refuses an invalid status', function (): void {
+    $tokens = crmReadToolsTokens();
+    [$open, $done, $other] = crmReadToolsTasks()['tasks'];
+
+    DB::table('tasks')->where('id', $done->id)->update(['status' => 'done']);
+    DB::table('tasks')->where('id', $other->id)->update(['title' => 'Příliš žluťoučký úkol']);
+
+    $invalid = McpHttp::call($tokens['mcp'], 'list_tasks', ['status' => 'nonsense']);
+
+    expect(crmReadToolsIds(crmReadToolsItems($tokens['mcp'], 'list_tasks', ['status' => 'done'])))->toBe([$done->id])
+        ->and(crmReadToolsIds(crmReadToolsItems($tokens['mcp'], 'list_tasks', ['name' => 'prilis zlutoucky'])))->toBe([$other->id])
+        ->and(crmReadToolsIds(crmReadToolsItems($tokens['mcp'], 'list_tasks', ['status' => 'planned'])))->toEqualCanonicalizing([$open->id, $other->id])
+        ->and(McpHttp::isError($invalid))->toBeTrue()
+        ->and(McpHttp::errorText($invalid))->toContain('status');
+});
+
+it('reads one task by its reference and by its uuid exactly as the REST lookup returns it', function (): void {
+    $tokens = crmReadToolsTokens();
+    $task = crmReadToolsTasks()['tasks'][2];
+
+    $byReference = McpHttp::call($tokens['mcp'], 'get_task', ['task' => $task->reference]);
+    $byId = McpHttp::call($tokens['mcp'], 'get_task', ['task' => $task->id]);
+
+    $byReference->assertOk();
+    $byId->assertOk();
+
+    expect(McpHttp::isError($byReference))->toBeFalse()
+        ->and(McpHttp::structured($byReference))->toBe(crmReadToolsRest($tokens['rest'], '/api/v1/tasks/'.$task->reference))
+        ->and(McpHttp::structured($byId))->toBe(crmReadToolsRest($tokens['rest'], '/api/v1/tasks/'.$task->id))
+        ->and(McpHttp::structured($byReference)['reference'])->toBe('BRAVO-1');
+});
+
+it('answers not found for an archived task, a task of an archived project, an unknown reference and KEY-0', function (): void {
+    $tokens = crmReadToolsTokens();
+    $fixture = crmReadToolsTasks();
+    $archivedTask = $fixture['tasks'][0];
+    $orphaned = $fixture['tasks'][2];
+
+    crmReadToolsArchive($archivedTask);
+    crmReadToolsArchive($fixture['projects'][1]);
+
+    expect(crmReadToolsIds(crmReadToolsItems($tokens['mcp'], 'list_tasks')))->toBe([$fixture['tasks'][1]->id]);
+
+    foreach ([$archivedTask->reference, $archivedTask->id, $orphaned->reference, $orphaned->id, 'ALPHA-999', 'ALPHA-0', 'alpha-1', (string) Str::uuid()] as $reference) {
+        $response = McpHttp::call($tokens['mcp'], 'get_task', ['task' => $reference]);
+
+        expect(McpHttp::isError($response))->toBeTrue()
+            ->and(McpHttp::errorText($response))->toBe(crmReadToolsNotFound());
+    }
+});
+
+it('never lets a description or a date of a task or a project reach the answer', function (): void {
+    $tokens = crmReadToolsTokens();
+    $fixture = crmReadToolsTasks();
+    $task = $fixture['tasks'][0];
+    $description = implode(' ', ['Secret', 'description', bin2hex(random_bytes(4))]);
+
+    DB::table('tasks')->where('id', $task->id)->update(['description' => $description, 'due_date' => '2031-04-05']);
+    DB::table('projects')->where('id', $fixture['projects'][0]->id)->update(['description' => $description]);
+
+    $responses = [
+        McpHttp::call($tokens['mcp'], 'list_tasks'),
+        McpHttp::call($tokens['mcp'], 'get_task', ['task' => $task->reference]),
+        McpHttp::call($tokens['mcp'], 'list_projects'),
+        McpHttp::call($tokens['mcp'], 'get_project', ['project' => 'ALPHA']),
+    ];
+
+    foreach ($responses as $response) {
+        $text = McpHttp::text($response).json_encode(McpHttp::structured($response));
+
+        expect($text)->not->toContain($description)
+            ->and($text)->not->toContain('2031-04-05')
+            ->and($text)->not->toContain('rate')
+            ->and($text)->not->toContain('price');
+    }
+});
+
+it('pages 21 tasks as 20 and 1 with the total and the last page', function (): void {
+    $tokens = crmReadToolsTokens();
+    $project = ApiFixtures::project(ApiFixtures::client(), 'ALPHA');
+
+    for ($i = 0; $i < 21; $i++) {
+        ApiFixtures::task($project);
+    }
+
+    $first = McpHttp::call($tokens['mcp'], 'list_tasks');
+    $second = McpHttp::call($tokens['mcp'], 'list_tasks', ['page' => 2]);
+
+    $first->assertOk();
+    $second->assertOk();
+
+    $firstPage = McpHttp::structured($first);
+    $secondPage = McpHttp::structured($second);
+
+    expect($firstPage['items'])->toHaveCount(20)
+        ->and($secondPage['items'])->toHaveCount(1)
+        ->and($firstPage['total'])->toBe(21)
+        ->and($firstPage['last_page'])->toBe(2)
+        ->and($secondPage['page'])->toBe(2)
+        ->and(array_intersect(crmReadToolsIds($firstPage['items']), crmReadToolsIds($secondPage['items'])))->toBe([]);
+});
+
+it('lists exactly the six CRM tools to a crm:read token and no knowledge tool', function (): void {
+    $tokens = crmReadToolsTokens();
+
+    $response = McpHttp::list($tokens['mcp']);
+    $response->assertOk();
+
+    expect(McpHttp::toolNames($response))->toEqualCanonicalizing([
+        'list_clients',
+        'get_client',
+        'list_projects',
+        'get_project',
+        'list_tasks',
+        'get_task',
+    ]);
+});
+
+it('hides the CRM tools from a knowledge:read token and the knowledge tools from a crm:read token', function (): void {
+    $admin = ApiFixtures::admin();
+    $knowledge = ApiFixtures::token($admin, [ApiAbility::KnowledgeRead->value]);
+    $crm = ApiFixtures::token($admin, [ApiAbility::CrmRead->value]);
+    $task = crmReadToolsTasks()['tasks'][0];
+
+    $knowledgeCall = McpHttp::call($knowledge, 'get_task', ['task' => $task->reference]);
+    $crmCall = McpHttp::call($crm, 'get_article', ['article_id' => (string) Str::uuid()]);
+
+    expect(McpHttp::toolNames(McpHttp::list($knowledge)))->not->toContain('list_clients', 'get_client', 'list_projects', 'get_project', 'list_tasks', 'get_task')
+        ->and(McpHttp::toolNames(McpHttp::list($crm)))->not->toContain('get_article')
+        ->and(McpHttp::isError($knowledgeCall))->toBeTrue()
+        ->and(McpHttp::isError($crmCall))->toBeTrue();
 });

@@ -27,5 +27,7 @@ final class CrmReadTools
         GetClientTool::class,
         ListProjectsTool::class,
         GetProjectTool::class,
+        ListTasksTool::class,
+        GetTaskTool::class,
     ];
 }
