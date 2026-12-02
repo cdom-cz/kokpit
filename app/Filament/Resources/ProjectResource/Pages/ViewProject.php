@@ -11,6 +11,7 @@ use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Projects\Actions\UpdateProject;
 use App\Domain\Projects\Enums\ProjectStatus;
 use App\Domain\Projects\Models\Project;
+use App\Filament\Concerns\ShowsCodeBreadcrumbs;
 use App\Filament\Resources\ProjectResource;
 use App\Filament\Resources\ProjectResource\Widgets\ProjectTimeStats;
 use App\Filament\Resources\RetrospectiveResource;
@@ -27,7 +28,16 @@ use Illuminate\Validation\ValidationException;
 
 final class ViewProject extends ViewRecord
 {
+    use ShowsCodeBreadcrumbs;
+
     protected static string $resource = ProjectResource::class;
+
+    protected function breadcrumbCode(): string
+    {
+        $project = $this->getRecord();
+
+        return $project instanceof Project ? $project->key : __('kokpit.projects.model_label');
+    }
 
     /**
      * @return array<Action>

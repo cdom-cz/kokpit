@@ -9,7 +9,11 @@ use App\Domain\Projects\Models\Project;
 use App\Domain\Tasks\Actions\CreateTask;
 use App\Domain\Tasks\Models\Task;
 use App\Filament\Resources\ProjectResource;
+use App\Filament\Resources\ProjectResource\Pages\EditProject;
+use App\Filament\Resources\ProjectResource\Pages\ProjectBoard;
+use App\Filament\Resources\ProjectResource\Pages\ViewProject;
 use App\Filament\Resources\TaskResource;
+use App\Filament\Resources\TaskResource\Pages\EditTask;
 use App\Filament\Resources\TaskResource\Pages\ViewTask;
 use Filament\Facades\Filament;
 use Livewire\Livewire;
@@ -93,4 +97,52 @@ it('keeps the heading of the Admin task page unchanged', function (): void {
     $task = taskCrumbsTask($this->admin, taskCrumbsProject());
 
     Livewire::test(ViewTask::class, ['record' => $task->reference])->assertSee('ABC-1 · Example breadcrumb task');
+});
+
+it('shows the project key and the task reference on the Admin task edit page', function (): void {
+    $project = taskCrumbsProject();
+    $task = taskCrumbsTask($this->admin, $project);
+
+    $crumbs = Livewire::test(EditTask::class, ['record' => $task->reference])->instance()->getBreadcrumbs();
+
+    expect($crumbs)->toBe([
+        TaskResource::getUrl('index') => TaskResource::getBreadcrumb(),
+        ProjectResource::getUrl('view', ['record' => $project]) => 'ABC',
+        TaskResource::getUrl('view', ['record' => $task]) => 'ABC-1',
+        __('filament-panels::resources/pages/edit-record.breadcrumb'),
+    ]);
+});
+
+it('shows only the project key on the Admin project view and edit pages', function (): void {
+    $project = taskCrumbsProject();
+    $url = ProjectResource::getUrl('view', ['record' => $project]);
+
+    $view = Livewire::test(ViewProject::class, ['record' => $project->id])->instance()->getBreadcrumbs();
+    $edit = Livewire::test(EditProject::class, ['record' => $project->id])->instance()->getBreadcrumbs();
+
+    expect($view)->toBe([
+        ProjectResource::getUrl('index') => ProjectResource::getBreadcrumb(),
+        $url => 'ABC',
+        __('filament-panels::resources/pages/view-record.breadcrumb'),
+    ])->and($edit)->toBe([
+        ProjectResource::getUrl('index') => ProjectResource::getBreadcrumb(),
+        $url => 'ABC',
+        __('filament-panels::resources/pages/edit-record.breadcrumb'),
+    ])->and(array_values($view))->not->toContain('Example breadcrumb project');
+});
+
+it('shows the project key and the board label on the project board and keeps its heading', function (): void {
+    $project = taskCrumbsProject();
+
+    $board = Livewire::test(ProjectBoard::class, ['record' => $project->id]);
+
+    expect($board->instance()->getBreadcrumbs())->toBe([
+        ProjectResource::getUrl('index') => ProjectResource::getBreadcrumb(),
+        ProjectResource::getUrl('view', ['record' => $project]) => 'ABC',
+        __('kokpit.task_board.project_action'),
+    ]);
+
+    $this->get(ProjectResource::getUrl('board', ['record' => $project]))
+        ->assertOk()
+        ->assertSee('Example breadcrumb project');
 });
