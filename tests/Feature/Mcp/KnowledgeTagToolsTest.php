@@ -6,6 +6,7 @@ use App\Domain\Identity\ApiAbility;
 use App\Domain\Identity\Models\User;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Knowledge\Support\MarkdownNormaliser;
+use App\Domain\Knowledge\Support\RetrospectiveSections;
 use App\Domain\Shared\Auth\PartnerContext;
 use App\Domain\Shared\Models\Tag;
 use Illuminate\Support\Facades\DB;
@@ -221,4 +222,115 @@ it('changes the tags of an incident hub and hides create_tag from a knowledge:re
         ->and(McpHttp::toolNames(McpHttp::list($readToken)))->not->toContain('create_tag')
         ->and(McpHttp::isError($call))->toBeTrue()
         ->and(knowledgeTagToolsTypeNames('knowledge'))->toBe(['výpadek']);
+});
+
+it('removes every tag of a general article when update_article gets tags null, without a new version and with folder and client kept', function (): void {
+    [, $token] = knowledgeTagToolsToken();
+    $client = ApiFixtures::client();
+    $folder = KnowledgeFixtures::folder();
+    $article = KnowledgeFixtures::taggedArticle(['Ukázka', 'Postup'], [
+        'title' => 'Ukázkový postup',
+        'body_md' => knowledgeTagToolsBody('Původní text.'),
+        'folder_id' => $folder->getKey(),
+        'client_id' => $client->getKey(),
+    ]);
+    $id = (string) $article->getKey();
+    $before = knowledgeTagToolsStored($id);
+
+    $response = McpHttp::call($token, 'update_article', ['article_id' => $id, 'base_version' => 1, 'base_redaction_no' => 0, 'tags' => null]);
+    $after = knowledgeTagToolsStored($id);
+
+    expect(McpHttp::isError($response))->toBeFalse()
+        ->and(McpHttp::structured($response)['outcome'])->toBe('classification_changed')
+        ->and(McpHttp::structured($response)['version'])->toBe(1)
+        ->and(knowledgeTagToolsArticleTags($id))->toBe([])
+        ->and($after->folder_id)->toBe($before->folder_id)
+        ->and($after->client_id)->toBe($before->client_id)
+        ->and($after->version_no)->toBe(1)
+        ->and($after->edited_at?->format('Y-m-d H:i:s.u'))->toBe($before->edited_at?->format('Y-m-d H:i:s.u'));
+});
+
+it('removes the tags of an incident hub on tags null and keeps them when the tags key is omitted', function (): void {
+    [, $token] = knowledgeTagToolsToken();
+    $hub = KnowledgeFixtures::incident(['body_md' => knowledgeTagToolsBody('Popis ukázkového incidentu.')]);
+    $id = (string) $hub->getKey();
+    knowledgeTagToolsSystem(static function () use ($hub): void {
+        $hub->attachTags(['výpadek', 'síť'], 'knowledge');
+    });
+    $arguments = ['article_id' => $id, 'base_version' => 1, 'base_redaction_no' => 0];
+
+    $kept = McpHttp::call($token, 'update_article', [...$arguments, 'body' => 'Nový popis ukázkového incidentu.']);
+    $tagsAfterKept = knowledgeTagToolsArticleTags($id);
+    $cleared = McpHttp::call($token, 'update_article', [...$arguments, 'base_version' => 2, 'tags' => null]);
+
+    expect(McpHttp::isError($kept))->toBeFalse()
+        ->and($tagsAfterKept)->toBe(['síť', 'výpadek'])
+        ->and(McpHttp::isError($cleared))->toBeFalse()
+        ->and(McpHttp::structured($cleared)['outcome'])->toBe('classification_changed')
+        ->and(knowledgeTagToolsArticleTags($id))->toBe([])
+        ->and(knowledgeTagToolsStored($id)->version_no)->toBe(2);
+});
+
+it('accepts tags null for an incident sub-page and a retrospective and changes nothing but the given title', function (): void {
+    [, $token] = knowledgeTagToolsToken();
+    $project = ApiFixtures::project(ApiFixtures::client());
+    $page = KnowledgeFixtures::incidentPage(KnowledgeFixtures::incident(), attributes: ['body_md' => knowledgeTagToolsBody('Původní shrnutí.')]);
+    $retrospective = KnowledgeFixtures::retrospective($project, ['body_md' => RetrospectiveSections::compose([])]);
+
+    foreach ([$page, $retrospective] as $article) {
+        $id = (string) $article->getKey();
+
+        $response = McpHttp::call($token, 'update_article', [
+            'article_id' => $id,
+            'base_version' => 1,
+            'base_redaction_no' => 0,
+            'title' => 'Změněný název',
+            'tags' => null,
+        ]);
+
+        expect(McpHttp::isError($response))->toBeFalse()
+            ->and(knowledgeTagToolsStored($id)->title)->toBe('Změněný název')
+            ->and(knowledgeTagToolsArticleTags($id))->toBe([]);
+    }
+});
+
+it('still refuses a non-empty tags list for an incident sub-page and a retrospective in Czech', function (): void {
+    [, $token] = knowledgeTagToolsToken();
+    $project = ApiFixtures::project(ApiFixtures::client());
+    $page = KnowledgeFixtures::incidentPage(KnowledgeFixtures::incident(), attributes: ['body_md' => knowledgeTagToolsBody('Původní shrnutí.')]);
+    $retrospective = KnowledgeFixtures::retrospective($project, ['body_md' => RetrospectiveSections::compose([])]);
+
+    foreach ([$page, $retrospective] as $article) {
+        $response = McpHttp::call($token, 'update_article', [
+            'article_id' => (string) $article->getKey(),
+            'base_version' => 1,
+            'base_redaction_no' => 0,
+            'tags' => ['ukázka'],
+        ]);
+
+        expect(McpHttp::isError($response))->toBeTrue()
+            ->and(McpHttp::errorText($response))->toContain(__('mcp.errors.classification_not_allowed'));
+    }
+});
+
+it('states the null contract in the tags description of update_article in tools/list', function (): void {
+    [, $token] = knowledgeTagToolsToken();
+
+    $tools = McpHttp::message(McpHttp::list($token))['result']['tools'] ?? [];
+    $update = array_values(array_filter(is_array($tools) ? $tools : [], static fn (mixed $tool): bool => is_array($tool) && ($tool['name'] ?? null) === 'update_article'));
+
+    expect($update)->toHaveCount(1)
+        ->and($update[0]['inputSchema']['properties']['tags']['description'] ?? '')->toContain('null or an empty list removes all tags, omit keeps them');
+});
+
+it('keeps the tags of a general article when update_article omits the tags key', function (): void {
+    [, $token] = knowledgeTagToolsToken();
+    $article = KnowledgeFixtures::taggedArticle(['Ukázka', 'Postup'], ['title' => 'Ukázkový postup', 'body_md' => knowledgeTagToolsBody('Původní text.')]);
+    $id = (string) $article->getKey();
+
+    $response = McpHttp::call($token, 'update_article', ['article_id' => $id, 'base_version' => 1, 'base_redaction_no' => 0, 'title' => 'Změněný název']);
+
+    expect(McpHttp::isError($response))->toBeFalse()
+        ->and(knowledgeTagToolsStored($id)->title)->toBe('Změněný název')
+        ->and(knowledgeTagToolsArticleTags($id))->toBe(['Postup', 'Ukázka']);
 });
