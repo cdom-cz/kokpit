@@ -10,9 +10,11 @@ use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Knowledge\Models\KnowledgeArticleVersion;
 use App\Domain\Shared\Auth\PartnerContext;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Tests\Support\ApiFixtures;
 use Tests\Support\KnowledgeFixtures;
 use Tests\Support\McpHttp;
+use Tests\Support\SecretFixtures;
 
 /*
  * add_incident_page and open_retrospective over POST /mcp (Phase 24, MCP-03, MCP-07; D-09, D-10, D-12, D-14, D-15,
@@ -162,5 +164,132 @@ describe('add_incident_page', function (): void {
         expect(McpHttp::toolNames(McpHttp::list($token)))->not->toContain('add_incident_page')
             ->and(McpHttp::isError($call))->toBeTrue()
             ->and(pageRetrospectiveToolsPageCount())->toBe(0);
+    });
+});
+
+describe('add_incident_page guards', function (): void {
+    it('answers not found and creates nothing for a sensitive hub, an archived hub, a general article, a sub-page, an unknown id and a malformed id', function (): void {
+        [, $token] = pageRetrospectiveToolsToken();
+        $sensitive = KnowledgeFixtures::incident(['sensitive' => true]);
+        $archived = KnowledgeFixtures::archived(['kind' => ArticleKind::Incident]);
+        $general = KnowledgeFixtures::article();
+        $subPage = KnowledgeFixtures::incidentPage(KnowledgeFixtures::incident());
+        $pagesBefore = pageRetrospectiveToolsPageCount();
+
+        $ids = [
+            (string) $sensitive->getKey(),
+            (string) $archived->getKey(),
+            (string) $general->getKey(),
+            (string) $subPage->getKey(),
+            (string) Str::uuid(),
+            'not-a-uuid',
+        ];
+
+        foreach ($ids as $id) {
+            $response = McpHttp::call($token, 'add_incident_page', ['hub_id' => $id, 'page_type' => 'runbook', 'body' => 'Ukázkový text.']);
+            $content = $response->getContent();
+
+            expect(McpHttp::isError($response))->toBeTrue()
+                ->and(McpHttp::errorText($response))->toBe(__('api.errors.not_found'))
+                ->and($content)->not->toContain((string) $sensitive->getKey())
+                ->and($content)->not->toContain((string) $sensitive->incidentReference())
+                ->and($content)->not->toContain((string) $archived->getKey());
+        }
+
+        expect(pageRetrospectiveToolsPageCount())->toBe($pagesBefore);
+    });
+
+    it('refuses a page type that does not exist with a Czech field error and creates nothing', function (): void {
+        [, $token] = pageRetrospectiveToolsToken();
+        $hub = KnowledgeFixtures::incident();
+
+        $response = McpHttp::call($token, 'add_incident_page', ['hub_id' => (string) $hub->getKey(), 'page_type' => 'nonsense']);
+
+        expect(McpHttp::isError($response))->toBeTrue()
+            ->and(McpHttp::errorText($response))->toContain('page_type')
+            ->and(pageRetrospectiveToolsPageCount())->toBe(0);
+    });
+
+    it('refuses a body with an unambiguous secret naming the rule and the line but never the value, and leaves no page', function (): void {
+        [, $token] = pageRetrospectiveToolsToken();
+        $hub = KnowledgeFixtures::incident();
+        $secret = SecretFixtures::stripeLiveSecret();
+
+        $response = McpHttp::call($token, 'add_incident_page', [
+            'hub_id' => (string) $hub->getKey(),
+            'page_type' => 'runbook',
+            'body' => SecretFixtures::bodyWith($secret, 3),
+        ]);
+
+        expect(McpHttp::isError($response))->toBeTrue()
+            ->and(McpHttp::errorText($response))->toContain(__('knowledge.guard.rules.stripe_secret'))
+            ->and(McpHttp::errorText($response))->toContain('řádek 3')
+            ->and(pageRetrospectiveToolsPageCount())->toBe(0);
+
+        foreach (SecretFixtures::needles($secret) as $needle) {
+            expect($response->getContent())->not->toContain($needle);
+        }
+    });
+
+    it('refuses a body with an ambiguous finding too and leaves no page behind', function (): void {
+        [, $token] = pageRetrospectiveToolsToken();
+        $hub = KnowledgeFixtures::incident();
+        $secret = SecretFixtures::passwordAssignment();
+
+        $response = McpHttp::call($token, 'add_incident_page', [
+            'hub_id' => (string) $hub->getKey(),
+            'page_type' => 'changes',
+            'body' => SecretFixtures::bodyWith($secret, 2),
+            'acknowledge' => true,
+        ]);
+
+        expect(McpHttp::isError($response))->toBeTrue()
+            ->and(McpHttp::errorText($response))->toContain(__('knowledge.guard.rules.password_assignment'))
+            ->and(McpHttp::errorText($response))->toContain('řádek 2')
+            ->and(pageRetrospectiveToolsPageCount())->toBe(0);
+
+        foreach (SecretFixtures::needles($secret) as $needle) {
+            expect($response->getContent())->not->toContain($needle);
+        }
+    });
+
+    it('creates one page for the same idempotency key and arguments and returns the same article id', function (): void {
+        [, $token] = pageRetrospectiveToolsToken();
+        $hub = KnowledgeFixtures::incident();
+        $arguments = [
+            'hub_id' => (string) $hub->getKey(),
+            'page_type' => 'tasks',
+            'body' => 'Ukázkový úkol k provedení.',
+            'idempotency_key' => 'example-page-key-1',
+        ];
+
+        $first = McpHttp::call($token, 'add_incident_page', $arguments);
+        $second = McpHttp::call($token, 'add_incident_page', $arguments);
+
+        expect(McpHttp::isError($first))->toBeFalse()
+            ->and(McpHttp::isError($second))->toBeFalse()
+            ->and(McpHttp::structured($second)['article_id'])->toBe(McpHttp::structured($first)['article_id'])
+            ->and(McpHttp::structured($second))->toBe(McpHttp::structured($first))
+            ->and(pageRetrospectiveToolsPageCount())->toBe(1);
+    });
+
+    it('creates the page sensitive when asked, after which get_article answers not found', function (): void {
+        [, $token] = pageRetrospectiveToolsToken();
+        $hub = KnowledgeFixtures::incident();
+
+        $response = McpHttp::call($token, 'add_incident_page', [
+            'hub_id' => (string) $hub->getKey(),
+            'page_type' => 'overview',
+            'body' => 'Ukázkový důvěrný text.',
+            'mark_sensitive' => true,
+        ]);
+
+        $id = (string) McpHttp::structured($response)['article_id'];
+        $read = McpHttp::call($token, 'get_article', ['article_id' => $id]);
+
+        expect(McpHttp::isError($response))->toBeFalse()
+            ->and(pageRetrospectiveToolsStored($id)->sensitive)->toBeTrue()
+            ->and(McpHttp::isError($read))->toBeTrue()
+            ->and(McpHttp::errorText($read))->toBe(__('api.errors.not_found'));
     });
 });
