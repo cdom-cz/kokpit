@@ -291,7 +291,7 @@ it('creates the page sensitive when asked, after which get_article answers not f
         ->and(McpHttp::errorText($read))->toBe(__('api.errors.not_found'));
 });
 
-it('opens the retrospective of a project by key, created on the first call and the same article on the second', function (): void {
+it('opens the retrospective of a project by key, created on the first call and without any id on the second', function (): void {
     [, $token] = pageRetrospectiveToolsToken();
     $project = ApiFixtures::project(ApiFixtures::client());
 
@@ -301,6 +301,8 @@ it('opens the retrospective of a project by key, created on the first call and t
     $structured = McpHttp::structured($first);
     $id = (string) $structured['article_id'];
     $read = McpHttp::call($token, 'get_article', ['article_id' => $id]);
+    $listed = McpHttp::call($token, 'list_recent', ['kind' => ['retrospective'], 'project' => (string) $project->getKey()]);
+    $items = McpHttp::structured($listed)['items'] ?? [];
 
     expect(McpHttp::isError($first))->toBeFalse()
         ->and(array_keys($structured))->toBe(['article_id', 'kind', 'project_id', 'created', 'version', 'redaction_no', 'sections'])
@@ -309,9 +311,10 @@ it('opens the retrospective of a project by key, created on the first call and t
         ->and($structured['created'])->toBeTrue()
         ->and($structured['sections'])->toBe(RetrospectiveSections::KEYS)
         ->and(McpHttp::isError($second))->toBeFalse()
+        ->and(array_keys(McpHttp::structured($second)))->toBe(['kind', 'project_id', 'created', 'sections'])
         ->and(McpHttp::structured($second)['created'])->toBeFalse()
-        ->and(McpHttp::structured($second)['article_id'])->toBe($id)
         ->and(pageRetrospectiveToolsRetrospectiveCount())->toBe(1)
+        ->and(is_array($items) ? array_map(static fn (array $item): string => (string) $item['article_id'], $items) : [])->toBe([$id])
         ->and(McpHttp::isError($read))->toBeFalse();
 
     foreach (RetrospectiveSections::HEADINGS as $heading) {
@@ -336,16 +339,50 @@ it('logs the retrospective with the source mcp and the token id and holds no tit
         ->and($everything)->not->toContain($stored->title);
 });
 
-it('answers not found for a project whose live retrospective is sensitive and reveals no article id', function (): void {
+it('answers a project whose live retrospective is sensitive exactly like one with a visible retrospective, without any article id', function (): void {
+    [, $token] = pageRetrospectiveToolsToken();
+    $visibleProject = ApiFixtures::project(ApiFixtures::client());
+    $hiddenProject = ApiFixtures::project(ApiFixtures::client());
+    KnowledgeFixtures::retrospective($visibleProject);
+    $hidden = KnowledgeFixtures::retrospective($hiddenProject, ['sensitive' => true]);
+
+    $visibleAnswer = McpHttp::call($token, 'open_retrospective', ['project' => $visibleProject->key]);
+    $hiddenAnswer = McpHttp::call($token, 'open_retrospective', ['project' => $hiddenProject->key]);
+
+    $visibleShape = McpHttp::structured($visibleAnswer);
+    $hiddenShape = McpHttp::structured($hiddenAnswer);
+    unset($visibleShape['project_id'], $hiddenShape['project_id']);
+
+    expect(McpHttp::isError($visibleAnswer))->toBeFalse()
+        ->and(McpHttp::isError($hiddenAnswer))->toBeFalse()
+        ->and($hiddenShape)->toBe($visibleShape)
+        ->and($hiddenShape)->toBe(['kind' => 'retrospective', 'created' => false, 'sections' => RetrospectiveSections::KEYS])
+        ->and(McpHttp::structured($hiddenAnswer)['project_id'])->toBe($hiddenProject->getKey())
+        ->and($hiddenAnswer->getContent())->not->toContain((string) $hidden->getKey())
+        ->and($hiddenAnswer->getContent())->not->toContain($hidden->title)
+        ->and(pageRetrospectiveToolsRetrospectiveCount())->toBe(2);
+});
+
+it('writes nothing when it opens a project that holds a sensitive live retrospective', function (): void {
     [, $token] = pageRetrospectiveToolsToken();
     $project = ApiFixtures::project(ApiFixtures::client());
     $hidden = KnowledgeFixtures::retrospective($project, ['sensitive' => true]);
 
-    $response = McpHttp::call($token, 'open_retrospective', ['project' => $project->key]);
+    $snapshot = static fn (): array => [
+        'articles' => DB::table('knowledge_articles')->orderBy('id')->get()->map(static fn (object $row): string => json_encode($row, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR))->all(),
+        'versions' => DB::table('knowledge_article_versions')->orderBy('id')->get()->map(static fn (object $row): string => json_encode($row, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR))->all(),
+        'activity' => DB::table('activity_log')->count(),
+    ];
 
-    expect(McpHttp::isError($response))->toBeTrue()
-        ->and(McpHttp::errorText($response))->toBe(__('api.errors.not_found'))
-        ->and($response->getContent())->not->toContain((string) $hidden->getKey())
+    $before = $snapshot();
+    $response = McpHttp::call($token, 'open_retrospective', ['project' => $project->key]);
+    $after = $snapshot();
+
+    $stored = pageRetrospectiveToolsStored((string) $hidden->getKey());
+
+    expect(McpHttp::isError($response))->toBeFalse()
+        ->and($after)->toBe($before)
+        ->and($stored->version_no)->toBe($hidden->version_no)
         ->and(pageRetrospectiveToolsRetrospectiveCount())->toBe(1);
 });
 
