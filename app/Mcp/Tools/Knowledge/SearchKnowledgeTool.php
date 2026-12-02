@@ -73,7 +73,7 @@ final class SearchKnowledgeTool extends KokpitTool
         ]);
 
         $paginator = KnowledgeSearch::within(ArticleReader::base())
-            ->search(SearchQuery::parse($data['query'] ?? '',$filters->kinds), $filters, (int) ($data['page'] ?? 1));
+            ->search(SearchQuery::parse($data['query'] ?? '', $filters->kinds), $filters, (int) ($data['page'] ?? 1));
 
         return $this->result(KnowledgeHits::page($paginator));
     }

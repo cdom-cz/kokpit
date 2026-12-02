@@ -27,5 +27,6 @@ final class KnowledgeReadTools
         GetArticleTool::class,
         SearchKnowledgeTool::class,
         ListRecentTool::class,
+        ListFoldersAndTagsTool::class,
     ];
 }

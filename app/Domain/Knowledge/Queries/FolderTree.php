@@ -9,6 +9,7 @@ use App\Domain\Knowledge\Exceptions\FolderMoveRefused;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Knowledge\Models\KnowledgeFolder;
 use App\Domain\Shared\Database\CzechCollation;
+use Illuminate\Database\Eloquent\Builder;
 
 /**
  * The folder tree of the knowledge base, read once (R-19-05-2, D-01).
@@ -53,9 +54,21 @@ final class FolderTree
     }
 
     /**
-     * Reads the tree: two queries.
+     * Reads the tree: two queries. The counts are those of the articles the viewer's model scope shows.
      */
     public static function load(): self
+    {
+        return self::loadCounting(KnowledgeArticle::query());
+    }
+
+    /**
+     * Reads the tree counting the articles of a builder the caller already scoped (Phase 24, D-27): the MCP server
+     * passes its visibility base, so a sensitive article is not counted. The builder is cloned and only the count
+     * predicates are added, so the same two queries run as for `load()`.
+     *
+     * @param  Builder<KnowledgeArticle>  $articles
+     */
+    public static function loadCounting(Builder $articles): self
     {
         $folders = [];
 
@@ -73,11 +86,11 @@ final class FolderTree
 
         $own = [];
 
-        $counts = KnowledgeArticle::query()
-            ->where('kind', ArticleKind::General->value)
-            ->whereNotNull('folder_id')
-            ->selectRaw('folder_id, count(*) as article_count')
-            ->groupBy('folder_id')
+        $counts = (clone $articles)
+            ->where('knowledge_articles.kind', ArticleKind::General->value)
+            ->whereNotNull('knowledge_articles.folder_id')
+            ->selectRaw('knowledge_articles.folder_id, count(*) as article_count')
+            ->groupBy('knowledge_articles.folder_id')
             ->pluck('article_count', 'folder_id');
 
         foreach ($counts as $folderId => $count) {

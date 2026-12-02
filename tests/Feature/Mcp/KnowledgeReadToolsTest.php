@@ -6,6 +6,7 @@ use App\Domain\Identity\ApiAbility;
 use App\Domain\Identity\Models\User;
 use App\Domain\Knowledge\Enums\ArticleKind;
 use App\Domain\Knowledge\Enums\IncidentPageType;
+use App\Domain\Knowledge\Queries\FolderTree;
 use App\Domain\Knowledge\Queries\KnowledgeSearch;
 use App\Domain\Knowledge\Queries\SearchFilters;
 use App\Domain\Knowledge\Queries\SearchHit;
@@ -316,6 +317,75 @@ it('lists sub-pages only when the kind filter asks for them and never those of a
         ->and($with->getContent())->not->toContain($hidden['canary'])
         ->and($with->getContent())->not->toContain($hidden['hub_id'])
         ->and($with->getContent())->not->toContain($hidden['hub_reference']);
+});
+
+it('counts only visible articles in the folder tree and leaves the panel counts unchanged', function (): void {
+    $parent = KnowledgeFixtures::folder('Složka A');
+    $child = KnowledgeFixtures::folder('Složka B', $parent);
+    KnowledgeFixtures::article(['title' => 'Viditelný', 'folder_id' => $parent->getKey()]);
+    KnowledgeFixtures::article(['title' => 'Citlivý', 'folder_id' => $parent->getKey(), 'sensitive' => true]);
+    KnowledgeFixtures::archived(['title' => 'Archivovaný', 'folder_id' => $parent->getKey()]);
+    KnowledgeFixtures::article(['title' => 'V podsložce', 'folder_id' => $child->getKey()]);
+
+    $response = McpHttp::call(knowledgeReadToolsToken(), 'list_folders_and_tags');
+
+    $folders = McpHttp::structured($response)['folders'] ?? [];
+    $panel = app(PartnerContext::class)->runAsSystem(static fn (): array => FolderTree::load()->nodes());
+
+    expect(McpHttp::isError($response))->toBeFalse()
+        ->and($folders)->toBe([
+            ['id' => $parent->getKey(), 'parent_id' => null, 'name' => 'Složka A', 'path' => ['Složka A'], 'depth' => 1, 'count' => 2],
+            ['id' => $child->getKey(), 'parent_id' => $parent->getKey(), 'name' => 'Složka B', 'path' => ['Složka A', 'Složka B'], 'depth' => 2, 'count' => 1],
+        ])
+        // The panel still counts the sensitive article for the Admin: A holds three (own two and B's one).
+        ->and(array_map(static fn (array $node): int => $node['count'], $panel))->toBe([3, 1]);
+});
+
+it('counts visible articles per knowledge tag and lists every knowledge tag in Czech order', function (): void {
+    KnowledgeFixtures::taggedArticle(['Xray', 'Čočka', 'Cihla'], ['title' => 'Viditelný']);
+    KnowledgeFixtures::taggedArticle(['Xray'], ['title' => 'Citlivý incident', 'kind' => ArticleKind::Incident, 'sensitive' => true]);
+    $archived = KnowledgeFixtures::taggedArticle(['Yankee'], ['title' => 'Archivovaný']);
+    app(PartnerContext::class)->runAsSystem(static function () use ($archived): void {
+        $archived->delete();
+    });
+
+    $response = McpHttp::call(knowledgeReadToolsToken(), 'list_folders_and_tags');
+
+    $tags = McpHttp::structured($response)['tags'] ?? [];
+    $byName = array_column($tags, 'id', 'name');
+    $ids = knowledgeReadToolsTagIds();
+    ksort($byName);
+    ksort($ids);
+
+    expect(array_column($tags, 'name'))->toBe(['Cihla', 'Čočka', 'Xray', 'Yankee'])
+        ->and(array_column($tags, 'count', 'name'))->toBe(['Cihla' => 1, 'Čočka' => 1, 'Xray' => 1, 'Yankee' => 0])
+        ->and($byName)->toBe($ids);
+});
+
+it('never lists a client or task tag, even one named like a knowledge tag', function (): void {
+    KnowledgeFixtures::taggedArticle(['Xray'], ['title' => 'Viditelný']);
+    app(PartnerContext::class)->runAsSystem(static function (): void {
+        Tag::findOrCreate('Xray', TagType::Client->value);
+        Tag::findOrCreate('Xray', TagType::Task->value);
+        Tag::findOrCreate('Jen klient', TagType::Client->value);
+    });
+
+    $response = McpHttp::call(knowledgeReadToolsToken(), 'list_folders_and_tags');
+
+    $tags = McpHttp::structured($response)['tags'] ?? [];
+
+    expect(array_column($tags, 'name'))->toBe(['Xray'])
+        ->and($response->getContent())->not->toContain('Jen klient');
+});
+
+it('lists list_folders_and_tags for knowledge:read only', function (): void {
+    $read = McpHttp::list(knowledgeReadToolsToken());
+    $write = McpHttp::list(knowledgeReadToolsToken([ApiAbility::KnowledgeWrite->value]));
+    $call = McpHttp::call(knowledgeReadToolsToken([ApiAbility::KnowledgeWrite->value]), 'list_folders_and_tags');
+
+    expect(McpHttp::toolNames($read))->toContain('get_article', 'search_knowledge', 'list_recent', 'list_folders_and_tags')
+        ->and(McpHttp::toolNames($write))->not->toContain('list_folders_and_tags')
+        ->and(McpHttp::isError($call))->toBeTrue();
 });
 
 it('reports the incident reference of a visible hub and the edit time in UTC', function (): void {
