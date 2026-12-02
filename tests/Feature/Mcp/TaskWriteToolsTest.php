@@ -652,3 +652,13 @@ it('advertises null for description, start_date and due_date of update_task in t
         ->and($properties['due_date']['type'] ?? null)->toBe(['string', 'null'])
         ->and($properties['title']['type'] ?? null)->toBe('string');
 });
+
+it('states the link and list read contract in the description parameter of update_task in tools/list', function (): void {
+    [, $token] = taskWriteToolsToken();
+
+    $tools = McpHttp::message(McpHttp::list($token))['result']['tools'] ?? [];
+    $update = array_values(array_filter(is_array($tools) ? $tools : [], static fn (mixed $tool): bool => is_array($tool) && ($tool['name'] ?? null) === 'update_task'));
+
+    expect($update)->toHaveCount(1)
+        ->and($update[0]['inputSchema']['properties']['description']['description'] ?? '')->toContain('label (url)');
+});
