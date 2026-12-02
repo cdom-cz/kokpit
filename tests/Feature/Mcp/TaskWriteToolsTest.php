@@ -10,6 +10,7 @@ use App\Domain\Projects\Models\Project;
 use App\Domain\Shared\Auth\PartnerContext;
 use App\Domain\Tasks\Actions\AddTaskComment;
 use App\Domain\Tasks\Actions\CreateTask;
+use App\Domain\Tasks\Actions\UpdateTaskDescription;
 use App\Domain\Tasks\Models\Task;
 use App\Domain\Tasks\Models\TaskComment;
 use App\Domain\Tasks\Notifications\TaskChangedNotification;
@@ -251,6 +252,31 @@ function taskWriteToolsFresh(Task $task): Task
     return taskWriteToolsStored((string) $task->getKey());
 }
 
+/**
+ * The description_fingerprint of the task as the AI client reads it with get_task (needs crm:read on the token).
+ */
+function taskWriteToolsFingerprint(string $token, Task $task): string
+{
+    $response = McpHttp::call($token, 'get_task', ['task' => $task->reference]);
+
+    return (string) McpHttp::structured($response)['description_fingerprint'];
+}
+
+/**
+ * Changes the description as another writer would, through the panel's guarded Action, based on the stored text.
+ */
+function taskWriteToolsOtherWriterChanges(Task $task, string $html): void
+{
+    $admin = ApiFixtures::admin();
+
+    taskWriteToolsSystem(static fn (): Task => app(UpdateTaskDescription::class)->handle(
+        $admin,
+        taskWriteToolsFresh($task),
+        $html,
+        UpdateTaskDescription::fingerprint(taskWriteToolsFresh($task)->description),
+    ));
+}
+
 it('changes only the status when only the status is sent and returns the REST task fields', function (): void {
     [, $token] = taskWriteToolsToken();
     $project = ApiFixtures::project(ApiFixtures::client(), 'DEMO');
@@ -335,19 +361,117 @@ it('clears a due date with null and refuses a due date before the start date wit
         ->and(taskWriteToolsFresh($ordered)->due_date?->toDateString())->toBe('2026-03-10');
 });
 
-it('replaces the description with escaped paragraphs from plain text', function (): void {
-    [, $token] = taskWriteToolsToken();
+it('replaces the description with escaped paragraphs from plain text based on the fingerprint of get_task', function (): void {
+    [, $token] = taskWriteToolsToken([ApiAbility::CrmRead, ApiAbility::CrmWrite]);
     $task = taskWriteToolsTask(ApiFixtures::project(ApiFixtures::client(), 'DEMO'), ['description' => '<p>Původní popis</p>']);
+    $fingerprint = taskWriteToolsFingerprint($token, $task);
 
-    $response = McpHttp::call($token, 'update_task', ['task' => $task->reference, 'description' => "První <i>řádek</i>\nDruhý řádek\n\nNový odstavec"]);
+    $response = McpHttp::call($token, 'update_task', [
+        'task' => $task->reference,
+        'description' => "První <i>řádek</i>\nDruhý řádek\n\nNový odstavec",
+        'description_based_on' => $fingerprint,
+    ]);
 
     $description = (string) taskWriteToolsFresh($task)->description;
 
-    expect(McpHttp::isError($response))->toBeFalse()
+    expect($fingerprint)->toBe(UpdateTaskDescription::fingerprint($task->description))
+        ->and(McpHttp::isError($response))->toBeFalse()
+        ->and(array_keys(McpHttp::structured($response)))->toBe(['id', 'project_id', 'reference', 'title', 'status', 'priority'])
         ->and(substr_count($description, '<p>'))->toBe(2)
         ->and($description)->toContain('&lt;i&gt;řádek&lt;/i&gt;')
         ->and($description)->not->toContain('<i>')
         ->and($description)->not->toContain('Původní popis');
+});
+
+it('refuses a description based on a description that changed since the read and rolls back the whole call', function (): void {
+    [, $token] = taskWriteToolsToken([ApiAbility::CrmRead, ApiAbility::CrmWrite]);
+    $task = taskWriteToolsTask(ApiFixtures::project(ApiFixtures::client(), 'DEMO'), ['title' => 'Původní ukázkový název', 'description' => '<p>Původní popis</p>']);
+    $fingerprint = taskWriteToolsFingerprint($token, $task);
+
+    taskWriteToolsOtherWriterChanges($task, '<p>Text napsaný mezitím</p>');
+    $written = (string) taskWriteToolsFresh($task)->description;
+
+    $response = McpHttp::call($token, 'update_task', [
+        'task' => $task->reference,
+        'title' => 'Nový ukázkový název',
+        'status' => 'in_progress',
+        'description' => 'Slepě přepsaný text',
+        'description_based_on' => $fingerprint,
+    ]);
+
+    $stored = taskWriteToolsFresh($task);
+
+    expect($written)->toContain('Text napsaný mezitím')
+        ->and(McpHttp::isError($response))->toBeTrue()
+        ->and(McpHttp::errorText($response))->toContain('description_based_on')
+        ->and(McpHttp::errorText($response))->toContain(__('mcp.errors.task_description_stale'))
+        ->and($stored->description)->toBe($written)
+        ->and($stored->title)->toBe('Původní ukázkový název')
+        ->and($stored->status->value)->toBe($task->status->value);
+});
+
+it('refuses a description without a fingerprint or with a malformed one and writes nothing', function (): void {
+    [, $token] = taskWriteToolsToken([ApiAbility::CrmRead, ApiAbility::CrmWrite]);
+    $task = taskWriteToolsTask(ApiFixtures::project(ApiFixtures::client(), 'DEMO'), ['title' => 'Původní ukázkový název', 'description' => '<p>Původní popis</p>']);
+
+    $missing = McpHttp::call($token, 'update_task', ['task' => $task->reference, 'title' => 'Jiný název', 'description' => 'Nový text']);
+    $nullMissing = McpHttp::call($token, 'update_task', ['task' => $task->reference, 'description' => null]);
+    $malformed = McpHttp::call($token, 'update_task', ['task' => $task->reference, 'description' => 'Nový text', 'description_based_on' => 'not-a-fingerprint']);
+    $upper = McpHttp::call($token, 'update_task', ['task' => $task->reference, 'description' => 'Nový text', 'description_based_on' => strtoupper(taskWriteToolsFingerprint($token, $task))]);
+
+    $stored = taskWriteToolsFresh($task);
+
+    expect(McpHttp::isError($missing))->toBeTrue()
+        ->and(McpHttp::errorText($missing))->toContain(__('mcp.errors.task_description_based_on_required'))
+        ->and(McpHttp::isError($nullMissing))->toBeTrue()
+        ->and(McpHttp::errorText($nullMissing))->toContain(__('mcp.errors.task_description_based_on_required'))
+        ->and(McpHttp::isError($malformed))->toBeTrue()
+        ->and(McpHttp::errorText($malformed))->toContain('description_based_on')
+        ->and(McpHttp::isError($upper))->toBeTrue()
+        ->and($stored->description)->toBe($task->description)
+        ->and($stored->title)->toBe('Původní ukázkový název');
+});
+
+it('clears the description with null and a valid fingerprint and needs no fingerprint without a description', function (): void {
+    [, $token] = taskWriteToolsToken([ApiAbility::CrmRead, ApiAbility::CrmWrite]);
+    $task = taskWriteToolsTask(ApiFixtures::project(ApiFixtures::client(), 'DEMO'), ['description' => '<p>Původní popis</p>']);
+    $fingerprint = taskWriteToolsFingerprint($token, $task);
+
+    $renamed = McpHttp::call($token, 'update_task', ['task' => $task->reference, 'title' => 'Přejmenovaný ukázkový úkol']);
+    $cleared = McpHttp::call($token, 'update_task', ['task' => $task->reference, 'description' => null, 'description_based_on' => $fingerprint]);
+    $stored = taskWriteToolsFresh($task);
+
+    expect(McpHttp::isError($renamed))->toBeFalse()
+        ->and(McpHttp::isError($cleared))->toBeFalse()
+        ->and($stored->description)->toBeNull()
+        ->and($stored->title)->toBe('Přejmenovaný ukázkový úkol')
+        ->and(taskWriteToolsFingerprint($token, $task))->toBe(UpdateTaskDescription::fingerprint(null));
+});
+
+it('logs one description_changed row with the source mcp and the token id, holds no description text and notifies nobody', function (): void {
+    [$admin, $token] = taskWriteToolsToken([ApiAbility::CrmRead, ApiAbility::CrmWrite]);
+    $client = ApiFixtures::client();
+    $partner = Canary::partnerFor((string) $client->getKey());
+    $task = taskWriteToolsTask(taskWriteToolsVisibleProject($client), ['requester_id' => $partner->getKey(), 'description' => '<p>Původní popis</p>']);
+    $fingerprint = taskWriteToolsFingerprint($token, $task);
+    $line = 'Ukázková věta '.bin2hex(random_bytes(4));
+
+    Notification::fake();
+
+    $response = McpHttp::call($token, 'update_task', ['task' => $task->reference, 'description' => $line, 'description_based_on' => $fingerprint]);
+
+    $rows = taskWriteToolsActivity((string) $task->getKey(), 'description_changed');
+    $everything = DB::table('activity_log')->get()->map(static fn (object $row): string => json_encode($row, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR))->implode("\n");
+
+    expect(McpHttp::isError($response))->toBeFalse()
+        ->and(taskWriteToolsFresh($task)->description)->toContain($line)
+        ->and($rows)->toHaveCount(1)
+        ->and($rows[0]->source)->toBe('mcp')
+        ->and($rows[0]->causer_id)->toBe($admin->getKey())
+        ->and((array) json_decode((string) $rows[0]->properties, true))->toHaveKey('token_id', explode('|', $token)[0])
+        ->and($everything)->not->toContain($line);
+
+    Notification::assertNothingSent();
 });
 
 it('answers not found for an archived task, an unknown reference and a malformed value', function (): void {
@@ -367,11 +491,12 @@ it('answers not found for an archived task, an unknown reference and a malformed
 });
 
 it('logs the update with the source mcp and the token id, holding no description text', function (): void {
-    [$admin, $token] = taskWriteToolsToken();
+    [$admin, $token] = taskWriteToolsToken([ApiAbility::CrmRead, ApiAbility::CrmWrite]);
     $task = taskWriteToolsTask(ApiFixtures::project(ApiFixtures::client(), 'DEMO'));
     $line = 'Ukázková věta '.bin2hex(random_bytes(4));
+    $fingerprint = taskWriteToolsFingerprint($token, $task);
 
-    McpHttp::call($token, 'update_task', ['task' => $task->reference, 'title' => 'Přejmenovaný ukázkový úkol', 'description' => $line])->assertOk();
+    McpHttp::call($token, 'update_task', ['task' => $task->reference, 'title' => 'Přejmenovaný ukázkový úkol', 'description' => $line, 'description_based_on' => $fingerprint])->assertOk();
 
     $rows = taskWriteToolsActivity((string) $task->getKey(), 'updated');
     $everything = DB::table('activity_log')->get()->map(static fn (object $row): string => json_encode($row, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR))->implode("\n");

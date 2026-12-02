@@ -7,6 +7,7 @@ use App\Domain\Identity\ApiAbility;
 use App\Domain\Projects\Models\Project;
 use App\Domain\Shared\Auth\PartnerContext;
 use App\Domain\Shared\Money\Money;
+use App\Domain\Tasks\Actions\UpdateTaskDescription;
 use App\Domain\Tasks\Models\Task;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -18,7 +19,8 @@ use Tests\Support\McpHttp;
 /*
  * The CRM read tools over POST /mcp (Phase 24, MCP-05; D-21, D-22, D-23, D-24, PD-24-11): list_projects and get_project
  * here, the client and task tools further down. Every tool returns exactly what the REST lookup of /api/v1 returns for
- * the same rows, so each list is compared with the REST answer of the same Admin. Every value is fictional.
+ * the same rows, so each list is compared with the REST answer of the same Admin; get_task alone adds the plain-text
+ * description and its fingerprint (R-24-15-1, owner decision on review WR-04). Every value is fictional.
  */
 
 /**
@@ -364,9 +366,12 @@ it('filters tasks by status and by a title typed without diacritics and refuses 
         ->and(McpHttp::errorText($invalid))->toContain('status');
 });
 
-it('reads one task by its reference and by its uuid exactly as the REST lookup returns it', function (): void {
+it('reads one task by its reference and by its uuid with the REST fields, then the plain-text description and its fingerprint', function (): void {
     $tokens = crmReadToolsTokens();
     $task = crmReadToolsTasks()['tasks'][2];
+    $stored = '<p>Example text with &lt;i&gt;markup&lt;/i&gt; &amp; more</p><p>Second paragraph</p>';
+
+    DB::table('tasks')->where('id', $task->id)->update(['description' => $stored]);
 
     $byReference = McpHttp::call($tokens['mcp'], 'get_task', ['task' => $task->reference]);
     $byId = McpHttp::call($tokens['mcp'], 'get_task', ['task' => $task->id]);
@@ -374,10 +379,28 @@ it('reads one task by its reference and by its uuid exactly as the REST lookup r
     $byReference->assertOk();
     $byId->assertOk();
 
+    $extra = [
+        'description' => "Example text with <i>markup</i> & more\n\nSecond paragraph",
+        'description_fingerprint' => UpdateTaskDescription::fingerprint($stored),
+    ];
+
     expect(McpHttp::isError($byReference))->toBeFalse()
-        ->and(McpHttp::structured($byReference))->toBe(crmReadToolsRest($tokens['rest'], '/api/v1/tasks/'.$task->reference))
-        ->and(McpHttp::structured($byId))->toBe(crmReadToolsRest($tokens['rest'], '/api/v1/tasks/'.$task->id))
+        ->and(McpHttp::structured($byReference))->toBe([...crmReadToolsRest($tokens['rest'], '/api/v1/tasks/'.$task->reference), ...$extra])
+        ->and(McpHttp::structured($byId))->toBe([...crmReadToolsRest($tokens['rest'], '/api/v1/tasks/'.$task->id), ...$extra])
+        ->and(array_keys(McpHttp::structured($byReference)))->toBe(['id', 'project_id', 'reference', 'title', 'status', 'priority', 'description', 'description_fingerprint'])
         ->and(McpHttp::structured($byReference)['reference'])->toBe('BRAVO-1');
+});
+
+it('gives an empty description and the fingerprint of no description for a task without one', function (): void {
+    $tokens = crmReadToolsTokens();
+    $task = crmReadToolsTasks()['tasks'][2];
+
+    DB::table('tasks')->where('id', $task->id)->update(['description' => null]);
+
+    $structured = McpHttp::structured(McpHttp::call($tokens['mcp'], 'get_task', ['task' => $task->reference]));
+
+    expect($structured['description'])->toBe('')
+        ->and($structured['description_fingerprint'])->toBe(UpdateTaskDescription::fingerprint(null));
 });
 
 it('answers not found for an archived task, a task of an archived project, an unknown reference and KEY-0', function (): void {
@@ -399,7 +422,7 @@ it('answers not found for an archived task, a task of an archived project, an un
     }
 });
 
-it('never lets a description or a date of a task or a project reach the answer', function (): void {
+it('never lets a description or a date of a task or a project reach the list tools and get_project', function (): void {
     $tokens = crmReadToolsTokens();
     $fixture = crmReadToolsTasks();
     $task = $fixture['tasks'][0];
@@ -410,7 +433,6 @@ it('never lets a description or a date of a task or a project reach the answer',
 
     $responses = [
         McpHttp::call($tokens['mcp'], 'list_tasks'),
-        McpHttp::call($tokens['mcp'], 'get_task', ['task' => $task->reference]),
         McpHttp::call($tokens['mcp'], 'list_projects'),
         McpHttp::call($tokens['mcp'], 'get_project', ['project' => 'ALPHA']),
     ];
@@ -423,6 +445,23 @@ it('never lets a description or a date of a task or a project reach the answer',
             ->and($text)->not->toContain('rate')
             ->and($text)->not->toContain('price');
     }
+});
+
+it('returns the task description as plain text from get_task and still never a date or a billing value', function (): void {
+    $tokens = crmReadToolsTokens();
+    $task = crmReadToolsTasks()['tasks'][0];
+    $description = implode(' ', ['Secret', 'description', bin2hex(random_bytes(4))]);
+
+    DB::table('tasks')->where('id', $task->id)->update(['description' => '<p>'.$description.'</p>', 'due_date' => '2031-04-05']);
+
+    $response = McpHttp::call($tokens['mcp'], 'get_task', ['task' => $task->reference]);
+    $text = McpHttp::text($response).json_encode(McpHttp::structured($response));
+
+    expect(McpHttp::structured($response)['description'])->toBe($description)
+        ->and($text)->not->toContain('<p>')
+        ->and($text)->not->toContain('2031-04-05')
+        ->and($text)->not->toContain('rate')
+        ->and($text)->not->toContain('price');
 });
 
 it('pages 21 tasks as 20 and 1 with the total and the last page', function (): void {
