@@ -327,7 +327,7 @@ v1 phases (1-17.1) are complete; their progress is in [milestones/v1-ROADMAP.md]
 **Context:** `.planning/phases/24-knowledge-center-mcp-server/24-CONTEXT.md` (decisions D-01 to D-31; REQUIREMENTS.md `API-01` is the v2 REST and MCP line, requirement IDs for this phase are defined by the planner)
 **Requirements**: MCP-01, MCP-02, MCP-03, MCP-04, MCP-05, MCP-06, MCP-07, MCP-08
 **Depends on:** Phase 23
-**Plans:** 5/10 plans executed (6 waves; one /mcp endpoint with per-tool abilities by owner decision; the phase merges as one pull request; the only migration is the activity source CHECK of 24-04, run after the merge of wave 3 in DDEV; every Composer install, Pest, PHPStan and license run happens through DDEV after the merge of its wave into the HEAD branch, one process at a time, never `--parallel`)
+**Plans:** 7/10 plans executed (6 waves; one /mcp endpoint with per-tool abilities by owner decision; the phase merges as one pull request; the only migration is the activity source CHECK of 24-04, run after the merge of wave 3 in DDEV; every Composer install, Pest, PHPStan and license run happens through DDEV after the merge of its wave into the HEAD branch, one process at a time, never `--parallel`)
 
 Plans:
 **Wave 1**
@@ -342,8 +342,8 @@ Plans:
 - [x] 24-05-PLAN.md — Tracer: list and get of clients, projects and tasks with exactly the REST lookup fields, MCP-only status filter, REST parity (wave 3)
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 24-06-PLAN.md — Tracer: update_article for every kind with the base version and redaction number, hub metadata, retrospective sections, create_tag and canonical tag names (wave 4)
-- [ ] 24-07-PLAN.md — Tracer: create_task, update_task and add_task_comment through the panel Actions, plain-text input, internal comments, idempotent creates (wave 4)
+- [x] 24-06-PLAN.md — Tracer: update_article for every kind with the base version and redaction number, hub metadata, retrospective sections, create_tag and canonical tag names (wave 4)
+- [x] 24-07-PLAN.md — Tracer: create_task, update_task and add_task_comment through the panel Actions, plain-text input, internal comments, idempotent creates (wave 4)
 
 **Wave 5** *(blocked on Wave 4 completion)*
 - [ ] 24-08-PLAN.md — Tracer: create_incident with its rows in one transaction, the hub rows beside the export in get_article, and add_incident_row, update_incident_row and remove_incident_row through the ChangeIncident* Actions (wave 5)
