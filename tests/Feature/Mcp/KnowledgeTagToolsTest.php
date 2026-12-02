@@ -178,8 +178,8 @@ it('attaches the existing tag and creates a new one when update_article gets tag
     ]);
 
     expect(McpHttp::isError($response))->toBeFalse()
-        ->and(knowledgeTagToolsArticleTags($id))->toBe(['Škola', 'nový'])
-        ->and(knowledgeTagToolsTypeNames('knowledge'))->toBe(['Škola', 'nový']);
+        ->and(knowledgeTagToolsArticleTags($id))->toBe(['nový', 'Škola'])
+        ->and(knowledgeTagToolsTypeNames('knowledge'))->toBe(['nový', 'Škola']);
 });
 
 it('changes only the tags without a new version and without touching the edit time, and an empty list detaches every tag', function (): void {

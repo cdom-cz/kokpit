@@ -17,6 +17,7 @@ use App\Domain\Shared\Models\Tag;
 use App\Domain\Shared\Tags\TagType;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -360,7 +361,7 @@ final class ArticleWriteInput
 
         $tags = is_array($given)
             ? CreateKnowledgeTag::canonicalNames(array_values(array_filter($given, is_string(...))))
-            : $stored->tagsWithType(TagType::Knowledge->value)->map(static fn (Tag $tag): string => (string) $tag->name)->values()->all();
+            : $stored->tagsWithType(TagType::Knowledge->value)->map(static fn (Model $tag): string => (string) $tag->getAttribute('name'))->values()->all();
 
         return ArticleClassification::from(
             array_key_exists('folder_id', $validated) ? $validated['folder_id'] : $stored->folder_id,

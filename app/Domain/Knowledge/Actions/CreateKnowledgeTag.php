@@ -86,7 +86,7 @@ final class CreateKnowledgeTag
     {
         $mapped = [];
 
-        foreach (array_values($names) as $index => $name) {
+        foreach ($names as $index => $name) {
             $mapped[] = $index < ArticleClassification::MAX_TAGS ? self::canonical($name) : $name;
         }
 
