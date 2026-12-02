@@ -8,7 +8,9 @@ use App\Domain\Identity\Models\User;
 use App\Domain\Projects\Actions\CreateProject;
 use App\Domain\Projects\Models\Project;
 use App\Domain\Shared\Auth\PartnerContext;
+use App\Domain\Tasks\Actions\CreateTask;
 use App\Domain\Tasks\Models\Task;
+use App\Domain\Tasks\Notifications\TaskChangedNotification;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
@@ -225,4 +227,156 @@ it('hides create_task from a crm:read-only token and creates nothing for its cal
     expect(McpHttp::toolNames($list))->not->toContain('create_task')
         ->and(McpHttp::isError($call))->toBeTrue()
         ->and(taskWriteToolsCount())->toBe(0);
+});
+
+/**
+ * A task of the project written through the domain Action as a fresh Admin, in a system run.
+ *
+ * @param  array<string, mixed>  $data
+ */
+function taskWriteToolsTask(Project $project, array $data = []): Task
+{
+    $admin = ApiFixtures::admin();
+
+    return taskWriteToolsSystem(static fn (): Task => app(CreateTask::class)->handle($admin, $project, ['title' => 'Ukázkový úkol', ...$data])->refresh());
+}
+
+/**
+ * The task as stored now, read without the partner scope.
+ */
+function taskWriteToolsFresh(Task $task): Task
+{
+    return taskWriteToolsStored((string) $task->getKey());
+}
+
+it('changes only the status when only the status is sent and returns the REST task fields', function (): void {
+    [, $token] = taskWriteToolsToken();
+    $project = ApiFixtures::project(ApiFixtures::client(), 'DEMO');
+    $task = taskWriteToolsTask($project, [
+        'title' => 'Ukázkový úkol ke změně',
+        'description' => '<p>Původní popis</p>',
+        'start_date' => '2026-03-01',
+        'due_date' => '2026-03-10',
+        'tags' => ['ukázka'],
+    ]);
+
+    $response = McpHttp::call($token, 'update_task', ['task' => $task->reference, 'status' => 'in_progress']);
+    $structured = McpHttp::structured($response);
+    $stored = taskWriteToolsFresh($task);
+
+    expect(McpHttp::isError($response))->toBeFalse()
+        ->and(array_keys($structured))->toBe(['id', 'project_id', 'reference', 'title', 'status', 'priority'])
+        ->and($structured['status'])->toBe('in_progress')
+        ->and($stored->status->value)->toBe('in_progress')
+        ->and($stored->title)->toBe('Ukázkový úkol ke změně')
+        ->and($stored->description)->toBe($task->description)
+        ->and($stored->start_date?->toDateString())->toBe('2026-03-01')
+        ->and($stored->due_date?->toDateString())->toBe('2026-03-10')
+        ->and(taskWriteToolsSystem(static fn (): array => $stored->tagsWithType('task')->pluck('name')->all()))->toBe(['ukázka']);
+});
+
+it('tells a Partner requester of a status change exactly as the panel Action does', function (): void {
+    [, $token] = taskWriteToolsToken();
+    $client = ApiFixtures::client();
+    $project = taskWriteToolsVisibleProject($client);
+    $partner = Canary::partnerFor((string) $client->getKey());
+    $task = taskWriteToolsTask($project, ['requester_id' => $partner->getKey()]);
+
+    Notification::fake();
+
+    $response = McpHttp::call($token, 'update_task', ['task' => $task->reference, 'status' => 'in_progress']);
+
+    expect(McpHttp::isError($response))->toBeFalse();
+
+    Notification::assertSentToTimes($partner, TaskChangedNotification::class, 1);
+    Notification::assertSentTo($partner, TaskChangedNotification::class, static fn (TaskChangedNotification $notification, array $channels): bool => $channels === ['mail', 'database']);
+});
+
+it('ignores prices, the internal note, the estimate and the board flag sent next to a title', function (): void {
+    [, $token] = taskWriteToolsToken();
+    $task = taskWriteToolsTask(ApiFixtures::project(ApiFixtures::client(), 'DEMO'));
+
+    $response = McpHttp::call($token, 'update_task', [
+        'task' => $task->reference,
+        'title' => 'Nový ukázkový název',
+        'hourly_rate' => '1500',
+        'billing_type' => 'fixed_price',
+        'fixed_price' => '9000',
+        'estimate_hours' => '12',
+        'internal_note' => 'Ukázková poznámka',
+        'hidden_on_board' => true,
+    ]);
+
+    $stored = taskWriteToolsFresh($task);
+
+    expect(McpHttp::isError($response))->toBeFalse()
+        ->and($stored->title)->toBe('Nový ukázkový název')
+        ->and(DB::table('task_billing')->where('task_id', $task->getKey())->count())->toBe(0)
+        ->and($stored->hidden_on_board)->toBeFalse();
+});
+
+it('clears a due date with null and refuses a due date before the start date without writing anything', function (): void {
+    [, $token] = taskWriteToolsToken();
+    $project = ApiFixtures::project(ApiFixtures::client(), 'DEMO');
+    $cleared = taskWriteToolsTask($project, ['start_date' => '2026-03-01', 'due_date' => '2026-03-10']);
+    $ordered = taskWriteToolsTask($project, ['start_date' => '2026-03-01', 'due_date' => '2026-03-10', 'title' => 'Úkol s pořadím dat']);
+
+    $clear = McpHttp::call($token, 'update_task', ['task' => $cleared->reference, 'due_date' => null]);
+    $refused = McpHttp::call($token, 'update_task', ['task' => $ordered->reference, 'title' => 'Jiný název', 'start_date' => '2026-05-01', 'due_date' => '2026-04-01']);
+
+    expect(McpHttp::isError($clear))->toBeFalse()
+        ->and(taskWriteToolsFresh($cleared)->due_date)->toBeNull()
+        ->and(taskWriteToolsFresh($cleared)->start_date?->toDateString())->toBe('2026-03-01')
+        ->and(McpHttp::isError($refused))->toBeTrue()
+        ->and(McpHttp::errorText($refused))->toContain(__('kokpit.tasks.errors.dates_order'))
+        ->and(taskWriteToolsFresh($ordered)->title)->toBe('Úkol s pořadím dat')
+        ->and(taskWriteToolsFresh($ordered)->due_date?->toDateString())->toBe('2026-03-10');
+});
+
+it('replaces the description with escaped paragraphs from plain text', function (): void {
+    [, $token] = taskWriteToolsToken();
+    $task = taskWriteToolsTask(ApiFixtures::project(ApiFixtures::client(), 'DEMO'), ['description' => '<p>Původní popis</p>']);
+
+    $response = McpHttp::call($token, 'update_task', ['task' => $task->reference, 'description' => "První <i>řádek</i>\nDruhý řádek\n\nNový odstavec"]);
+
+    $description = (string) taskWriteToolsFresh($task)->description;
+
+    expect(McpHttp::isError($response))->toBeFalse()
+        ->and(substr_count($description, '<p>'))->toBe(2)
+        ->and($description)->toContain('&lt;i&gt;řádek&lt;/i&gt;')
+        ->and($description)->not->toContain('<i>')
+        ->and($description)->not->toContain('Původní popis');
+});
+
+it('answers not found for an archived task, an unknown reference and a malformed value', function (): void {
+    [, $token] = taskWriteToolsToken();
+    $project = ApiFixtures::project(ApiFixtures::client(), 'DEMO');
+    $archived = taskWriteToolsTask($project, ['title' => 'Archivovaný ukázkový úkol']);
+    $archived->delete();
+
+    foreach ([$archived->reference, 'DEMO-9999', 'not a reference!', (string) Str::uuid()] as $reference) {
+        $response = McpHttp::call($token, 'update_task', ['task' => $reference, 'title' => 'Nový název']);
+
+        expect(McpHttp::isError($response))->toBeTrue()
+            ->and(McpHttp::errorText($response))->toBe(__('api.errors.not_found'));
+    }
+
+    expect(taskWriteToolsFresh($archived)->title)->toBe('Archivovaný ukázkový úkol');
+});
+
+it('logs the update with the source mcp and the token id, holding no description text', function (): void {
+    [$admin, $token] = taskWriteToolsToken();
+    $task = taskWriteToolsTask(ApiFixtures::project(ApiFixtures::client(), 'DEMO'));
+    $line = 'Ukázková věta '.bin2hex(random_bytes(4));
+
+    McpHttp::call($token, 'update_task', ['task' => $task->reference, 'title' => 'Přejmenovaný ukázkový úkol', 'description' => $line])->assertOk();
+
+    $rows = taskWriteToolsActivity((string) $task->getKey(), 'updated');
+    $everything = DB::table('activity_log')->get()->map(static fn (object $row): string => json_encode($row, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR))->implode("\n");
+
+    expect($rows)->not->toBeEmpty()
+        ->and($rows[0]->source)->toBe('mcp')
+        ->and($rows[0]->causer_id)->toBe($admin->getKey())
+        ->and((array) json_decode((string) $rows[0]->properties, true))->toHaveKey('token_id', explode('|', $token)[0])
+        ->and($everything)->not->toContain($line);
 });
