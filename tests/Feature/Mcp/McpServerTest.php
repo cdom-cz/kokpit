@@ -104,9 +104,9 @@ it('takes its tools from the six ability registries in a fixed order', function 
 it('registers every tool under the ability and the write flag of its registry', function (): void {
     foreach (KokpitServer::REGISTRIES as $registry) {
         foreach ($registry::CLASSES as $class) {
-            expect(is_subclass_of($class, KokpitTool::class))->toBeTrue("{$class} must extend KokpitTool")
-                ->and($class::requiredAbility())->toBe($registry::ABILITY, "{$class} is registered under the wrong ability")
-                ->and($class::isWrite())->toBe($registry::WRITES, "{$class} is registered under the wrong write flag");
+            expect([$class => is_subclass_of($class, KokpitTool::class)])->toBe([$class => true])
+                ->and([$class => $class::requiredAbility()])->toBe([$class => $registry::ABILITY])
+                ->and([$class => $class::isWrite()])->toBe([$class => $registry::WRITES]);
         }
     }
 });
@@ -123,7 +123,7 @@ it('keeps the write ability on the write registries and the read ability on the 
     foreach (KokpitServer::REGISTRIES as $registry) {
         $isWriteAbility = in_array($registry::ABILITY, [ApiAbility::KnowledgeWrite, ApiAbility::CrmWrite], true);
 
-        expect($registry::WRITES)->toBe($isWriteAbility, "{$registry} mixes a read ability with writes");
+        expect([$registry => $registry::WRITES])->toBe([$registry => $isWriteAbility]);
     }
 });
 
