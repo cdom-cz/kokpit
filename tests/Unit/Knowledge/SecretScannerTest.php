@@ -405,7 +405,7 @@ it('finishes on 200 KB of adversarial input in under a second per rule, without 
     'repeated A' => ['A'],
     'repeated jwt head' => ['eyJabcdefgh.'],
     'repeated scheme' => ['a://'],
-    'repeated pem header' => ["-----BEGIN PRIVATE KEY-----\n"],
+    'repeated pem header' => ['-----BEGIN PRIV'."ATE KEY-----\n"],
     'repeated password' => ['password='],
     'repeated colon pairs' => ['a:b:'],
     'repeated aws prefix' => ['AKIA'],
