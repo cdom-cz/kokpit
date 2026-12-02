@@ -3,16 +3,23 @@
 declare(strict_types=1);
 
 use App\Domain\Audit\ActivitySource;
+use App\Domain\Api\Idempotency\IdempotencyOutcome;
+use App\Domain\Api\Idempotency\IdempotencyStore;
+use App\Domain\Api\Models\IdempotencyKey;
 use App\Domain\Audit\ActivitySourceLabel;
 use App\Domain\Identity\ApiAbility;
 use App\Domain\Identity\Models\User;
+use App\Domain\Knowledge\Models\KnowledgeArticle;
+use App\Domain\Shared\Auth\PartnerContext;
 use App\Http\Middleware\ThrottleMcpCalls;
+use App\Mcp\Support\IdempotentToolCall;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Tests\Support\ApiFixtures;
 use Tests\Support\KnowledgeFixtures;
 use Tests\Support\McpHttp;
+use Tests\Support\SecretFixtures;
 
 /*
  * The write channel of the MCP server (Phase 24, MCP-01, MCP-07; D-17, D-19, PD-24-4, PD-24-8): a call of a write tool
@@ -63,6 +70,14 @@ function mcpWriteChannelProperties(string $subjectId, string $event): array
         ->pluck('properties')
         ->map(static fn (mixed $json): array => (array) json_decode((string) $json, true))
         ->all();
+}
+
+/**
+ * The number of articles stored, archived ones included.
+ */
+function mcpWriteChannelArticleCount(): int
+{
+    return app(PartnerContext::class)->runAsSystem(static fn (): int => KnowledgeArticle::query()->withTrashed()->count());
 }
 
 describe('rate limits per call', function (): void {
@@ -230,5 +245,112 @@ describe('activity rows of an MCP request', function (): void {
 
         expect($row?->source)->toBe('web')
             ->and($properties)->not->toHaveKey('token_id');
+    });
+});
+
+describe('idempotent create', function (): void {
+    it('returns the first result again for the same key and the same arguments without a second article', function (): void {
+        [, $token] = mcpWriteChannelToken();
+        $arguments = ['title' => 'Ukázkový článek', 'body' => 'Text.', 'tags' => ['ukázka'], 'idempotency_key' => 'example-key-1'];
+
+        $first = McpHttp::call($token, 'create_article', $arguments);
+        $second = McpHttp::call($token, 'create_article', $arguments);
+
+        expect(McpHttp::isError($first))->toBeFalse()
+            ->and(McpHttp::isError($second))->toBeFalse()
+            ->and(McpHttp::structured($second))->toBe(McpHttp::structured($first))
+            ->and(McpHttp::structured($second)['article_id'])->toBe(McpHttp::structured($first)['article_id'])
+            ->and(mcpWriteChannelArticleCount())->toBe(1);
+    });
+
+    it('refuses the same key with other arguments and still holds one article', function (): void {
+        [, $token] = mcpWriteChannelToken();
+
+        McpHttp::call($token, 'create_article', ['title' => 'Ukázkový článek', 'idempotency_key' => 'example-key-1']);
+        $second = McpHttp::call($token, 'create_article', ['title' => 'Jiný ukázkový článek', 'idempotency_key' => 'example-key-1']);
+
+        expect(McpHttp::isError($second))->toBeTrue()
+            ->and(McpHttp::errorText($second))->toContain(__('mcp.errors.idempotency_key_reused'))
+            ->and(mcpWriteChannelArticleCount())->toBe(1);
+    });
+
+    it('refuses a key whose first call is still in progress and creates nothing', function (): void {
+        [, $token] = mcpWriteChannelToken();
+        $arguments = ['title' => 'Ukázkový článek'];
+
+        $claim = app(IdempotencyStore::class)->claim(
+            mcpWriteChannelTokenId($token),
+            'example-key-1',
+            IdempotentToolCall::requestHash('create_article', $arguments),
+        );
+
+        $response = McpHttp::call($token, 'create_article', [...$arguments, 'idempotency_key' => 'example-key-1']);
+
+        expect($claim->outcome)->toBe(IdempotencyOutcome::Claimed)
+            ->and(McpHttp::isError($response))->toBeTrue()
+            ->and(McpHttp::errorText($response))->toContain(__('mcp.errors.idempotency_in_progress'))
+            ->and(mcpWriteChannelArticleCount())->toBe(0);
+    });
+
+    it('refuses a key with a space, an empty key and a key of 256 characters', function (): void {
+        [, $token] = mcpWriteChannelToken();
+
+        foreach (['has space', '', str_repeat('a', 256)] as $key) {
+            $response = McpHttp::call($token, 'create_article', ['title' => 'Ukázkový článek', 'idempotency_key' => $key]);
+
+            expect(McpHttp::isError($response))->toBeTrue()
+                ->and(McpHttp::errorText($response))->toContain(__('mcp.errors.idempotency_key_invalid'));
+        }
+
+        expect(mcpWriteChannelArticleCount())->toBe(0);
+    });
+
+    it('releases the key of a create the secret guard refused, so the corrected call with the same key creates the article', function (): void {
+        [, $token] = mcpWriteChannelToken();
+
+        $refused = McpHttp::call($token, 'create_article', [
+            'title' => 'Ukázkový článek',
+            'body' => SecretFixtures::bodyWith(SecretFixtures::stripeLiveSecret(), 2),
+            'idempotency_key' => 'example-key-1',
+        ]);
+
+        $stored = IdempotencyKey::query()->where('token_id', mcpWriteChannelTokenId($token))->count();
+
+        $corrected = McpHttp::call($token, 'create_article', ['title' => 'Ukázkový článek', 'body' => 'Opravený text.', 'idempotency_key' => 'example-key-1']);
+
+        expect(McpHttp::isError($refused))->toBeTrue()
+            ->and($stored)->toBe(0)
+            ->and(McpHttp::isError($corrected))->toBeFalse()
+            ->and(mcpWriteChannelArticleCount())->toBe(1);
+    });
+
+    it('keeps the key of one token apart from the same key of another token of the Admin', function (): void {
+        [$admin, $first] = mcpWriteChannelToken();
+        [, $second] = mcpWriteChannelToken($admin);
+        $arguments = ['title' => 'Ukázkový článek', 'idempotency_key' => 'example-key-1'];
+
+        $one = McpHttp::call($first, 'create_article', $arguments);
+        $two = McpHttp::call($second, 'create_article', $arguments);
+
+        expect(McpHttp::isError($one))->toBeFalse()
+            ->and(McpHttp::isError($two))->toBeFalse()
+            ->and(McpHttp::structured($two)['article_id'])->not->toBe(McpHttp::structured($one)['article_id'])
+            ->and(mcpWriteChannelArticleCount())->toBe(2);
+    });
+
+    it('creates two articles for two calls without a key', function (): void {
+        [, $token] = mcpWriteChannelToken();
+
+        McpHttp::call($token, 'create_article', ['title' => 'Ukázkový článek']);
+        McpHttp::call($token, 'create_article', ['title' => 'Ukázkový článek']);
+
+        expect(mcpWriteChannelArticleCount())->toBe(2);
+    });
+
+    it('does not let the order of the arguments or an ignored extra argument change the request hash', function (): void {
+        expect(IdempotentToolCall::requestHash('create_article', ['title' => 'A', 'body' => 'B', 'idempotency_key' => 'x']))
+            ->toBe(IdempotentToolCall::requestHash('create_article', ['body' => 'B', 'title' => 'A', 'idempotency_key' => 'y']))
+            ->not->toBe(IdempotentToolCall::requestHash('create_article', ['title' => 'A', 'body' => 'C']))
+            ->not->toBe(IdempotentToolCall::requestHash('update_article', ['title' => 'A', 'body' => 'B']));
     });
 });
