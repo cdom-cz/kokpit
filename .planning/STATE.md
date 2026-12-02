@@ -6,10 +6,10 @@ current_phase: 24
 current_phase_name: Knowledge Center MCP Server
 status: executing
 stopped_at: Phase 24 context gathered
-last_updated: "2026-12-02T19:24:37.856Z"
+last_updated: "2026-12-02T20:21:13.223Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 24 execution resumed (wave continue)
-state_head: 121e46e322a813ea7040d2715937f2b005ff5820
+state_head: 32d493af2253db3f5025498014fa8e0d0e3432fe
 progress:
   total_phases: 7
   completed_phases: 5
@@ -32,7 +32,7 @@ See: .planning/PROJECT.md (updated 2026-11-25)
 Phase: 24 (Knowledge Center MCP Server) — EXECUTING
 Plan: 1 of 10
 Status: Executing Phase 24
-Last activity: 2026-12-02 - Completed quick task 261202-new: MCP review warnings WR-01 and WR-03 (tests pending after merge)
+Last activity: 2026-12-02 - Completed quick task 261202-sgz: Add MCP connection setup guide modal on the API Tokens page
 
 Progress: [███████░░░] 71%
 
@@ -957,6 +957,7 @@ Housekeeping: `.planning/codebase/` was committed before hygiene tooling and is 
 | 261202-new | MCP review WR-01/WR-03: nullable update_task schema fields, link targets and list numbers in task description reads | 2026-12-02 | 620bd998 | [261202-new-fix-mcp-review-warnings-nullable-task-up](./quick/261202-new-fix-mcp-review-warnings-nullable-task-up/) |
 | 12 | MCP review WR-02: get_task marks a non-empty task description as untrusted data (description_notice) | 2026-12-02 | ab105652 | — |
 | 13 | Correct the stale PartnerMatrix reason for the get_task MCP tool | 2026-12-02 | 121e46e3 | — |
+| 261202-sgz | Add MCP connection setup guide modal on the API Tokens page | 2026-12-02 | 32d493af | [261202-sgz-add-mcp-connection-setup-guide-modal-on-](./quick/261202-sgz-add-mcp-connection-setup-guide-modal-on-/) |
 
 ### Roadmap Evolution
 
