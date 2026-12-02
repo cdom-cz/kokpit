@@ -8,6 +8,7 @@ use App\Mcp\Support\KokpitTool;
 use App\Mcp\Tools\Knowledge\GetArticleTool;
 use Illuminate\Routing\Route as LaravelRoute;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Testing\TestResponse;
 use Tests\Support\ApiFixtures;
 use Tests\Support\McpHttp;
 use Tests\Support\PartnerMatrix;
@@ -229,4 +230,91 @@ it('reports a planted endpoint row that admits a Partner, has no reason or loses
     unset($row['abilities']);
 
     expect(PartnerMatrix::mcpEndpointProblems($row))->toContain('MCP endpoint has no abilities');
+});
+
+/**
+ * A JSON-RPC request of one protocol era to the endpoint: the legacy form (2025-11-25) carries no `_meta` and no
+ * mirrored headers, the stateless form (2026-07-28) carries both.
+ */
+function mcpServerRequest(string $token, string $method, bool $legacy): TestResponse
+{
+    $params = $legacy
+        ? (object) []
+        : ['_meta' => [
+            'io.modelcontextprotocol/protocolVersion' => McpHttp::PROTOCOL,
+            'io.modelcontextprotocol/clientCapabilities' => (object) [],
+        ]];
+
+    $headers = ['Accept' => 'application/json, text/event-stream'];
+
+    $headers += $legacy
+        ? ['MCP-Protocol-Version' => '2025-11-25']
+        : ['MCP-Protocol-Version' => McpHttp::PROTOCOL, 'Mcp-Method' => $method];
+
+    return McpHttp::raw('POST', $token, (string) json_encode(['jsonrpc' => '2.0', 'id' => 1, 'method' => $method, 'params' => $params]), $headers);
+}
+
+it('completes the 2025-11-25 handshake of a legacy client and offers tools only', function (): void {
+    $token = ApiFixtures::token(ApiFixtures::admin(), [ApiAbility::KnowledgeRead->value]);
+
+    $response = McpHttp::legacyInitialize($token, '2025-11-25');
+
+    $response->assertOk();
+
+    $result = McpHttp::message($response)['result'] ?? [];
+    $capabilities = array_keys((array) ($result['capabilities'] ?? []));
+
+    expect(McpHttp::isError($response))->toBeFalse()
+        ->and($result['protocolVersion'] ?? null)->toBe('2025-11-25')
+        ->and($capabilities)->toContain('tools')
+        ->and($capabilities)->not->toContain('resources')
+        ->and($capabilities)->not->toContain('prompts');
+});
+
+it('lists get_article to a legacy client after its handshake', function (): void {
+    $token = ApiFixtures::token(ApiFixtures::admin(), [ApiAbility::KnowledgeRead->value]);
+
+    McpHttp::legacyInitialize($token, '2025-11-25')->assertOk();
+
+    $response = mcpServerRequest($token, 'tools/list', true);
+
+    $response->assertOk();
+
+    expect(McpHttp::toolNames($response))->toBe(['get_article']);
+});
+
+it('answers resources/list and prompts/list with a JSON-RPC error in both protocol eras', function (bool $legacy, string $method): void {
+    $token = ApiFixtures::token(ApiFixtures::admin(), [ApiAbility::KnowledgeRead->value]);
+
+    $response = mcpServerRequest($token, $method, $legacy);
+
+    expect(McpHttp::isError($response))->toBeTrue()
+        ->and(McpHttp::message($response)['error']['code'] ?? null)->toBe(-32601)
+        ->and(McpHttp::message($response))->not->toHaveKey('result');
+})->with([
+    'legacy resources/list' => [true, 'resources/list'],
+    'legacy prompts/list' => [true, 'prompts/list'],
+    'stateless resources/list' => [false, 'resources/list'],
+    'stateless prompts/list' => [false, 'prompts/list'],
+]);
+
+it('describes every tool and every parameter in non-empty printable ASCII English', function (): void {
+    $token = ApiFixtures::token(ApiFixtures::admin(), [
+        ApiAbility::KnowledgeRead->value,
+        ApiAbility::KnowledgeWrite->value,
+        ApiAbility::CrmRead->value,
+        ApiAbility::CrmWrite->value,
+    ]);
+
+    $tools = McpHttp::message(McpHttp::list($token))['result']['tools'] ?? [];
+
+    expect($tools)->not->toBeEmpty();
+
+    foreach ($tools as $tool) {
+        expect(preg_match('/^[\x20-\x7E]+$/', (string) ($tool['description'] ?? '')))->toBe(1);
+
+        foreach ($tool['inputSchema']['properties'] ?? [] as $property) {
+            expect(preg_match('/^[\x20-\x7E]+$/', (string) ($property['description'] ?? '')))->toBe(1);
+        }
+    }
 });

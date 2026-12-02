@@ -107,6 +107,27 @@ it('writes one activity row with the name and abilities and neither the token no
         ->and($encoded)->not->toContain((string) $issued->accessToken->refresh()->token);
 });
 
+it('issues a token with the four MCP abilities and stores exactly those four strings', function (): void {
+    $admin = ApiFixtures::admin();
+
+    $issued = app(IssueApiToken::class)->handle(
+        $admin,
+        'Example MCP client',
+        [ApiAbility::KnowledgeRead, ApiAbility::KnowledgeWrite, ApiAbility::CrmRead, ApiAbility::CrmWrite],
+        ApiTokenExpiry::None,
+    );
+
+    expect($issued->accessToken->refresh()->abilities)->toBe(['knowledge:read', 'knowledge:write', 'crm:read', 'crm:write']);
+});
+
+it('still refuses a Partner a token with MCP abilities and leaves no token behind', function (): void {
+    $partner = Canary::partnerFor(ApiFixtures::client()->id);
+
+    expect(fn () => app(IssueApiToken::class)->handle($partner, 'Example MCP client', [ApiAbility::KnowledgeRead, ApiAbility::CrmWrite], ApiTokenExpiry::None))
+        ->toThrow(AuthorizationException::class)
+        ->and(PersonalAccessToken::query()->count())->toBe(0);
+});
+
 it('computes the status of a token from its expiry', function (): void {
     $now = CarbonImmutable::parse('2026-10-14 10:00:00', 'UTC');
 
