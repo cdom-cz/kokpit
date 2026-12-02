@@ -327,7 +327,7 @@ v1 phases (1-17.1) are complete; their progress is in [milestones/v1-ROADMAP.md]
 **Context:** `.planning/phases/24-knowledge-center-mcp-server/24-CONTEXT.md` (decisions D-01 to D-31; REQUIREMENTS.md `API-01` is the v2 REST and MCP line, requirement IDs for this phase are defined by the planner)
 **Requirements**: MCP-01, MCP-02, MCP-03, MCP-04, MCP-05, MCP-06, MCP-07, MCP-08
 **Depends on:** Phase 23
-**Plans:** 2/10 plans executed (6 waves; one /mcp endpoint with per-tool abilities by owner decision; the phase merges as one pull request; the only migration is the activity source CHECK of 24-04, run after the merge of wave 3 in DDEV; every Composer install, Pest, PHPStan and license run happens through DDEV after the merge of its wave into the HEAD branch, one process at a time, never `--parallel`)
+**Plans:** 5/10 plans executed (6 waves; one /mcp endpoint with per-tool abilities by owner decision; the phase merges as one pull request; the only migration is the activity source CHECK of 24-04, run after the merge of wave 3 in DDEV; every Composer install, Pest, PHPStan and license run happens through DDEV after the merge of its wave into the HEAD branch, one process at a time, never `--parallel`)
 
 Plans:
 **Wave 1**
@@ -337,9 +337,9 @@ Plans:
 - [x] 24-02-PLAN.md — Tracer: the six ability registries and server helpers, the Admin-only Partner matrix row of /mcp, get_article for every kind with one not-found (sub-pages of sensitive hubs included), the byte ceiling, the legacy handshake (wave 2)
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 24-03-PLAN.md — Tracer: search_knowledge, list_recent and list_folders_and_tags over the shared visibility base, plain snippets, visible-only counts (wave 3)
-- [ ] 24-04-PLAN.md — Tracer: create_article through SaveArticle, the activity source mcp with the token id, read and write buckets with a Czech 429, the idempotency key over IdempotencyStore (wave 3)
-- [ ] 24-05-PLAN.md — Tracer: list and get of clients, projects and tasks with exactly the REST lookup fields, MCP-only status filter, REST parity (wave 3)
+- [x] 24-03-PLAN.md — Tracer: search_knowledge, list_recent and list_folders_and_tags over the shared visibility base, plain snippets, visible-only counts (wave 3)
+- [x] 24-04-PLAN.md — Tracer: create_article through SaveArticle, the activity source mcp with the token id, read and write buckets with a Czech 429, the idempotency key over IdempotencyStore (wave 3)
+- [x] 24-05-PLAN.md — Tracer: list and get of clients, projects and tasks with exactly the REST lookup fields, MCP-only status filter, REST parity (wave 3)
 
 **Wave 4** *(blocked on Wave 3 completion)*
 - [ ] 24-06-PLAN.md — Tracer: update_article for every kind with the base version and redaction number, hub metadata, retrospective sections, create_tag and canonical tag names (wave 4)
