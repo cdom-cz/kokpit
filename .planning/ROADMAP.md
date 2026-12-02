@@ -327,11 +327,11 @@ v1 phases (1-17.1) are complete; their progress is in [milestones/v1-ROADMAP.md]
 **Context:** `.planning/phases/24-knowledge-center-mcp-server/24-CONTEXT.md` (decisions D-01 to D-31; REQUIREMENTS.md `API-01` is the v2 REST and MCP line, requirement IDs for this phase are defined by the planner)
 **Requirements**: MCP-01, MCP-02, MCP-03, MCP-04, MCP-05, MCP-06, MCP-07, MCP-08
 **Depends on:** Phase 23
-**Plans:** 10 plans (6 waves; one /mcp endpoint with per-tool abilities by owner decision; the phase merges as one pull request; the only migration is the activity source CHECK of 24-04, run after the merge of wave 3 in DDEV; every Composer install, Pest, PHPStan and license run happens through DDEV after the merge of its wave into the HEAD branch, one process at a time, never `--parallel`)
+**Plans:** 1/10 plans executed (6 waves; one /mcp endpoint with per-tool abilities by owner decision; the phase merges as one pull request; the only migration is the activity source CHECK of 24-04, run after the merge of wave 3 in DDEV; every Composer install, Pest, PHPStan and license run happens through DDEV after the merge of its wave into the HEAD branch, one process at a time, never `--parallel`)
 
 Plans:
 **Wave 1**
-- [ ] 24-01-PLAN.md — Tracer: laravel/mcp (after a blocking legitimacy check of its full lock delta), the four MCP abilities on the token screen, the one /mcp route group, the server, the tool base with per-tool ability and Czech errors, the visibility reader, get_article as the canonical export (wave 1)
+- [x] 24-01-PLAN.md — Tracer: laravel/mcp (after a blocking legitimacy check of its full lock delta), the four MCP abilities on the token screen, the one /mcp route group, the server, the tool base with per-tool ability and Czech errors, the visibility reader, get_article as the canonical export (wave 1)
 
 **Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 24-02-PLAN.md — Tracer: the six ability registries and server helpers, the Admin-only Partner matrix row of /mcp, get_article for every kind with one not-found (sub-pages of sensitive hubs included), the byte ceiling, the legacy handshake (wave 2)
