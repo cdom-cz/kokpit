@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Filament\Resources\ApiTokenResource\Pages\ListApiTokens;
 use App\Filament\Support\McpConnectionGuideAction;
+use Dom\HTMLDocument;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Support\Icons\Heroicon;
@@ -11,6 +12,7 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\URL;
 use Livewire\Livewire;
 use Tests\Support\Canary;
+use Tests\Support\ClickHandlerHtml;
 
 /*
  * The MCP connection guide of the API token screen (MCP-01): an informational modal behind a header button that tells
@@ -89,4 +91,126 @@ it('points the address at a registered POST endpoint', function (): void {
     );
 
     expect($routes)->toHaveCount(1);
+});
+
+/*
+ * The two snippets: the Claude Code command and the .mcp.json config, each with its own copy button.
+ */
+
+/**
+ * The copy buttons of the modal as a browser would see them, with the snippet each one would copy: the textarea found
+ * by the same upward walk as findSource() in resources/js/kokpit-clipboard.js.
+ *
+ * @return list<array{value: string, attributes: list<string>, label: string, snippet: ?string}>
+ */
+function mcpGuideCopyButtons(string $html): array
+{
+    $dom = HTMLDocument::createFromString('<!DOCTYPE html><html><body>'.$html.'</body></html>', LIBXML_NOERROR, 'UTF-8');
+    $buttons = [];
+
+    foreach ($dom->querySelectorAll('button') as $button) {
+        $value = $button->getAttribute('x-on:click');
+
+        if ($value === null || ! str_contains($value, 'kokpitCopyText')) {
+            continue;
+        }
+
+        $names = [];
+
+        foreach ($button->attributes as $attribute) {
+            $names[] = $attribute->name;
+        }
+
+        $source = null;
+
+        for ($node = $button; $node !== null && $source === null; $node = $node->parentElement) {
+            $source = $node->querySelector('[data-kokpit-copy-source]');
+        }
+
+        $buttons[] = [
+            'value' => $value,
+            'attributes' => $names,
+            'label' => trim((string) $button->textContent),
+            'snippet' => $source?->getAttribute('data-kokpit-mcp-snippet'),
+        ];
+    }
+
+    return $buttons;
+}
+
+it('builds the Claude Code command with the instance address and a placeholder token', function (): void {
+    mcpGuideForceRoot();
+
+    expect(McpConnectionGuideAction::cliSnippet())
+        ->toBe('claude mcp add --transport http kokpit https://app.example.com/mcp --header "Authorization: Bearer VAS_TOKEN"');
+});
+
+it('builds a .mcp.json config that reads the token from an environment variable', function (): void {
+    mcpGuideForceRoot();
+
+    expect(json_decode(McpConnectionGuideAction::jsonSnippet(), true, 512, JSON_THROW_ON_ERROR))->toBe([
+        'mcpServers' => [
+            'kokpit' => [
+                'type' => 'http',
+                'url' => 'https://app.example.com/mcp',
+                'headers' => ['Authorization' => 'Bearer ${KOKPIT_MCP_TOKEN}'],
+            ],
+        ],
+    ]);
+});
+
+it('prints readable snippets that carry no token', function (): void {
+    mcpGuideForceRoot();
+
+    expect(McpConnectionGuideAction::jsonSnippet())
+        ->toContain("\n")
+        ->toContain('/mcp')
+        ->not->toContain('\/mcp')
+        // A Sanctum plain token always has a "|" between its id and its secret.
+        ->not->toContain('|')
+        ->and(McpConnectionGuideAction::cliSnippet())->not->toContain('|');
+});
+
+it('fills both snippets into the modal and keeps it close-only', function (): void {
+    mcpGuideForceRoot();
+
+    $page = Livewire::test(ListApiTokens::class)
+        ->mountAction('mcpGuide')
+        ->assertSchemaStateSet([
+            'mcp_cli' => McpConnectionGuideAction::cliSnippet(),
+            'mcp_json' => McpConnectionGuideAction::jsonSnippet(),
+        ])
+        ->assertMountedActionModalSee([
+            'Claude Code (příkazová řádka)',
+            'Konfigurace JSON',
+            __('kokpit.api_tokens.mcp_guide.cli.help', ['placeholder' => 'VAS_TOKEN']),
+            __('kokpit.api_tokens.mcp_guide.json.help', ['variable' => 'KOKPIT_MCP_TOKEN']),
+        ]);
+
+    expect(array_keys($page->instance()->getMountedAction()->getVisibleModalFooterActions()))->toBe(['cancel']);
+});
+
+it('gives each snippet a copy button that copies that snippet and no other', function (): void {
+    $page = Livewire::test(ListApiTokens::class)->mountAction('mcpGuide');
+
+    $buttons = mcpGuideCopyButtons($page->getMountedActionModalHtml());
+
+    expect($buttons)->toHaveCount(2)
+        ->and(array_column($buttons, 'snippet', 'label'))->toBe([
+            'Zkopírovat příkaz' => 'cli',
+            'Zkopírovat konfiguraci' => 'json',
+        ]);
+
+    foreach ($buttons as $button) {
+        expect(ClickHandlerHtml::problems(['value' => $button['value'], 'attributes' => $button['attributes']]))->toBe([]);
+    }
+});
+
+it('never shows the secret of an existing token', function (): void {
+    $plain = $this->admin->createToken('Example MCP client', ['knowledge:read'])->plainTextToken;
+    $secret = explode('|', $plain)[1];
+
+    $page = Livewire::test(ListApiTokens::class)->mountAction('mcpGuide');
+
+    expect($page->getMountedActionModalHtml())->not->toContain($secret);
 });

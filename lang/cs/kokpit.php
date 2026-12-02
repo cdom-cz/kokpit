@@ -197,6 +197,20 @@ return [
                 'copied' => 'Adresa byla zkopírována',
                 'transport' => 'Transport HTTP (Streamable HTTP). Server nabízí jen nástroje, žádné zdroje ani prompty.',
             ],
+            'cli' => [
+                'heading' => 'Claude Code (příkazová řádka)',
+                'help' => 'Místo :placeholder vložte token, který se zobrazil při jeho vytvoření. Bez volby --scope se server uloží jen pro aktuální projekt. Stav připojení ověříte příkazem claude mcp list.',
+                'label' => 'Příkaz',
+                'copy' => 'Zkopírovat příkaz',
+                'copied' => 'Příkaz byl zkopírován',
+            ],
+            'json' => [
+                'heading' => 'Konfigurace JSON',
+                'help' => 'Soubor .mcp.json v kořeni projektu, který čte Claude Code. Token se dosadí z proměnné prostředí :variable, takže soubor žádný token neobsahuje. U jiného klienta MCP zadejte stejnou adresu, transport HTTP a hlavičku Authorization podle jeho dokumentace.',
+                'label' => 'Obsah souboru .mcp.json',
+                'copy' => 'Zkopírovat konfiguraci',
+                'copied' => 'Konfigurace byla zkopírována',
+            ],
         ],
         'revoke' => [
             'heading' => 'Zneplatnit token?',
