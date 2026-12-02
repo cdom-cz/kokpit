@@ -24,5 +24,6 @@ final class PageRetrospectiveWriteTools
      */
     public const array CLASSES = [
         AddIncidentPageTool::class,
+        OpenRetrospectiveTool::class,
     ];
 }
