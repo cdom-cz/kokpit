@@ -325,9 +325,29 @@ v1 phases (1-17.1) are complete; their progress is in [milestones/v1-ROADMAP.md]
 
 **Goal:** An Admin's MCP client can search, read, create and update knowledge articles of every kind (general, incident, sub-page, retrospective) and create and attach knowledge tags, and can read clients, projects and tasks, create and update tasks and write internal comments on them, through a remote HTTP MCP server with Sanctum token abilities (`knowledge:read`, `knowledge:write`, `crm:read`, `crm:write`), bound to the same visibility, sensitivity, secret-guard, versioning and Partner-isolation rules as the web panel; sensitive articles are never exposed, sharing is never set, no files or images are handled
 **Context:** `.planning/phases/24-knowledge-center-mcp-server/24-CONTEXT.md` (decisions D-01 to D-31; REQUIREMENTS.md `API-01` is the v2 REST and MCP line, requirement IDs for this phase are defined by the planner)
-**Requirements**: TBD
+**Requirements**: MCP-01, MCP-02, MCP-03, MCP-04, MCP-05, MCP-06, MCP-07, MCP-08
 **Depends on:** Phase 23
-**Plans:** 0 plans
+**Plans:** 10 plans (6 waves; one /mcp endpoint with per-tool abilities by owner decision; the phase merges as one pull request; the only migration is the activity source CHECK of 24-04, run after the merge of wave 3 in DDEV; every Composer install, Pest, PHPStan and license run happens through DDEV after the merge of its wave into the HEAD branch, one process at a time, never `--parallel`)
 
 Plans:
-- [ ] TBD (run /gsd-plan-phase 24 to break down)
+**Wave 1**
+- [ ] 24-01-PLAN.md — Tracer: laravel/mcp (after a blocking legitimacy check of its full lock delta), the four MCP abilities on the token screen, the one /mcp route group, the server, the tool base with per-tool ability and Czech errors, the visibility reader, get_article as the canonical export (wave 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 24-02-PLAN.md — Tracer: the six ability registries and server helpers, the Admin-only Partner matrix row of /mcp, get_article for every kind with one not-found (sub-pages of sensitive hubs included), the byte ceiling, the legacy handshake (wave 2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 24-03-PLAN.md — Tracer: search_knowledge, list_recent and list_folders_and_tags over the shared visibility base, plain snippets, visible-only counts (wave 3)
+- [ ] 24-04-PLAN.md — Tracer: create_article through SaveArticle, the activity source mcp with the token id, read and write buckets with a Czech 429, the idempotency key over IdempotencyStore (wave 3)
+- [ ] 24-05-PLAN.md — Tracer: list and get of clients, projects and tasks with exactly the REST lookup fields, MCP-only status filter, REST parity (wave 3)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 24-06-PLAN.md — Tracer: update_article for every kind with the base version and redaction number, hub metadata, retrospective sections, create_tag and canonical tag names (wave 4)
+- [ ] 24-07-PLAN.md — Tracer: create_task, update_task and add_task_comment through the panel Actions, plain-text input, internal comments, idempotent creates (wave 4)
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 24-08-PLAN.md — Tracer: create_incident with its rows in one transaction, the hub rows beside the export in get_article, and add_incident_row, update_incident_row and remove_incident_row through the ChangeIncident* Actions (wave 5)
+- [ ] 24-09-PLAN.md — Tracer: add_incident_page through the one input builder and open_retrospective (wave 5)
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 24-10-PLAN.md — Tracer: Partner matrix rows of all twenty-two tools, the MCP access and canary audits (sub-pages of sensitive hubs included), the MCP seam and error-hygiene tests, idempotency under real concurrency; phase gate (wave 6)

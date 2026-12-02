@@ -487,18 +487,27 @@ $response = $this->postJson('/mcp', [
 | A7 | Owner accepts "plain text in, HTML out" for task description and comment arguments | Finding F9 | Task text formatting is limited; alternative is allowing a documented HTML subset |
 | A8 | 19 tools in one `tools/list` page is acceptable for client context budgets | Finding F14 | Large descriptions cost client context; keep descriptions short |
 
-## Open Questions
+## Open Questions (RESOLVED)
+
+All seven questions were resolved by the owner on 2026-12-02, after this research; the planning decisions that record them are in 24-01-PLAN.md.
 
 1. **Single endpoint with per-tool abilities instead of route groups per ability (F1).**
    - What we know: one URL, one POST route; Sanctum `ability:` accepts any-of; the package hides unauthorised tools.
    - What's unclear: whether the owner accepts the wording change of D-02/D-22/D-28.
    - Recommendation: accept; the walk test is the replacement guarantee. Fallback is two endpoints.
+   - **RESOLVED (owner, 2026-12-02):** accepted. One `/mcp` endpoint with an any-of `ability:` gate, the ability enforced per tool (`shouldRegister` plus a check in `handle`), one tool registry per ability area and a structural walk test. Recorded as PD-24-1.
 2. **D-26 for sub-pages and retrospectives (F3).** Recommendation: tags on general articles and hubs only; sub-page inherits the hub; retrospective none.
+   - **RESOLVED (owner, 2026-12-02):** accepted as recommended. Recorded as PD-24-9.
 3. **Status filters (F6).** Recommendation: add `status` filter on `list_projects` and `list_tasks` (MCP-only, enum values), keep REST untouched; or drop from D-21.
+   - **RESOLVED (owner, 2026-12-02):** accepted: an MCP-only `status` filter on list_projects and list_tasks; the REST API is unchanged. Recorded as PD-24-11.
 4. **Task description input format (F9).** Recommendation: plain text, converted to safe paragraphs.
+   - **RESOLVED (owner, 2026-12-02):** accepted: plain text in for task descriptions and comments. Recorded as PD-24-12.
 5. **Token identity in the log (F10).** Recommendation: source `mcp` + causer; add `token_id` property only if the allowlist test and presenter tolerate it.
+   - **RESOLVED (owner, 2026-12-02):** accepted; the condition was checked during planning (ActivityPresenter renders `attribute_changes` only and never reads properties; ActivityAllowlistTest checks model attributes only), so `token_id` is added to the properties of rows written under source `mcp`. Recorded as PD-24-8.
 6. **`get_task` shows no description or dates (D-23 says reuse REST fields).** An AI that edits a description cannot read it first. Recommendation: keep D-23 as written; if the owner wants description, add it as an MCP-only field after a Partner-matrix review.
+   - **RESOLVED (owner, 2026-12-02):** accepted: get_task returns the REST TaskResource fields only. Recorded as PD-24-11 (and PD-24-12 for the consequence on UpdateTaskDescription).
 7. **Incident hub metadata on update.** D-09 lists create and update for every kind; `UpdateIncidentDetails` exists. Recommendation: `update_article` accepts optional incident fields (`occurred_at`, `occurred_timezone`, `severity`, `incident_status`, `affected_system`) for hubs only; no row updates.
+   - **RESOLVED (owner, 2026-12-02):** hub metadata through update_article for hubs only, as recommended (PD-24-10). The "no row updates" part was overruled by a later owner decision of the same day: incident cause, timeline, action and follow-up rows can be added, changed and removed on an existing hub through the ChangeIncident* Actions (tools add_incident_row, update_incident_row, remove_incident_row) and are readable as structured rows of get_article. Recorded as PD-24-13 and PD-24-19.
 
 ## Environment Availability
 
