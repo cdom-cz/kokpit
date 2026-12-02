@@ -14,6 +14,7 @@ return [
         'invalid_input' => 'Neplatné vstupní údaje: :errors',
         'write_failed' => 'Zápis se nepodařil. Zkuste to znovu.',
         'failed' => 'Nástroj selhal. Zkuste to znovu.',
+        'article_too_large' => 'Článek je pro přenos přes MCP příliš velký. Otevřete ho v panelu.',
     ],
 
 ];

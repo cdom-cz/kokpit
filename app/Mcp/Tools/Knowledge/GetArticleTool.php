@@ -75,6 +75,11 @@ final class GetArticleTool extends KokpitTool
             return ToolErrors::notFound();
         }
 
+        // An export above the ceiling is refused whole: a shortened article would be edited back as if it were complete.
+        if (strlen($text) > (int) config('kokpit.mcp.max_article_bytes')) {
+            return Response::error(__('mcp.errors.article_too_large'));
+        }
+
         return $this->result([
             'article_id' => $article->getKey(),
             'kind' => $article->kind->value,

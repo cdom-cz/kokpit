@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Domain\Identity\ApiAbility;
 use App\Domain\Identity\Models\User;
+use App\Domain\Knowledge\Enums\ArticleKind;
 use App\Domain\Knowledge\Export\ArticleMarkdownExport;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Shared\Auth\PartnerContext;
@@ -201,4 +202,147 @@ it('locks laravel/mcp under the MIT license', function (): void {
     expect($composer['require']['laravel/mcp'])->toBe('^1.3')
         ->and($locked)->toHaveCount(1)
         ->and($locked[0]['license'])->toBe(['MIT']);
+});
+
+/**
+ * One hidden article per refusal case of the matrix, each with the strings that must never appear in the answer: the
+ * title, a body line, and for a sub-page also the id and the incident reference of its hub (PD-24-15, T-24-08).
+ *
+ * @return array<string, array{id: string, secrets: list<string>}>
+ */
+function getArticleToolHiddenCases(): array
+{
+    $canary = Canary::canary('hidden');
+
+    $sensitive = KnowledgeFixtures::article(['title' => 'Citlivý '.$canary, 'body_md' => 'Řádek '.$canary, 'sensitive' => true]);
+    $archived = KnowledgeFixtures::archived(['title' => 'Archivovaný '.$canary, 'body_md' => 'Řádek '.$canary]);
+
+    $archivedHub = KnowledgeFixtures::archived(['kind' => ArticleKind::Incident, 'title' => 'Archivovaný incident '.$canary]);
+    $pageOfArchivedHub = KnowledgeFixtures::incidentPage($archivedHub, attributes: ['title' => 'Stránka '.$canary, 'body_md' => 'Řádek '.$canary]);
+
+    $sensitiveHub = KnowledgeFixtures::incident(['title' => 'Citlivý incident '.$canary, 'sensitive' => true]);
+    $pageOfSensitiveHub = KnowledgeFixtures::incidentPage($sensitiveHub, attributes: ['title' => 'Stránka '.$canary, 'body_md' => 'Řádek '.$canary]);
+
+    return [
+        'sensitive article' => ['id' => (string) $sensitive->getKey(), 'secrets' => [$canary]],
+        'archived article' => ['id' => (string) $archived->getKey(), 'secrets' => [$canary]],
+        'sub-page of an archived hub' => [
+            'id' => (string) $pageOfArchivedHub->getKey(),
+            'secrets' => [$canary, (string) $archivedHub->getKey(), (string) $archivedHub->incidentReference()],
+        ],
+        'non-sensitive sub-page of a sensitive hub' => [
+            'id' => (string) $pageOfSensitiveHub->getKey(),
+            'secrets' => [$canary, (string) $sensitiveHub->getKey(), (string) $sensitiveHub->incidentReference()],
+        ],
+        'unknown id' => ['id' => (string) Str::uuid(), 'secrets' => [$canary]],
+        'malformed id' => ['id' => 'not-a-uuid', 'secrets' => [$canary]],
+    ];
+}
+
+it('answers every hidden case with the one not-found text of the API and no trace of the article or its hub', function (): void {
+    $token = ApiFixtures::token(ApiFixtures::admin(), [ApiAbility::KnowledgeRead->value]);
+
+    foreach (getArticleToolHiddenCases() as $case => $hidden) {
+        $response = McpHttp::call($token, 'get_article', ['article_id' => $hidden['id']]);
+
+        // The case name is the key of the failing assertion's data when a case breaks.
+        expect([$case => McpHttp::isError($response)])->toBe([$case => true])
+            ->and([$case => McpHttp::errorText($response)])->toBe([$case => __('api.errors.not_found')]);
+
+        foreach ($hidden['secrets'] as $secret) {
+            expect($secret)->not->toBe('')
+                ->and(str_contains((string) $response->getContent(), $secret))->toBeFalse();
+        }
+    }
+});
+
+it('serves an incident hub with the kind incident', function (): void {
+    $admin = ApiFixtures::admin();
+    $hub = KnowledgeFixtures::incident(['title' => 'Ukázkový incident']);
+    $token = ApiFixtures::token($admin, [ApiAbility::KnowledgeRead->value]);
+
+    $response = McpHttp::call($token, 'get_article', ['article_id' => $hub->getKey()]);
+
+    expect(McpHttp::isError($response))->toBeFalse()
+        ->and(McpHttp::structured($response)['kind'])->toBe('incident')
+        ->and(McpHttp::text($response))->toBe(getArticleToolExport($admin, $hub));
+});
+
+it('serves an incident sub-page under a live hub with the kind incident_page', function (): void {
+    $admin = ApiFixtures::admin();
+    $page = KnowledgeFixtures::incidentPage(KnowledgeFixtures::incident(), attributes: ['body_md' => 'Průběh ukázkového incidentu.']);
+    $token = ApiFixtures::token($admin, [ApiAbility::KnowledgeRead->value]);
+
+    $response = McpHttp::call($token, 'get_article', ['article_id' => $page->getKey()]);
+
+    expect(McpHttp::isError($response))->toBeFalse()
+        ->and(McpHttp::structured($response)['kind'])->toBe('incident_page')
+        ->and(McpHttp::text($response))->toBe(getArticleToolExport($admin, $page));
+});
+
+it('serves a retrospective with the kind retrospective', function (): void {
+    $admin = ApiFixtures::admin();
+    $retrospective = KnowledgeFixtures::retrospective(ApiFixtures::project(ApiFixtures::client()), ['body_md' => 'Co se povedlo v ukázkovém projektu.']);
+    $token = ApiFixtures::token($admin, [ApiAbility::KnowledgeRead->value]);
+
+    $response = McpHttp::call($token, 'get_article', ['article_id' => $retrospective->getKey()]);
+
+    expect(McpHttp::isError($response))->toBeFalse()
+        ->and(McpHttp::structured($response)['kind'])->toBe('retrospective')
+        ->and(McpHttp::text($response))->toBe(getArticleToolExport($admin, $retrospective));
+});
+
+it('accepts an upper-case article id of a visible article', function (): void {
+    $article = getArticleToolArticle();
+    $token = ApiFixtures::token(ApiFixtures::admin(), [ApiAbility::KnowledgeRead->value]);
+
+    $response = McpHttp::call($token, 'get_article', ['article_id' => strtoupper((string) $article->getKey())]);
+
+    expect(McpHttp::isError($response))->toBeFalse()
+        ->and(McpHttp::structured($response)['article_id'])->toBe($article->getKey());
+});
+
+it('answers an export above the byte ceiling with the Czech error and no line of the text', function (): void {
+    $canary = Canary::canary('ceiling');
+    $article = KnowledgeFixtures::article(['title' => 'Dlouhý článek', 'body_md' => "První řádek {$canary}\n".str_repeat("Další řádek dlouhého textu.\n", 20)]);
+    $token = ApiFixtures::token(ApiFixtures::admin(), [ApiAbility::KnowledgeRead->value]);
+
+    config(['kokpit.mcp.max_article_bytes' => 64]);
+
+    $response = McpHttp::call($token, 'get_article', ['article_id' => $article->getKey()]);
+
+    expect(McpHttp::isError($response))->toBeTrue()
+        ->and(McpHttp::errorText($response))->toBe(__('mcp.errors.article_too_large'))
+        ->and(McpHttp::errorText($response))->toBe('Článek je pro přenos přes MCP příliš velký. Otevřete ho v panelu.')
+        ->and($response->getContent())->not->toContain($canary)
+        ->and($response->getContent())->not->toContain('Další řádek');
+});
+
+it('returns the same article whole with the default ceiling', function (): void {
+    $admin = ApiFixtures::admin();
+    $article = KnowledgeFixtures::article(['title' => 'Dlouhý článek', 'body_md' => str_repeat("Další řádek dlouhého textu.\n", 20)]);
+    $token = ApiFixtures::token($admin, [ApiAbility::KnowledgeRead->value]);
+
+    $response = McpHttp::call($token, 'get_article', ['article_id' => $article->getKey()]);
+
+    expect(config('kokpit.mcp.max_article_bytes'))->toBe(512000)
+        ->and(McpHttp::isError($response))->toBeFalse()
+        ->and(McpHttp::text($response))->toBe(getArticleToolExport($admin, $article));
+});
+
+it('refuses an export one byte over the ceiling and serves one exactly at it', function (): void {
+    $admin = ApiFixtures::admin();
+    $article = KnowledgeFixtures::article(['title' => 'Hraniční článek', 'body_md' => "Text na hraně limitu.\n"]);
+    $token = ApiFixtures::token($admin, [ApiAbility::KnowledgeRead->value]);
+    $size = strlen(getArticleToolExport($admin, $article));
+
+    config(['kokpit.mcp.max_article_bytes' => $size]);
+    $atLimit = McpHttp::call($token, 'get_article', ['article_id' => $article->getKey()]);
+
+    config(['kokpit.mcp.max_article_bytes' => $size - 1]);
+    $overLimit = McpHttp::call($token, 'get_article', ['article_id' => $article->getKey()]);
+
+    expect(McpHttp::isError($atLimit))->toBeFalse()
+        ->and(McpHttp::isError($overLimit))->toBeTrue()
+        ->and(McpHttp::errorText($overLimit))->toBe(__('mcp.errors.article_too_large'));
 });

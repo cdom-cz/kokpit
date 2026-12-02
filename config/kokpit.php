@@ -175,6 +175,26 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | MCP server
+    |--------------------------------------------------------------------------
+    |
+    | Fixed settings of the /mcp server for AI clients. Literal starting
+    | points, not editable in the UI.
+    |
+    | max_article_bytes: largest size in bytes of the exported text get_article
+    |   returns. A longer article is never shortened: the tool answers an error
+    |   that sends the person to the panel.
+    | page_size: items of one page of a listing or search tool.
+    |
+    */
+
+    'mcp' => [
+        'max_article_bytes' => 512000,
+        'page_size' => 20,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Time tracking
     |--------------------------------------------------------------------------
     |
