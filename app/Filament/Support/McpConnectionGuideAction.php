@@ -36,12 +36,6 @@ final class McpConnectionGuideAction
     private const string VARIABLE = 'KOKPIT_MCP_TOKEN';
 
     /**
-     * The font of the snippet textareas, set inline because the panel's compiled stylesheet has no monospace utility
-     * for inputs; the inline styles carry no colour.
-     */
-    public const string MONOSPACE = 'font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;';
-
-    /**
      * The address of the MCP endpoint of this instance.
      */
     public static function url(): string
@@ -154,7 +148,7 @@ final class McpConnectionGuideAction
                     ->dehydrated(false)
                     ->rows(3)
                     ->extraInputAttributes([
-                        'style' => self::MONOSPACE.' white-space: pre-wrap; overflow-wrap: anywhere;',
+                        'style' => CopyToClipboardAction::MONOSPACE.' white-space: pre-wrap; overflow-wrap: anywhere;',
                         'x-on:focus' => '$el.select()',
                         'x-on:click' => '$el.select()',
                         'data-kokpit-mcp-snippet' => 'cli',
@@ -178,7 +172,7 @@ final class McpConnectionGuideAction
                     ->dehydrated(false)
                     ->rows(static fn (): int => substr_count(self::jsonSnippet(), "\n") + 1)
                     ->extraInputAttributes([
-                        'style' => self::MONOSPACE.' white-space: pre; overflow-x: auto;',
+                        'style' => CopyToClipboardAction::MONOSPACE.' white-space: pre; overflow-x: auto;',
                         'x-on:focus' => '$el.select()',
                         'x-on:click' => '$el.select()',
                         'data-kokpit-mcp-snippet' => 'json',

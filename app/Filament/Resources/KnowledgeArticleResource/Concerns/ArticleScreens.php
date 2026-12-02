@@ -573,7 +573,7 @@ trait ArticleScreens
                     ->dehydrated(false)
                     ->rows(16)
                     ->extraInputAttributes([
-                        'class' => 'font-mono',
+                        'style' => CopyToClipboardAction::MONOSPACE,
                         'x-on:focus' => '$el.select()',
                         'x-on:click' => '$el.select()',
                         ...CopyToClipboardAction::sourceAttributes(),

@@ -24,6 +24,12 @@ use Illuminate\Support\Js;
  */
 final class CopyToClipboardAction
 {
+    /**
+     * The font of a monospace source field, set inline because the panel's compiled stylesheet has no monospace
+     * utility for inputs; it carries no colour.
+     */
+    public const string MONOSPACE = 'font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;';
+
     /** The marker attribute of the textarea whose text the button copies. */
     public const SOURCE_ATTRIBUTE = 'data-kokpit-copy-source';
 
