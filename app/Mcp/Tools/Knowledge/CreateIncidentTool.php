@@ -141,7 +141,7 @@ final class CreateIncidentTool extends KokpitTool
                 $counts = [];
 
                 foreach (IncidentRows::LISTS as $list) {
-                    $counts[$list] = 0;
+                    $count = 0;
 
                     foreach (self::rowsOf($validated, $list) as $index => $row) {
                         try {
@@ -150,8 +150,10 @@ final class CreateIncidentTool extends KokpitTool
                             throw IncidentRows::rekey($e, $list.'.'.$index);
                         }
 
-                        $counts[$list]++;
+                        $count++;
                     }
+
+                    $counts[$list] = $count;
                 }
 
                 $hub->refresh();
