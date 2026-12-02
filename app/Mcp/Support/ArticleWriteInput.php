@@ -111,7 +111,8 @@ final class ArticleWriteInput
 
     /**
      * The JSON schema of update_article, for the AI client; every description is English. A field that is omitted keeps
-     * its stored value; for the three links and the tags, null or an empty list clears.
+     * its stored value; for the three links, null removes the link, and for the tags null or an empty list removes all
+     * tags (D-26).
      *
      * @return array<string, mixed>
      */
@@ -156,7 +157,7 @@ final class ArticleWriteInput
                 ->items($schema->string()->max(ArticleClassification::MAX_TAG_LENGTH))
                 ->max(ArticleClassification::MAX_TAGS)
                 ->nullable()
-                ->description('General articles and incidents only: the complete list of knowledge tag names, at most 20 of at most 40 characters; an empty list removes all tags, omit keeps them. A name equal to an existing tag ignoring case and accents uses that tag.'),
+                ->description('General articles and incidents only: the complete list of knowledge tag names, at most 20 of at most 40 characters; null or an empty list removes all tags, omit keeps them. A name equal to an existing tag ignoring case and accents uses that tag.'),
             'mark_sensitive' => $schema->boolean()
                 ->description('true marks the article sensitive and hides it from this server; there is no way to clear the mark here.'),
             'occurred_at' => $schema->string()
@@ -210,7 +211,7 @@ final class ArticleWriteInput
      * The input of an update of the stored article, from arguments validated with {@see self::updateRules()}. An
      * omitted field keeps the stored value; the manual clear of the sensitive flag is always false and the share flag is
      * never named (D-11). The classification is null (SaveArticle keeps the stored one) unless a link or the tags are
-     * given.
+     * given; a given tags key with null or an empty list removes all tags, an omitted one keeps them.
      *
      * @param  array<string, mixed>  $validated
      */
@@ -344,6 +345,11 @@ final class ArticleWriteInput
     }
 
     /**
+     * The classification of an update, or null when SaveArticle keeps the stored one. A link or the tags that are present
+     * in the arguments decide, null removing the link and null or an empty list removing all tags; an absent key keeps
+     * the stored value (D-26, PD-24-9, PD-24-10). A sub-page and a retrospective take none, so a null sent to them is
+     * ignored.
+     *
      * @param  array<string, mixed>  $validated
      */
     private static function classificationForUpdate(KnowledgeArticle $stored, array $validated): ?ArticleClassification
