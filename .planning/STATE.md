@@ -6,10 +6,10 @@ current_phase: 23
 current_phase_name: Client Sharing and AI Export
 status: verifying
 stopped_at: Phase 24 context gathered
-last_updated: "2026-12-02T04:52:56.870Z"
-last_activity: 2026-12-01
+last_updated: "2026-12-02T05:09:14.035Z"
+last_activity: 2026-12-02
 last_activity_desc: Phase 22 complete, transitioned to Phase 23
-state_head: e82c017dfa042622cf4e71dd82726311f7933c9c
+state_head: f4d3ac80dc8bbcfb92dafc124044d6ff7e3ec4ff
 progress:
   total_phases: 7
   completed_phases: 5
@@ -953,6 +953,7 @@ Housekeeping: `.planning/codebase/` was committed before hygiene tooling and is 
 | 261111-s6e | Contacts: birth date, dashboard birthdays card with modal, API for today's birthdays | 2026-11-11 | 5975e23 | [261111-s6e-contacts-birth-date-dashboard-birthdays-](./quick/261111-s6e-contacts-birth-date-dashboard-birthdays-/) |
 | 6 | Fix contact birth year rejected as integral float; birthday fieldset spans full width | 2026-11-12 | 57d9325 | — |
 | 261202-7zq | Show only unfinished projects in the default filter of the admin projects list | 2026-12-02 | e82c017d | [261202-7zq-show-only-unfinished-projects-in-the-def](./quick/261202-7zq-show-only-unfinished-projects-in-the-def/) |
+| 261202-7yg | Link task detail to its project and show project/task codes in breadcrumbs | 2026-12-02 | f4d3ac80 | [261202-7yg-from-the-task-detail-link-through-to-the](./quick/261202-7yg-from-the-task-detail-link-through-to-the/) |
 
 ### Roadmap Evolution
 
