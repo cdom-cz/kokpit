@@ -93,6 +93,7 @@ return [
         'no_limit' => 'Bez omezení',
         'actions' => [
             'docs' => 'Dokumentace API',
+            'mcp_guide' => 'Připojení přes MCP',
             'create' => 'Nový API token',
             'revoke' => 'Zneplatnit token',
         ],
@@ -185,6 +186,17 @@ return [
             'copied' => 'Token byl zkopírován',
             'usage' => 'V požadavcích ho posílejte v hlavičce Authorization jako Bearer token.',
             'submit' => 'Token mám uložený',
+        ],
+        'mcp_guide' => [
+            'heading' => 'Připojení AI klienta přes MCP',
+            'description' => 'Kokpit má server MCP, přes který AI klient, například Claude Code, pracuje se znalostmi, klienty, projekty a úkoly. Co klient smí, určují oprávnění jeho API tokenu.',
+            'close' => 'Zavřít',
+            'server' => [
+                'heading' => 'Adresa serveru',
+                'url' => 'Adresa',
+                'copied' => 'Adresa byla zkopírována',
+                'transport' => 'Transport HTTP (Streamable HTTP). Server nabízí jen nástroje, žádné zdroje ani prompty.',
+            ],
         ],
         'revoke' => [
             'heading' => 'Zneplatnit token?',

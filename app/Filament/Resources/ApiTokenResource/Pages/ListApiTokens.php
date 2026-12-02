@@ -10,6 +10,7 @@ use App\Domain\Identity\ApiTokenExpiry;
 use App\Domain\Identity\Models\User;
 use App\Filament\Resources\ApiTokenResource;
 use App\Filament\Support\CopyToClipboardAction;
+use App\Filament\Support\McpConnectionGuideAction;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
 use Filament\Auth\MultiFactor\App\AppAuthentication;
@@ -35,7 +36,8 @@ use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 
 /**
- * The token list with the two actions of the screen (AP-01, AP-05; D-04).
+ * The token list with the two actions of the screen (AP-01, AP-05; D-04), next to the documentation link and the
+ * MCP connection guide, an informational modal with no state of its own (MCP-01).
  *
  * Creating a token is a header action with a form; its handler confirms the identity
  * (password, then a fresh TOTP code), hands the choices to IssueApiToken and opens the
@@ -81,6 +83,7 @@ final class ListApiTokens extends ListRecords
     {
         return [
             $this->docsAction(),
+            $this->mcpGuideAction(),
             $this->createTokenAction(),
         ];
     }
@@ -101,6 +104,11 @@ final class ListApiTokens extends ListRecords
             ->color('gray')
             ->url(self::docsUrl(), shouldOpenInNewTab: true)
             ->extraAttributes(['rel' => 'noopener']);
+    }
+
+    public function mcpGuideAction(): Action
+    {
+        return McpConnectionGuideAction::make();
     }
 
     public function createTokenAction(): Action
