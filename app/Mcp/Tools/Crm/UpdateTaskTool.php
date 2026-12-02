@@ -154,7 +154,7 @@ final class UpdateTaskTool extends KokpitTool
                 $current = app(UpdateTask::class)->handle($actor, $task, $data);
             }
 
-            if ($descriptionSent && is_string($basedOn)) {
+            if ($descriptionSent) {
                 $html = $text === null ? null : PlainTextToHtml::convert($text);
 
                 try {
