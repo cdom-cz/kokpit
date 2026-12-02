@@ -20,6 +20,19 @@ return [
         'idempotency_in_progress' => 'Volání s tímto klíčem idempotency_key se právě zpracovává. Zkuste to za chvíli znovu.',
         'rate_limited' => 'Příliš mnoho požadavků. Zkuste to znovu později.',
         'secret_guard' => 'Text obsahuje možný tajný údaj, nic se neuložilo (:findings). Přes MCP nelze nález potvrdit: údaj odstraňte, nebo článek uložte v panelu Kokpitu.',
+        'stale' => 'Článek mezitím někdo změnil, aktuální verze je :version. Načtěte ho znovu nástrojem get_article a změnu zopakujte.',
+        'stale_redaction' => 'Text článku byl mezitím redigován. Načtěte ho znovu nástrojem get_article a změnu zopakujte.',
+        'retrospective_section' => 'Sekci :section nelze uložit: :reason.',
+        'retrospective_reasons' => [
+            'heading' => 'obsahuje řádek nadpisu druhé úrovně',
+            'fence' => 'obsahuje neuzavřený blok kódu',
+            'nul' => 'obsahuje znak NUL',
+        ],
+        'classification_not_allowed' => 'Podstránka incidentu ani retrospektiva nemá složku, klienta, projekt ani štítky.',
+        'retrospective_body_not_allowed' => 'Retrospektiva se upravuje po sekcích (sections), ne celým textem.',
+        'sections_only_retrospective' => 'Sekce má jen retrospektiva.',
+        'incident_fields_not_allowed' => 'Údaje incidentu lze měnit jen u incidentu.',
+        'tag_name_invalid' => 'Název štítku musí mít 1 až 40 znaků a nesmí obsahovat znak NUL.',
     ],
 
 ];

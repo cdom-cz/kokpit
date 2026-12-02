@@ -6,7 +6,9 @@ namespace App\Mcp\Support;
 
 use App\Domain\Knowledge\Exceptions\ArticleWriteFailed;
 use App\Domain\Knowledge\Exceptions\IncidentEntryGuardRefused;
+use App\Domain\Knowledge\Exceptions\InvalidRetrospectiveSection;
 use App\Domain\Knowledge\Exceptions\SecretGuardRefused;
+use App\Domain\Knowledge\Exceptions\StaleArticle;
 use App\Domain\Knowledge\Guard\SecretFinding;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -40,6 +42,19 @@ final class ToolErrors
 
         if ($e instanceof IncidentEntryGuardRefused) {
             return self::guardRefused(array_merge(...array_values($e->findings)));
+        }
+
+        if ($e instanceof StaleArticle) {
+            return Response::error($e->redactionChanged
+                ? __('mcp.errors.stale_redaction')
+                : __('mcp.errors.stale', ['version' => $e->currentVersion]));
+        }
+
+        if ($e instanceof InvalidRetrospectiveSection) {
+            return Response::error(__('mcp.errors.retrospective_section', [
+                'section' => $e->section,
+                'reason' => __('mcp.errors.retrospective_reasons.'.$e->reason),
+            ]));
         }
 
         if ($e instanceof ArticleWriteFailed) {
