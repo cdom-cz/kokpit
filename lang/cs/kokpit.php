@@ -110,6 +110,10 @@ return [
             'finance_read' => 'Čtení financí',
             'finance_write' => 'Zápis financí',
             'contacts_read' => 'Čtení kontaktů',
+            'knowledge_read' => 'Čtení znalostí',
+            'knowledge_write' => 'Zápis znalostí',
+            'crm_read' => 'Čtení klientů, projektů a úkolů',
+            'crm_write' => 'Zápis úkolů',
         ],
         'ability_descriptions' => [
             'time_read' => 'Seznam a detail časových záznamů a vyhledávání klientů, projektů a úkolů.',
@@ -117,6 +121,10 @@ return [
             'finance_read' => 'Seznam a detail příjmů a výdajů a kategorií transakcí.',
             'finance_write' => 'Vytváření, úprava a mazání transakcí, také hromadně.',
             'contacts_read' => 'Kontakty klientů, kteří mají v daný den narozeniny, se všemi jejich údaji.',
+            'knowledge_read' => 'Vyhledávání a čtení článků znalostí přes MCP, bez citlivých a archivovaných článků.',
+            'knowledge_write' => 'Vytváření a úprava článků, incidentů, retrospektiv a štítků znalostí přes MCP, bez sdílení s klientem a bez obrázků.',
+            'crm_read' => 'Seznam a detail klientů, projektů a úkolů přes MCP se stejnými údaji jako vyhledávání v API.',
+            'crm_write' => 'Vytváření a úprava úkolů a interní komentáře k úkolům přes MCP.',
         ],
         'expiry' => [
             'none' => 'Bez omezení',
