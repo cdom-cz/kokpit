@@ -39,7 +39,7 @@ final class McpConnectionGuideAction
      * The font of the snippet textareas, set inline because the panel's compiled stylesheet has no monospace utility
      * for inputs; the inline styles carry no colour.
      */
-    private const string MONOSPACE = 'font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;';
+    public const string MONOSPACE = 'font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;';
 
     /**
      * The address of the MCP endpoint of this instance.

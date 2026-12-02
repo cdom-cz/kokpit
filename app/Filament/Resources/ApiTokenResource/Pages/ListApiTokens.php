@@ -215,8 +215,7 @@ final class ListApiTokens extends ListRecords
                     ->rows(3)
                     ->autofocus()
                     ->extraInputAttributes([
-                        'class' => 'font-mono',
-                        'style' => 'word-break: break-all; user-select: all;',
+                        'style' => McpConnectionGuideAction::MONOSPACE.' word-break: break-all; user-select: all;',
                         'x-on:focus' => '$el.select()',
                         'x-on:click' => '$el.select()',
                         ...CopyToClipboardAction::sourceAttributes(),
