@@ -32,6 +32,8 @@ return [
         'retrospective_body_not_allowed' => 'Retrospektiva se upravuje po sekcích (sections), ne celým textem.',
         'sections_only_retrospective' => 'Sekce má jen retrospektiva.',
         'incident_fields_not_allowed' => 'Údaje incidentu lze měnit jen u incidentu.',
+        'task_description_stale' => 'Popis úkolu mezitím někdo změnil. Načtěte úkol znovu nástrojem get_task a změnu zopakujte.',
+        'task_description_based_on_required' => 'Ke změně popisu pošlete description_based_on z odpovědi nástroje get_task.',
         'tag_name_invalid' => 'Název štítku musí mít 1 až 40 znaků a nesmí obsahovat znak NUL.',
     ],
 
