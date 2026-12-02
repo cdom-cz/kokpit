@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Domain\Identity\ApiAbility;
 use App\Domain\Identity\Models\Role;
 use App\Domain\Identity\Models\User;
 use App\Domain\Identity\RoleName;
@@ -15,6 +14,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Spatie\Permission\PermissionRegistrar;
 use Symfony\Component\Process\Process;
+use Tests\Support\ApiFixtures;
 use Tests\Support\KnowledgeFixtures;
 
 /*
@@ -33,7 +33,7 @@ use Tests\Support\KnowledgeFixtures;
  * follow-up (status and title). Every round ends with both new values stored and two audit rows for the row.
  *
  * This suite has no RefreshDatabase wrapper on purpose: the workers are other processes, so only committed rows are
- * visible to them and to the assertions. The test commits an Admin, a token, an incident hub with its rows and the
+ * visible to them and to the assertions. The test commits an Admin, an OAuth access token, an incident hub with its rows and the
  * counter row of the incident series, and removes all of it again in afterEach (the version table opened inside one
  * transaction like the other knowledge concurrency suites, the counter put back as it was found), then asserts that
  * nothing of it remains. Helpers carry the prefix `mcpIncidentRow`, because Pest loads every test file into one
@@ -62,7 +62,7 @@ function mcpIncidentRowScratch(): ArrayObject
 }
 
 /**
- * Commits an Admin, a token with the knowledge abilities and an incident hub with one cause, one timeline entry and one
+ * Commits an Admin, an OAuth access token and an incident hub with one cause, one timeline entry and one
  * follow-up, written through the Actions of the panel as the Admin.
  *
  * @return array{token: string, hub: string, cause: string, timeline: string, follow_up: string}
@@ -78,8 +78,9 @@ function mcpIncidentRowArrange(): array
     $admin->assignRole(RoleName::Admin->value);
     $scratch['admin'] = $admin->id;
 
-    $plain = $admin->createToken('example '.bin2hex(random_bytes(3)), [ApiAbility::KnowledgeRead->value, ApiAbility::KnowledgeWrite->value])->plainTextToken;
-    $scratch['token'] = explode('|', $plain, 2)[0];
+    $oauthClient = ApiFixtures::mcpClient();
+    $scratch['token'] = (string) $oauthClient->getKey();
+    $plain = ApiFixtures::mcpToken($admin, client: $oauthClient);
 
     $value = DB::table('number_sequences')->where('scope_key', ArticleKindColumns::INCIDENT_SEQUENCE)->value('next_value');
     $scratch['counter_existed'] = $value !== null;
@@ -154,7 +155,8 @@ function mcpIncidentRowCleanup(): int
     }
 
     if ($token !== null) {
-        DB::table('personal_access_tokens')->where('id', $token)->delete();
+        // The delete of the client cascades to its access tokens.
+        DB::table('oauth_clients')->where('id', $token)->delete();
     }
 
     if ($admin !== null) {
@@ -177,7 +179,8 @@ function mcpIncidentRowCleanup(): int
     $left += $hub === null ? 0 : DB::table('incident_timeline_entries')->where('incident_id', $hub)->count();
     $left += $hub === null ? 0 : DB::table('incident_follow_ups')->where('incident_id', $hub)->count();
     $left += $hub === null ? 0 : DB::table('activity_log')->where('subject_type', 'knowledge_article')->where('subject_id', $hub)->count();
-    $left += $token === null ? 0 : DB::table('personal_access_tokens')->where('id', $token)->count();
+    $left += $token === null ? 0 : DB::table('oauth_access_tokens')->where('client_id', $token)->count();
+    $left += $token === null ? 0 : DB::table('oauth_clients')->where('id', $token)->count();
     $left += $admin === null ? 0 : DB::table('users')->where('id', $admin)->count();
     $left += $admin === null ? 0 : DB::table('model_has_roles')->where('model_id', $admin)->count();
     $left += $admin === null ? 0 : DB::table('activity_log')->where('causer_id', $admin)->count();

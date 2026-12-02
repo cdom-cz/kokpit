@@ -15,6 +15,7 @@ use App\Domain\Documents\Policies\DocumentPolicy;
 use App\Domain\ExchangeRates\Models\ExchangeRate;
 use App\Domain\Finance\Models\Transaction;
 use App\Domain\Finance\Models\TransactionCategory;
+use App\Domain\Identity\Models\OAuthClient;
 use App\Domain\Identity\Models\PersonalAccessToken;
 use App\Domain\Identity\Models\User;
 use App\Domain\Identity\Policies\UserPolicy;
@@ -145,6 +146,9 @@ final class AccessServiceProvider extends ServiceProvider
         // API tokens are minted and revoked by the Admin only (AP-01); strict authorization needs the
         // registration, because the token screen is a Resource on this model.
         Gate::policy(PersonalAccessToken::class, AdminOnlyPolicy::class);
+
+        // OAuth client registrations of AI clients (MCP): listed and disconnected by the Admin only.
+        Gate::policy(OAuthClient::class, AdminOnlyPolicy::class);
 
         // Tracked time, its rates and its billing are Admin-only (TI-07): a Partner is granted nothing.
         Gate::policy(TimeEntry::class, AdminOnlyPolicy::class);

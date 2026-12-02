@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Domain\Identity\ApiAbility;
 use App\Filament\Resources\ApiTokenResource\Pages\ListApiTokens;
+use App\Filament\Resources\McpConnectionResource\Pages\ListMcpConnections;
 use App\Filament\Support\McpConnectionGuideAction;
 use Dom\HTMLDocument;
 use Filament\Actions\Action;
@@ -17,8 +18,8 @@ use Tests\Support\Canary;
 use Tests\Support\ClickHandlerHtml;
 
 /*
- * The MCP connection guide of the API token screen (MCP-01): an informational modal behind a header button that tells
- * the Admin how an AI client connects to the /mcp endpoint. Every value is fictional; the URL root is forced to a
+ * The MCP connection guide of the API token and MCP connections screens (MCP-01): an informational modal behind a header
+ * button that tells the Admin how an AI client connects to the /mcp endpoint through OAuth. Every value is fictional; the URL root is forced to a
  * fictional example.com root, so no host of a real instance can appear.
  */
 
@@ -140,14 +141,14 @@ function mcpGuideCopyButtons(string $html): array
     return $buttons;
 }
 
-it('builds the Claude Code command with the instance address and a placeholder token', function (): void {
+it('builds the Claude Code command with the instance address and nothing else', function (): void {
     mcpGuideForceRoot();
 
     expect(McpConnectionGuideAction::cliSnippet())
-        ->toBe('claude mcp add --transport http kokpit https://app.example.com/mcp --header "Authorization: Bearer VAS_TOKEN"');
+        ->toBe('claude mcp add --transport http kokpit https://app.example.com/mcp');
 });
 
-it('builds a .mcp.json config that reads the token from an environment variable', function (): void {
+it('builds a .mcp.json config of the address alone, without a header', function (): void {
     mcpGuideForceRoot();
 
     expect(json_decode(McpConnectionGuideAction::jsonSnippet(), true, 512, JSON_THROW_ON_ERROR))->toBe([
@@ -155,22 +156,23 @@ it('builds a .mcp.json config that reads the token from an environment variable'
             'kokpit' => [
                 'type' => 'http',
                 'url' => 'https://app.example.com/mcp',
-                'headers' => ['Authorization' => 'Bearer ${KOKPIT_MCP_TOKEN}'],
             ],
         ],
     ]);
 });
 
-it('prints readable snippets that carry no token', function (): void {
+it('prints readable snippets that carry no token and no placeholder', function (): void {
     mcpGuideForceRoot();
 
     expect(McpConnectionGuideAction::jsonSnippet())
         ->toContain("\n")
         ->toContain('/mcp')
         ->not->toContain('\/mcp')
+        ->not->toContain('headers')
+        ->not->toContain('${')
         // A Sanctum plain token always has a "|" between its id and its secret.
         ->not->toContain('|')
-        ->and(McpConnectionGuideAction::cliSnippet())->not->toContain('|');
+        ->and(McpConnectionGuideAction::cliSnippet())->not->toContain('|')->not->toContain('--header');
 });
 
 it('fills both snippets into the modal and keeps it close-only', function (): void {
@@ -185,11 +187,20 @@ it('fills both snippets into the modal and keeps it close-only', function (): vo
         ->assertMountedActionModalSee([
             'Claude Code (příkazová řádka)',
             'Konfigurace JSON',
-            __('kokpit.api_tokens.mcp_guide.cli.help', ['placeholder' => 'VAS_TOKEN']),
-            __('kokpit.api_tokens.mcp_guide.json.help', ['variable' => 'KOKPIT_MCP_TOKEN']),
+            __('kokpit.api_tokens.mcp_guide.cli.help'),
+            __('kokpit.api_tokens.mcp_guide.json.help'),
         ]);
 
     expect(array_keys($page->instance()->getMountedAction()->getVisibleModalFooterActions()))->toBe(['cancel']);
+});
+
+it('words nothing in the whole modal as a token header', function (): void {
+    $html = Livewire::test(ListApiTokens::class)->mountAction('mcpGuide')->getMountedActionModalHtml();
+
+    expect($html)->not->toContain('Bearer')
+        ->not->toContain('Authorization')
+        ->not->toContain('VAS_TOKEN')
+        ->not->toContain('KOKPIT_MCP_TOKEN');
 });
 
 it('gives each snippet a copy button that copies that snippet and no other', function (): void {
@@ -218,31 +229,9 @@ it('never shows the secret of an existing token', function (): void {
 });
 
 /*
- * The facts of the modal: who may connect, with which abilities, the limits and the error answers.
+ * The facts of the modal: the sign-in, who may approve, what a connection may use, how long it lasts, how it ends, the
+ * limits and the error answers.
  */
-
-/**
- * The abilities the ability gate of the registered POST /mcp route names, sorted.
- *
- * @return list<string>
- */
-function mcpGuideRouteAbilities(): array
-{
-    $route = collect(Route::getRoutes()->getRoutes())
-        ->sole(static fn ($route): bool => $route->uri() === 'mcp' && in_array('POST', $route->methods(), true));
-
-    $gates = array_values(array_filter(
-        $route->gatherMiddleware(),
-        static fn ($middleware): bool => is_string($middleware) && str_starts_with($middleware, 'ability:'),
-    ));
-
-    expect($gates)->toHaveCount(1);
-
-    $abilities = explode(',', substr($gates[0], strlen('ability:')));
-    sort($abilities);
-
-    return $abilities;
-}
 
 it('names the four MCP abilities in declaration order', function (): void {
     expect(ApiAbility::mcp())->toBe([
@@ -253,14 +242,7 @@ it('names the four MCP abilities in declaration order', function (): void {
     ]);
 });
 
-it('keeps the MCP abilities equal to the ability gate of the endpoint', function (): void {
-    $values = array_map(static fn (ApiAbility $ability): string => $ability->value, ApiAbility::mcp());
-    sort($values);
-
-    expect($values)->toBe(mcpGuideRouteAbilities());
-});
-
-it('lists each MCP ability with its label and description and no other ability', function (): void {
+it('lists each MCP ability with its label and description, in order, and no other ability', function (): void {
     $expected = [];
 
     foreach (ApiAbility::mcp() as $ability) {
@@ -270,20 +252,46 @@ it('lists each MCP ability with its label and description and no other ability',
 
     expect($expected)->toContain('Čtení znalostí', 'Zápis znalostí', 'Čtení klientů, projektů a úkolů', 'Zápis úkolů');
 
-    Livewire::test(ListApiTokens::class)
+    $page = Livewire::test(ListApiTokens::class)
         ->mountAction('mcpGuide')
-        ->assertMountedActionModalSee($expected)
         ->assertMountedActionModalDontSee(['Čtení času', 'Zápis času', 'Čtení financí', 'Zápis financí', 'Čtení kontaktů']);
+
+    $html = $page->getMountedActionModalHtml();
+    $offset = 0;
+
+    // Each text is found behind the one before it, so the order is the declaration order.
+    foreach ($expected as $text) {
+        $position = strpos($html, e($text), $offset);
+
+        expect([$text => $position !== false])->toBe([$text => true]);
+
+        $offset = (int) $position + strlen(e($text));
+    }
 });
 
-it('states how a client signs in and what it gets', function (): void {
+it('states how a client signs in, who approves, what it gets and where it is disconnected', function (): void {
     Livewire::test(ListApiTokens::class)
         ->mountAction('mcpGuide')
         ->assertMountedActionModalSee([
-            'Klient posílá API token v hlavičce Authorization jako Bearer token. Přihlášení přes OAuth server nenabízí, klient proto musí umět poslat vlastní hlavičku.',
-            'Připojit se lze jen tokenem aktivního administrátora, který má alespoň jedno z těchto oprávnění. Token vytvoříte tlačítkem Nový API token.',
-            'Klient uvidí a smí volat jen nástroje oprávnění, která token má. Citlivé a archivované články znalostí přes MCP dostupné nejsou.',
+            'Klient po přidání serveru otevře prohlížeč, kde se přihlásíte do Kokpitu s ověřovacím kódem a přístup povolíte. Nic nikam nekopírujete.',
+            'Povolit připojení může jen aktivní administrátor. Povolené připojení smí používat všechny nástroje MCP:',
+            'Připojené klienty uvidíte a odpojíte v nabídce Správa, MCP připojení.',
+            'API tokeny pro MCP nefungují, slouží jen pro REST API.',
+            'Citlivé a archivované články znalostí přes MCP dostupné nejsou.',
         ]);
+});
+
+it('states the lifetimes the instance is configured with', function (): void {
+    config()->set('kokpit.mcp.oauth.access_token_minutes', 47);
+    config()->set('kokpit.mcp.oauth.refresh_token_days', 13);
+
+    $lifetime = __('kokpit.api_tokens.mcp_guide.access.lifetime', ['minutes' => 47, 'days' => 13]);
+
+    expect($lifetime)->toContain('47', '13');
+
+    Livewire::test(ListApiTokens::class)
+        ->mountAction('mcpGuide')
+        ->assertMountedActionModalSee($lifetime);
 });
 
 it('states the limits the instance is configured with', function (): void {
@@ -303,11 +311,18 @@ it('states the error answers of the endpoint', function (): void {
     Livewire::test(ListApiTokens::class)
         ->mountAction('mcpGuide')
         ->assertMountedActionModalSee([
-            '401: token chybí, je neplatný, vypršel nebo byl zneplatněn, případně nepatří aktivnímu administrátorovi.',
-            '403: token nemá žádné z oprávnění pro MCP.',
+            '401: klient není přihlášený, přístup vypršel nebo byl odpojen, případně nepatří aktivnímu administrátorovi. Klient pak nabídne nové přihlášení.',
+            '403: přístupový token nemá rozsah mcp:use.',
             '429: limit je vyčerpaný; hlavička Retry-After uvádí, za kolik sekund to lze zkusit znovu.',
             'Chyby jednotlivých nástrojů vrací server česky v odpovědi nástroje.',
         ]);
+});
+
+it('opens the same guide on the MCP connections screen', function (): void {
+    Livewire::test(ListMcpConnections::class)
+        ->mountAction('mcpGuide')
+        ->assertActionMounted('mcpGuide')
+        ->assertMountedActionModalSee([McpConnectionGuideAction::url(), __('kokpit.api_tokens.mcp_guide.access.oauth')]);
 });
 
 it('refuses to open the guide for a Partner', function (): void {

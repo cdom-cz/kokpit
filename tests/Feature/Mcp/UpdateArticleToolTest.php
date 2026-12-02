@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Domain\Identity\ApiAbility;
 use App\Domain\Identity\Models\User;
 use App\Domain\Knowledge\Actions\RedactVersion;
 use App\Domain\Knowledge\Enums\IncidentSeverity;
@@ -31,16 +30,15 @@ use Tests\Support\SecretFixtures;
  */
 
 /**
- * A token of a fresh Admin with knowledge:read and knowledge:write by default.
+ * A fresh Admin and the access token of a connection the Admin approved.
  *
- * @param  list<ApiAbility>  $abilities
  * @return array{0: User, 1: string}
  */
-function updateArticleToolToken(array $abilities = [ApiAbility::KnowledgeRead, ApiAbility::KnowledgeWrite]): array
+function updateArticleToolToken(): array
 {
     $admin = ApiFixtures::admin();
 
-    return [$admin, ApiFixtures::token($admin, array_map(static fn (ApiAbility $ability): string => $ability->value, $abilities))];
+    return [$admin, ApiFixtures::mcpToken($admin)];
 }
 
 /**
@@ -254,20 +252,9 @@ it('logs the update with the source mcp, the token id and the Admin as causer, h
     expect($rows)->toHaveCount(1)
         ->and($rows[0]->source)->toBe('mcp')
         ->and($rows[0]->causer_id)->toBe($admin->getKey())
-        ->and($properties)->toHaveKey('token_id')
+        ->and($properties)->toHaveKey('oauth_client_id')
         ->and($everything)->not->toContain($old)
         ->and($everything)->not->toContain($new);
-});
-
-it('hides update_article from a knowledge:read-only token and refuses its call', function (): void {
-    [, $token] = updateArticleToolToken([ApiAbility::KnowledgeRead]);
-    $article = KnowledgeFixtures::article(['title' => 'Ukázkový postup', 'body_md' => updateArticleToolBody('Původní text.')]);
-
-    $call = McpHttp::call($token, 'update_article', updateArticleToolArguments((string) $article->getKey(), ['version' => 1, 'redaction_no' => 0], ['body' => 'Změna.']));
-
-    expect(McpHttp::toolNames(McpHttp::list($token)))->not->toContain('update_article')
-        ->and(McpHttp::isError($call))->toBeTrue()
-        ->and(updateArticleToolStored((string) $article->getKey())->version_no)->toBe(1);
 });
 
 it('changes the folder, the client and the project of a general article, keeps omitted tags and never returns the share flag', function (): void {

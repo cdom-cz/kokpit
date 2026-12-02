@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use App\Domain\Clients\Models\Client;
-use App\Domain\Identity\ApiAbility;
 use App\Domain\Projects\Models\Project;
 use App\Domain\Shared\Auth\PartnerContext;
 use App\Domain\Shared\Money\Money;
@@ -24,7 +23,8 @@ use Tests\Support\McpHttp;
  */
 
 /**
- * The two tokens of one Admin: crm:read for the MCP tools and time:read for the REST lookups they must agree with.
+ * The two credentials of one Admin: an OAuth access token for the MCP tools and an API token with time:read for the
+ * REST lookups they must agree with.
  *
  * @return array{mcp: string, rest: string}
  */
@@ -33,7 +33,7 @@ function crmReadToolsTokens(): array
     $admin = ApiFixtures::admin();
 
     return [
-        'mcp' => ApiFixtures::token($admin, [ApiAbility::CrmRead->value]),
+        'mcp' => ApiFixtures::mcpToken($admin),
         'rest' => ApiFixtures::token($admin, ['time:read']),
     ];
 }
@@ -203,19 +203,6 @@ it('answers a Czech field error for a status that is not a project status', func
     expect(McpHttp::isError($response))->toBeTrue()
         ->and(McpHttp::errorText($response))->toContain('status')
         ->and(McpHttp::errorText($response))->toContain('Neplatné vstupní údaje');
-});
-
-it('hides list_projects and refuses its call for a token with only the knowledge ability', function (): void {
-    $token = ApiFixtures::token(ApiFixtures::admin(), [ApiAbility::KnowledgeRead->value]);
-    crmReadToolsProjects();
-
-    $listed = McpHttp::list($token);
-    $called = McpHttp::call($token, 'list_projects');
-
-    $listed->assertOk();
-
-    expect(McpHttp::toolNames($listed))->not->toContain('list_projects')
-        ->and(McpHttp::isError($called))->toBeTrue();
 });
 
 /**
@@ -501,33 +488,18 @@ it('pages 21 tasks as 20 and 1 with the total and the last page', function (): v
         ->and(array_intersect(crmReadToolsIds($firstPage['items']), crmReadToolsIds($secondPage['items'])))->toBe([]);
 });
 
-it('lists exactly the six CRM tools to a crm:read token and no knowledge tool', function (): void {
+it('lists the six CRM read tools to an approved connection', function (): void {
     $tokens = crmReadToolsTokens();
 
     $response = McpHttp::list($tokens['mcp']);
     $response->assertOk();
 
-    expect(McpHttp::toolNames($response))->toEqualCanonicalizing([
+    expect(McpHttp::toolNames($response))->toContain(
         'list_clients',
         'get_client',
         'list_projects',
         'get_project',
         'list_tasks',
         'get_task',
-    ]);
-});
-
-it('hides the CRM tools from a knowledge:read token and the knowledge tools from a crm:read token', function (): void {
-    $admin = ApiFixtures::admin();
-    $knowledge = ApiFixtures::token($admin, [ApiAbility::KnowledgeRead->value]);
-    $crm = ApiFixtures::token($admin, [ApiAbility::CrmRead->value]);
-    $task = crmReadToolsTasks()['tasks'][0];
-
-    $knowledgeCall = McpHttp::call($knowledge, 'get_task', ['task' => $task->reference]);
-    $crmCall = McpHttp::call($crm, 'get_article', ['article_id' => (string) Str::uuid()]);
-
-    expect(McpHttp::toolNames(McpHttp::list($knowledge)))->not->toContain('list_clients', 'get_client', 'list_projects', 'get_project', 'list_tasks', 'get_task')
-        ->and(McpHttp::toolNames(McpHttp::list($crm)))->not->toContain('get_article')
-        ->and(McpHttp::isError($knowledgeCall))->toBeTrue()
-        ->and(McpHttp::isError($crmCall))->toBeTrue();
+    );
 });

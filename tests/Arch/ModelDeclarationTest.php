@@ -12,6 +12,7 @@ use App\Domain\Documents\Models\DocumentArchive;
 use App\Domain\ExchangeRates\Models\ExchangeRate;
 use App\Domain\Finance\Models\Transaction;
 use App\Domain\Finance\Models\TransactionCategory;
+use App\Domain\Identity\Models\OAuthClient;
 use App\Domain\Identity\Models\Permission;
 use App\Domain\Identity\Models\PersonalAccessToken;
 use App\Domain\Identity\Models\Role;
@@ -106,6 +107,7 @@ it('finds every model of the application, so the scan cannot pass vacuously', fu
         PaymentLink::class,
         CardPayment::class,
         Media::class,
+        OAuthClient::class,
         Permission::class,
         PersonalAccessToken::class,
         Project::class,
@@ -182,8 +184,8 @@ it('closes the five package models to Partners with the admin-only policy', func
     }
 });
 
-it('declares the four authentication models as not partner scoped, each with a reason', function (): void {
-    foreach ([User::class, Role::class, Permission::class, PersonalAccessToken::class] as $class) {
+it('declares the five authentication models as not partner scoped, each with a reason', function (): void {
+    foreach ([User::class, Role::class, Permission::class, PersonalAccessToken::class, OAuthClient::class] as $class) {
         $attributes = (new ReflectionClass($class))->getAttributes(NotPartnerScoped::class);
 
         expect($attributes)->toHaveCount(1)

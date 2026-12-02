@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Domain\Api\Idempotency\IdempotencyOutcome;
+use App\Domain\Api\Idempotency\IdempotencyOwner;
 use App\Domain\Api\Idempotency\IdempotencyStore;
 use App\Domain\Api\Models\IdempotencyKey;
 use App\Domain\TimeTracking\Models\TimeEntry;
@@ -162,8 +163,8 @@ it('lets only one of two takeovers of a stale claim own it', function (): void {
     $hash = $row->request_hash;
     $store = app(IdempotencyStore::class);
 
-    $first = $store->claim(idempotencyTokenId($token), 'demo-key-0005', $hash);
-    $second = $store->claim(idempotencyTokenId($token), 'demo-key-0005', $hash);
+    $first = $store->claim(IdempotencyOwner::personalToken(idempotencyTokenId($token)), 'demo-key-0005', $hash);
+    $second = $store->claim(IdempotencyOwner::personalToken(idempotencyTokenId($token)), 'demo-key-0005', $hash);
 
     expect($first->outcome)->toBe(IdempotencyOutcome::Claimed)
         ->and($second->outcome)->toBe(IdempotencyOutcome::InProgress);

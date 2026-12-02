@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Domain\Identity\ApiAbility;
 use App\Domain\Identity\Models\User;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Knowledge\Models\KnowledgeArticleVersion;
@@ -23,16 +22,15 @@ use Tests\Support\SecretFixtures;
  */
 
 /**
- * A token of a fresh Admin with the given abilities (knowledge:write by default).
+ * A fresh Admin and the access token of a connection the Admin approved.
  *
- * @param  list<ApiAbility>  $abilities
  * @return array{0: User, 1: string}
  */
-function createArticleToolToken(array $abilities = [ApiAbility::KnowledgeWrite]): array
+function createArticleToolToken(): array
 {
     $admin = ApiFixtures::admin();
 
-    return [$admin, ApiFixtures::token($admin, array_map(static fn (ApiAbility $ability): string => $ability->value, $abilities))];
+    return [$admin, ApiFixtures::mcpToken($admin)];
 }
 
 /**
@@ -59,7 +57,7 @@ function createArticleToolCount(): int
 }
 
 it('creates a general article with links and tags through SaveArticle and returns its version numbers', function (): void {
-    [, $token] = createArticleToolToken([ApiAbility::KnowledgeWrite, ApiAbility::KnowledgeRead]);
+    [, $token] = createArticleToolToken();
     $folder = KnowledgeFixtures::folder('Example folder');
     $client = ApiFixtures::client();
     $project = ApiFixtures::project($client);
@@ -97,7 +95,7 @@ it('creates a general article with links and tags through SaveArticle and return
 });
 
 it('lets a knowledge:read token read the created article afterwards', function (): void {
-    [, $token] = createArticleToolToken([ApiAbility::KnowledgeWrite, ApiAbility::KnowledgeRead]);
+    [, $token] = createArticleToolToken();
 
     $created = McpHttp::call($token, 'create_article', ['title' => 'Ukázkový zápis', 'body' => 'Řádek jedna.']);
     $id = (string) McpHttp::structured($created)['article_id'];
@@ -185,7 +183,7 @@ it('offers no argument that acknowledges a finding: an extra acknowledge argumen
 });
 
 it('stores a sensitive article when mark_sensitive is true and then hides it from every MCP read', function (): void {
-    [, $token] = createArticleToolToken([ApiAbility::KnowledgeWrite, ApiAbility::KnowledgeRead]);
+    [, $token] = createArticleToolToken();
 
     $response = McpHttp::call($token, 'create_article', [
         'title' => 'Ukázkový citlivý článek',
@@ -236,18 +234,7 @@ it('refuses a project without a client, an unknown folder and a missing title in
         ->and(createArticleToolCount())->toBe(0);
 });
 
-it('hides create_article from a knowledge:read-only token and refuses its call', function (): void {
-    [, $token] = createArticleToolToken([ApiAbility::KnowledgeRead]);
-
-    $list = McpHttp::list($token);
-    $call = McpHttp::call($token, 'create_article', ['title' => 'Ukázkový článek']);
-
-    expect(McpHttp::toolNames($list))->not->toContain('create_article')
-        ->and(McpHttp::isError($call))->toBeTrue()
-        ->and(createArticleToolCount())->toBe(0);
-});
-
-it('lists create_article for a knowledge:write token', function (): void {
+it('lists create_article to an approved connection', function (): void {
     [, $token] = createArticleToolToken();
 
     expect(McpHttp::toolNames(McpHttp::list($token)))->toContain('create_article');

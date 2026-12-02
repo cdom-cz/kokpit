@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Middleware;
 
 use App\Domain\Api\Idempotency\IdempotencyOutcome;
+use App\Domain\Api\Idempotency\IdempotencyOwner;
 use App\Domain\Api\Idempotency\IdempotencyStore;
 use App\Http\Responses\ApiError;
 use Closure;
@@ -49,7 +50,7 @@ final class EnsureIdempotency
         }
 
         $hash = hash('sha256', $request->method()."\n".$request->path()."\n".$request->getContent());
-        $claim = $this->store->claim($tokenId, $key, $hash);
+        $claim = $this->store->claim(IdempotencyOwner::personalToken($tokenId), $key, $hash);
 
         switch ($claim->outcome) {
             case IdempotencyOutcome::Replay:

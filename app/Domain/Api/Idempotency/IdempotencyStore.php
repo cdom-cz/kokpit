@@ -11,33 +11,33 @@ use Illuminate\Database\Eloquent\Builder;
 /**
  * Claims, completes and releases an Idempotency-Key (D-06 to D-08, OD-3).
  *
- * PostgreSQL is the source of truth: the claim is one atomic INSERT ... ON CONFLICT DO NOTHING on the
- * unique index (token_id, key), in its own statement and never inside a request transaction, so two
- * concurrent retries cannot both own the key. Not final on purpose, so the concurrency test can bind a
- * double without the claim lock, the way the timer lock has one.
+ * PostgreSQL is the source of truth: the claim is one atomic INSERT ... ON CONFLICT DO NOTHING against the
+ * unique index of the owner, (token_id, key) or (oauth_client_id, user_id, key), in its own statement and
+ * never inside a request transaction, so two concurrent retries cannot both own the key. Not final on
+ * purpose, so the concurrency test can bind a double without the claim lock, the way the timer lock has one.
  */
 class IdempotencyStore
 {
     /**
-     * Claims the key of the token for the request with this hash, or says what it found instead.
+     * Claims the key of the owner for the request with this hash, or says what it found instead.
      *
      * An expired row counts as absent and is deleted. A claim without a response that is older than the
      * stale-lock setting belongs to a crashed request and is taken over by one atomic UPDATE, so of two
      * concurrent retries only one wins it.
      */
-    public function claim(string $tokenId, string $key, string $requestHash): IdempotencyClaim
+    public function claim(IdempotencyOwner $owner, string $key, string $requestHash): IdempotencyClaim
     {
         // Twice is enough: the second round only follows a row that expired or vanished since the insert.
         for ($round = 0; $round < 2; $round++) {
             $now = CarbonImmutable::now();
 
-            $row = $this->insert($tokenId, $key, $requestHash, $now);
+            $row = $this->insert($owner, $key, $requestHash, $now);
 
             if ($row !== null) {
                 return new IdempotencyClaim(IdempotencyOutcome::Claimed, $row);
             }
 
-            $existing = IdempotencyKey::query()->where('token_id', $tokenId)->where('key', $key)->first();
+            $existing = IdempotencyKey::query()->where($owner->columns())->where('key', $key)->first();
 
             if ($existing === null) {
                 continue;
@@ -143,13 +143,13 @@ class IdempotencyStore
     /**
      * One atomic insert of the claim; the row when this call won the key, null when the key exists.
      */
-    private function insert(string $tokenId, string $key, string $requestHash, CarbonImmutable $now): ?IdempotencyKey
+    private function insert(IdempotencyOwner $owner, string $key, string $requestHash, CarbonImmutable $now): ?IdempotencyKey
     {
         $id = (new IdempotencyKey)->newUniqueId();
 
         $inserted = IdempotencyKey::query()->insertOrIgnore([
             'id' => $id,
-            'token_id' => $tokenId,
+            ...$owner->columns(),
             'key' => $key,
             'request_hash' => $requestHash,
             'locked_at' => self::stamp($now),

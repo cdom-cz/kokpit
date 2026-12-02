@@ -12,14 +12,15 @@ use Illuminate\Routing\Middleware\ThrottleRequests;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * The rate limit of the one /mcp endpoint: the write bucket of the token for a call of a write tool, the read bucket for
+ * The rate limit of the one /mcp endpoint: the write bucket of the OAuth connection for a call of a write tool, the read bucket for
  * everything else (D-17, PD-24-4).
  *
  * The REST API puts reads and writes on separate routes, so a route picks its limiter. MCP has one URL, so the decision
  * is made per JSON-RPC message: a `tools/call` of a tool named by {@see KokpitServer::writeToolNames} consumes the
  * `api-write` bucket, every other request (a list, a read tool, a ping, a body that is not JSON, any other HTTP method)
  * consumes `api-read`. A batch counts as a write when any of its messages is a write call. Both limiters are the named
- * limiters of the REST API, one bucket per token, so the limits are the ones of kokpit.api.rate_limit.
+ * limiters of the REST API, one bucket per connection (client and Admin), so the limits are the ones of
+ * kokpit.api.rate_limit and a token rotation does not reset them.
  *
  * An exhausted bucket is answered 429 with the Retry-After header and a Czech message, like the REST API answers it.
  */

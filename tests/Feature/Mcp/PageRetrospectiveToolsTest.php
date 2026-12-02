@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Domain\Identity\ApiAbility;
 use App\Domain\Identity\Models\User;
 use App\Domain\Knowledge\Enums\ArticleKind;
 use App\Domain\Knowledge\Enums\IncidentPageType;
@@ -26,16 +25,15 @@ use Tests\Support\SecretFixtures;
  */
 
 /**
- * A token of a fresh Admin with knowledge:read and knowledge:write by default.
+ * A fresh Admin and the access token of a connection the Admin approved.
  *
- * @param  list<ApiAbility>  $abilities
  * @return array{0: User, 1: string}
  */
-function pageRetrospectiveToolsToken(array $abilities = [ApiAbility::KnowledgeRead, ApiAbility::KnowledgeWrite]): array
+function pageRetrospectiveToolsToken(): array
 {
     $admin = ApiFixtures::admin();
 
-    return [$admin, ApiFixtures::token($admin, array_map(static fn (ApiAbility $ability): string => $ability->value, $abilities))];
+    return [$admin, ApiFixtures::mcpToken($admin)];
 }
 
 /**
@@ -150,20 +148,9 @@ it('logs the page with the source mcp and the token id and holds neither its tit
     expect($rows)->not->toBeEmpty()
         ->and($rows->pluck('source')->unique()->all())->toBe(['mcp'])
         ->and($rows->pluck('causer_id')->unique()->all())->toBe([$admin->getKey()])
-        ->and((array) json_decode((string) $rows->first()->properties, true))->toHaveKey('token_id')
+        ->and((array) json_decode((string) $rows->first()->properties, true))->toHaveKey('oauth_client_id')
         ->and($everything)->not->toContain($title)
         ->and($everything)->not->toContain($line);
-});
-
-it('hides add_incident_page from a knowledge:read-only token and creates nothing on its call', function (): void {
-    [, $token] = pageRetrospectiveToolsToken([ApiAbility::KnowledgeRead]);
-    $hub = KnowledgeFixtures::incident();
-
-    $call = McpHttp::call($token, 'add_incident_page', ['hub_id' => (string) $hub->getKey(), 'page_type' => 'runbook']);
-
-    expect(McpHttp::toolNames(McpHttp::list($token)))->not->toContain('add_incident_page')
-        ->and(McpHttp::isError($call))->toBeTrue()
-        ->and(pageRetrospectiveToolsPageCount())->toBe(0);
 });
 
 it('answers not found and creates nothing for a sensitive hub, an archived hub, a general article, a sub-page, an unknown id and a malformed id', function (): void {
@@ -335,7 +322,7 @@ it('logs the retrospective with the source mcp and the token id and holds no tit
     expect($rows)->not->toBeEmpty()
         ->and($rows->pluck('source')->unique()->all())->toBe(['mcp'])
         ->and($rows->pluck('causer_id')->unique()->all())->toBe([$admin->getKey()])
-        ->and((array) json_decode((string) $rows->first()->properties, true))->toHaveKey('token_id')
+        ->and((array) json_decode((string) $rows->first()->properties, true))->toHaveKey('oauth_client_id')
         ->and($everything)->not->toContain($stored->title);
 });
 
@@ -407,16 +394,8 @@ it('answers not found for an archived project, the project of an archived client
     expect(pageRetrospectiveToolsRetrospectiveCount())->toBe(0);
 });
 
-it('lists both tools for a knowledge:write token and neither for a knowledge:read token', function (): void {
-    [, $writeToken] = pageRetrospectiveToolsToken([ApiAbility::KnowledgeWrite]);
-    [, $readToken] = pageRetrospectiveToolsToken([ApiAbility::KnowledgeRead]);
-    $project = ApiFixtures::project(ApiFixtures::client());
+it('lists both tools to an approved connection', function (): void {
+    [, $token] = pageRetrospectiveToolsToken();
 
-    $call = McpHttp::call($readToken, 'open_retrospective', ['project' => $project->key]);
-
-    expect(McpHttp::toolNames(McpHttp::list($writeToken)))->toContain('add_incident_page', 'open_retrospective')
-        ->and(McpHttp::toolNames(McpHttp::list($readToken)))->not->toContain('add_incident_page')
-        ->and(McpHttp::toolNames(McpHttp::list($readToken)))->not->toContain('open_retrospective')
-        ->and(McpHttp::isError($call))->toBeTrue()
-        ->and(pageRetrospectiveToolsRetrospectiveCount())->toBe(0);
+    expect(McpHttp::toolNames(McpHttp::list($token)))->toContain('add_incident_page', 'open_retrospective');
 });

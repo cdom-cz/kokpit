@@ -107,17 +107,23 @@ it('writes one activity row with the name and abilities and neither the token no
         ->and($encoded)->not->toContain((string) $issued->accessToken->refresh()->token);
 });
 
-it('issues a token with the four MCP abilities and stores exactly those four strings', function (): void {
+it('refuses each MCP ability as the field error abilities and leaves no token behind', function (ApiAbility $ability): void {
     $admin = ApiFixtures::admin();
 
-    $issued = app(IssueApiToken::class)->handle(
-        $admin,
-        'Example MCP client',
-        [ApiAbility::KnowledgeRead, ApiAbility::KnowledgeWrite, ApiAbility::CrmRead, ApiAbility::CrmWrite],
-        ApiTokenExpiry::None,
-    );
+    try {
+        app(IssueApiToken::class)->handle($admin, 'Example tool', [ApiAbility::TimeRead, $ability], ApiTokenExpiry::None);
+        $errors = [];
+    } catch (ValidationException $e) {
+        $errors = $e->errors();
+    }
 
-    expect($issued->accessToken->refresh()->abilities)->toBe(['knowledge:read', 'knowledge:write', 'crm:read', 'crm:write']);
+    expect($errors)->toBe(['abilities' => [__('kokpit.api_tokens.errors.ability_not_rest')]])
+        ->and(PersonalAccessToken::query()->count())->toBe(0);
+})->with(fn (): array => ApiAbility::mcp());
+
+it('splits the abilities into the five REST ones and the four MCP ones', function (): void {
+    expect(ApiAbility::rest())->toHaveCount(5)
+        ->and([...ApiAbility::rest(), ...ApiAbility::mcp()])->toBe(ApiAbility::cases());
 });
 
 it('still refuses a Partner a token with MCP abilities and leaves no token behind', function (): void {

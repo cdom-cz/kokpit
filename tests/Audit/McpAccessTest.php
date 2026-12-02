@@ -2,7 +2,9 @@
 
 declare(strict_types=1);
 
+use App\Domain\Identity\Actions\RevokeMcpConnection;
 use App\Domain\Identity\ApiAbility;
+use App\Domain\Identity\Models\User;
 use App\Http\Middleware\LabelMcpActivitySource;
 use App\Http\Middleware\ThrottleMcpCalls;
 use App\Mcp\Servers\KokpitServer;
@@ -13,6 +15,12 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use Laravel\Mcp\Request as McpRequest;
+use Laravel\Mcp\Response;
+use Laravel\Mcp\Server\Middleware\AddWwwAuthenticateHeader;
+use Laravel\Passport\AccessToken;
+use Laravel\Passport\Http\Middleware\CheckTokenForAnyScope;
+use Laravel\Passport\TransientToken;
 use Tests\Support\ApiFixtures;
 use Tests\Support\Canary;
 use Tests\Support\KnowledgeFixtures;
@@ -22,20 +30,20 @@ use Tests\Support\PartnerMatrix;
 /*
  * The MCP surface walk (Phase 24, MCP-01, MCP-08; D-02, D-03, D-05, D-22, PD-24-1, PD-24-14, PD-24-20): the one /mcp
  * endpoint and every one of its twenty-two tools are declared Admin-only in the Partner matrix, and the audit proves the
- * declaration against the real server in both directions. One endpoint with one any-of ability gate replaces the route
- * group per ability of the REST API, so the structural proof is per tool: every tool class is registered under exactly
- * one ability and write flag, is listed only to a token holding that ability and cannot be called without it.
+ * declaration against the real server in both directions. One endpoint with one scope gate replaces the route group per
+ * ability of the REST API, so the structural proof is per tool: every tool class is registered under exactly one ability
+ * and write flag, and is hidden and refused without an OAuth connection that grants it.
  *
- * The walk covers the routes (methods and middleware), every token state that must be refused (a guest, a malformed,
- * revoked and expired bearer, a deactivated Admin, a user without a role, a Partner without a client and a Partner
- * holding all four MCP abilities, each on GET, POST and DELETE, with and without an Accept header), an Admin token
- * without any MCP ability, the tool list of every single ability, every tool called without its ability, the methods
- * the server does not offer and the English descriptions. Helpers carry the prefix `mcpAccess`, because Pest loads every
+ * The walk covers the routes (methods and middleware), every credential state that must be refused (a guest, a malformed
+ * bearer, a Sanctum token of an active Admin, a revoked and an expired access token, a deactivated Admin, a user without
+ * a role, a Partner without and with a client, each on GET, POST and DELETE, with and without an Accept header), an
+ * access token without the scope mcp:use, every tool for a user whose token lacks the scope, the tool list of an approved
+ * connection, the methods the server does not offer and the English descriptions. Helpers carry the prefix `mcpAccess`, because Pest loads every
  * test file into one namespace. Every value is fictional.
  */
 
 /**
- * The four MCP abilities, as the values of the token.
+ * The four MCP abilities, as their values.
  *
  * @return list<string>
  */
@@ -72,11 +80,11 @@ function mcpAccessRoutes(): array
 
 /**
  * What is wrong with the routes of the endpoint against its declaration: no route, a method that is declared but not
- * served or served but not declared, a route without the token guard, without exactly one ability gate naming exactly the
- * declared abilities, or without the activity label and the limit.
+ * served or served but not declared, a route without the resource-metadata header in front of the guard, without the
+ * OAuth guard, without the declared scope gate, or without the activity label and the limit.
  *
  * @param  list<array{methods: list<string>, middleware: list<string>}>  $routes
- * @param  array{methods: list<string>, abilities: list<string>}  $row
+ * @param  array{methods: list<string>, scope: string}  $row
  * @return list<string>
  */
 function mcpAccessRouteProblems(array $routes, array $row): array
@@ -87,30 +95,22 @@ function mcpAccessRouteProblems(array $routes, array $row): array
 
     $problems = [];
     $served = [];
-    $declared = $row['abilities'];
-    sort($declared);
 
     foreach ($routes as $index => $route) {
         $served = [...$served, ...array_diff($route['methods'], ['HEAD'])];
 
-        $gates = array_values(array_filter($route['middleware'], static fn (string $name): bool => str_starts_with($name, 'ability:')));
+        $header = array_search(AddWwwAuthenticateHeader::class, $route['middleware'], true);
+        $guard = array_search('auth:mcp', $route['middleware'], true);
 
-        if (! in_array('auth:sanctum', $route['middleware'], true)) {
-            $problems[] = "route {$index} has no auth:sanctum";
+        if ($guard === false) {
+            $problems[] = "route {$index} has no auth:mcp";
         }
 
-        if (count($gates) !== 1) {
-            $problems[] = "route {$index} needs exactly one ability gate";
-        } else {
-            $abilities = explode(',', substr($gates[0], strlen('ability:')));
-            sort($abilities);
-
-            if ($abilities !== $declared) {
-                $problems[] = "route {$index} gates the abilities [".implode(',', $abilities).'] instead of the declared ones';
-            }
+        if ($header === false || ($guard !== false && $header > $guard)) {
+            $problems[] = "route {$index} needs the resource metadata header in front of the guard";
         }
 
-        foreach ([LabelMcpActivitySource::class, ThrottleMcpCalls::class] as $required) {
+        foreach ([CheckTokenForAnyScope::using($row['scope']), LabelMcpActivitySource::class, ThrottleMcpCalls::class] as $required) {
             if (! in_array($required, $route['middleware'], true)) {
                 $problems[] = "route {$index} has no {$required}";
             }
@@ -242,13 +242,26 @@ function mcpAccessListed(string $token): array
 }
 
 /**
- * A token of a fresh Admin holding exactly the given abilities.
- *
- * @param  list<string>  $abilities
+ * The access token of a connection a fresh Admin approved.
  */
-function mcpAccessToken(array $abilities): string
+function mcpAccessToken(): string
 {
-    return ApiFixtures::token(ApiFixtures::admin(), $abilities);
+    return ApiFixtures::mcpToken(ApiFixtures::admin());
+}
+
+/**
+ * Passport's access token object of a user with these scopes, as the mcp guard would set it.
+ *
+ * @param  list<string>  $scopes
+ */
+function mcpAccessPassportToken(User $user, array $scopes): AccessToken
+{
+    return new AccessToken([
+        'oauth_access_token_id' => bin2hex(random_bytes(40)),
+        'oauth_client_id' => (string) ApiFixtures::mcpClient()->getKey(),
+        'oauth_user_id' => $user->id,
+        'oauth_scopes' => $scopes,
+    ]);
 }
 
 /**
@@ -275,13 +288,11 @@ function mcpAccessRpc(string $token, string $method): TestResponse
 }
 
 /**
- * The token of a state that must be refused, or null for a guest. Every token carries all four MCP abilities, so only
- * the state of the credential can be the reason of the refusal.
+ * The bearer of a state that must be refused, or null for a guest. Every access token carries the scope mcp:use and the
+ * Sanctum token every ability, so only the state of the credential can be the reason of the refusal.
  */
 function mcpAccessStateToken(string $state): ?string
 {
-    $abilities = mcpAccessAbilities();
-
     if ($state === 'guest') {
         return null;
     }
@@ -290,34 +301,39 @@ function mcpAccessStateToken(string $state): ?string
         return 'abc|def';
     }
 
-    if ($state === 'revoked token') {
+    if ($state === 'Sanctum token of an active Admin') {
+        return ApiFixtures::token(ApiFixtures::admin(), ApiAbility::values());
+    }
+
+    if ($state === 'revoked access token') {
         $admin = ApiFixtures::admin();
-        $token = ApiFixtures::token($admin, $abilities);
-        $admin->tokens()->delete();
+        $client = ApiFixtures::mcpClient();
+        $token = ApiFixtures::mcpToken($admin, client: $client);
+        app(RevokeMcpConnection::class)->handle($admin, (string) $client->getKey());
 
         return $token;
     }
 
-    if ($state === 'expired token') {
-        return ApiFixtures::token(ApiFixtures::admin(), $abilities, Carbon::now()->subSecond());
+    if ($state === 'expired access token') {
+        return ApiFixtures::mcpToken(ApiFixtures::admin(), expiresAt: Carbon::now()->subMinute());
     }
 
     if ($state === 'deactivated Admin') {
         $admin = ApiFixtures::admin();
         $admin->forceFill(['deactivated_at' => now()])->save();
 
-        return ApiFixtures::token($admin, $abilities);
+        return ApiFixtures::mcpToken($admin);
     }
 
     if ($state === 'user without a role') {
-        return ApiFixtures::token(Canary::userWithoutRole(null), $abilities);
+        return ApiFixtures::mcpToken(Canary::userWithoutRole(null));
     }
 
     if ($state === 'Partner without a client') {
-        return ApiFixtures::token(Canary::partnerFor(null), $abilities);
+        return ApiFixtures::mcpToken(Canary::partnerFor(null));
     }
 
-    return ApiFixtures::token(Canary::partnerFor(ApiFixtures::client()->id), $abilities);
+    return ApiFixtures::mcpToken(Canary::partnerFor(ApiFixtures::client()->id));
 }
 
 /**
@@ -456,7 +472,7 @@ it('reports a planted tool row without a reason, admitting a Partner, with a str
     expect(PartnerMatrix::mcpToolProblems(['get_article' => $good]))->toContain('MCP tool get_article has no ability');
 });
 
-it('serves the endpoint on exactly the declared methods behind the token guard, the ability gate, the label and the limit', function (): void {
+it('serves the endpoint on exactly the declared methods behind the OAuth guard, the scope gate, the label and the limit', function (): void {
     $routes = mcpAccessRoutes();
 
     expect($routes)->not->toBeEmpty()
@@ -467,24 +483,27 @@ it('serves the endpoint on exactly the declared methods behind the token guard, 
         static fn (LaravelRoute $route): bool => str_starts_with($route->uri(), 'mcp') && $route->uri() !== 'mcp',
     );
 
-    // One endpoint and no other route of the MCP namespace (no OAuth discovery route, PD-24-2).
+    // One endpoint and no other route of the MCP namespace; the OAuth routes live under oauth and .well-known.
     expect($others)->toBe([]);
 });
 
-it('reports a planted route walk that is empty, misses a method, a guard, a limit or names another ability', function (): void {
+it('reports a planted route walk that is empty, misses a method, a guard, the scope gate or a limit', function (): void {
     $row = PartnerMatrix::mcpEndpoint();
-    $middleware = ['auth:sanctum', 'ability:'.implode(',', $row['abilities']), LabelMcpActivitySource::class, ThrottleMcpCalls::class];
+    $scope = CheckTokenForAnyScope::using($row['scope']);
+    $middleware = [AddWwwAuthenticateHeader::class, 'auth:mcp', $scope, LabelMcpActivitySource::class, ThrottleMcpCalls::class];
     $good = ['methods' => ['GET', 'HEAD', 'POST', 'DELETE'], 'middleware' => $middleware];
+    $without = static fn (string $name): array => [[...$good, 'middleware' => array_values(array_diff($middleware, [$name]))]];
 
     expect(mcpAccessRouteProblems([$good], $row))->toBe([])
         ->and(mcpAccessRouteProblems([], $row))->toBe(['the endpoint has no route'])
         ->and(mcpAccessRouteProblems([[...$good, 'methods' => ['POST']]], $row))->not->toBe([])
         ->and(mcpAccessRouteProblems([[...$good, 'methods' => ['GET', 'POST', 'DELETE', 'PUT']]], $row))->not->toBe([])
-        ->and(mcpAccessRouteProblems([[...$good, 'middleware' => array_values(array_diff($middleware, ['auth:sanctum']))]], $row))->toContain('route 0 has no auth:sanctum')
-        ->and(mcpAccessRouteProblems([[...$good, 'middleware' => array_values(array_diff($middleware, [ThrottleMcpCalls::class]))]], $row))->toContain('route 0 has no '.ThrottleMcpCalls::class)
-        ->and(mcpAccessRouteProblems([[...$good, 'middleware' => array_values(array_diff($middleware, [LabelMcpActivitySource::class]))]], $row))->toContain('route 0 has no '.LabelMcpActivitySource::class)
-        ->and(mcpAccessRouteProblems([[...$good, 'middleware' => ['auth:sanctum', 'ability:knowledge:read', LabelMcpActivitySource::class, ThrottleMcpCalls::class]]], $row))->not->toBe([])
-        ->and(mcpAccessRouteProblems([[...$good, 'middleware' => ['auth:sanctum', LabelMcpActivitySource::class, ThrottleMcpCalls::class]]], $row))->toContain('route 0 needs exactly one ability gate');
+        ->and(mcpAccessRouteProblems($without('auth:mcp'), $row))->toContain('route 0 has no auth:mcp')
+        ->and(mcpAccessRouteProblems($without(AddWwwAuthenticateHeader::class), $row))->toContain('route 0 needs the resource metadata header in front of the guard')
+        ->and(mcpAccessRouteProblems([[...$good, 'middleware' => ['auth:mcp', AddWwwAuthenticateHeader::class, $scope, LabelMcpActivitySource::class, ThrottleMcpCalls::class]]], $row))->toContain('route 0 needs the resource metadata header in front of the guard')
+        ->and(mcpAccessRouteProblems($without($scope), $row))->toContain('route 0 has no '.$scope)
+        ->and(mcpAccessRouteProblems($without(ThrottleMcpCalls::class), $row))->toContain('route 0 has no '.ThrottleMcpCalls::class)
+        ->and(mcpAccessRouteProblems($without(LabelMcpActivitySource::class), $row))->toContain('route 0 has no '.LabelMcpActivitySource::class);
 });
 
 it('answers every refused token state 401 as JSON on GET, POST and DELETE, with and without an Accept header', function (string $state): void {
@@ -502,18 +521,17 @@ it('answers every refused token state 401 as JSON on GET, POST and DELETE, with 
 })->with([
     'guest',
     'malformed bearer',
-    'revoked token',
-    'expired token',
+    'Sanctum token of an active Admin',
+    'revoked access token',
+    'expired access token',
     'deactivated Admin',
     'user without a role',
     'Partner without a client',
-    'Partner holding all four MCP abilities',
+    'Partner with a client',
 ]);
 
-it('answers an Admin token with only non-MCP abilities 403 on GET, POST and DELETE', function (): void {
-    $token = mcpAccessToken(array_values(array_diff(ApiAbility::values(), mcpAccessAbilities())));
-
-    expect(array_values(array_diff(ApiAbility::values(), mcpAccessAbilities())))->toBe(['time:read', 'time:write', 'finance:read', 'finance:write', 'contacts:read']);
+it('answers an access token without the scope mcp:use 403 on GET, POST and DELETE', function (): void {
+    $token = ApiFixtures::mcpToken(ApiFixtures::admin(), []);
 
     foreach (['GET', 'POST', 'DELETE'] as $method) {
         foreach ([true, false] as $withAccept) {
@@ -522,16 +540,6 @@ it('answers an Admin token with only non-MCP abilities 403 on GET, POST and DELE
             expect([$label => mcpAccessRequest($method, $token, $withAccept)->getStatusCode()])->toBe([$label => 403]);
         }
     }
-});
-
-it('answers a Partner token of each single MCP ability 401 and an Admin token without an MCP ability 403 on the tool list', function (): void {
-    $partner = Canary::partnerFor(ApiFixtures::client()->id);
-
-    foreach (mcpAccessAbilities() as $ability) {
-        McpHttp::list(ApiFixtures::token($partner, [$ability]))->assertUnauthorized();
-    }
-
-    McpHttp::list(mcpAccessToken([ApiAbility::TimeRead->value]))->assertForbidden();
 });
 
 it('registers exactly the tools of the matrix, 22 of them, each with the ability and the write flag of the matrix and of its registry', function (): void {
@@ -567,13 +575,6 @@ it('reports a planted tool walk with a tool without a row, a row without a tool 
         ->and(mcpAccessToolProblems(['alpha' => [...$tool, 'registry_writes' => true]], $declared))->toBe(['tool alpha write flag differs from its registry']);
 });
 
-it('lists exactly the matrix tools of an ability to a token holding only that ability', function (string $ability): void {
-    $expected = mcpAccessMatrixNames($ability);
-
-    expect($expected)->not->toBe([])
-        ->and(mcpAccessListed(mcpAccessToken([$ability])))->toBe($expected);
-})->with(['knowledge:read', 'knowledge:write', 'crm:read', 'crm:write']);
-
 it('splits the twenty-two tools over the four abilities without a rest', function (): void {
     $all = [];
 
@@ -593,31 +594,45 @@ it('splits the twenty-two tools over the four abilities without a rest', functio
         ->and(mcpAccessMatrixNames('crm:write'))->toHaveCount(3);
 });
 
-it('neither lists nor lets a token call a tool whose ability it lacks, and the refused call changes nothing', function (): void {
+it('hides and refuses every tool for a user whose current token does not grant it, and changes nothing', function (Closure $token): void {
+    $admin = ApiFixtures::admin();
+    $this->actingAs($admin->withAccessToken($token($admin)));
+    $before = mcpAccessCounts();
+
+    foreach (KokpitServer::toolClasses() as $class) {
+        $tool = app($class);
+
+        expect([$class => $tool->shouldRegister(new McpRequest)])->toBe([$class => false]);
+
+        $response = $tool->handle(new McpRequest);
+
+        expect($response)->toBeInstanceOf(Response::class)
+            ->and([$class => $response->isError()])->toBe([$class => true])
+            ->and((string) $response->content())->toBe(__('mcp.errors.ability_missing'));
+    }
+
+    expect(mcpAccessCounts())->toBe($before);
+})->with([
+    'an access token without the scope' => [fn (): Closure => static fn (User $user): AccessToken => mcpAccessPassportToken($user, [])],
+    'the transient token of the cookie path, which can() every scope' => [fn (): Closure => static fn (User $user): TransientToken => new TransientToken],
+]);
+
+it('offers every tool for a user whose current token grants it, so the refusals above are not vacuous', function (): void {
+    $admin = ApiFixtures::admin();
+    $this->actingAs($admin->withAccessToken(mcpAccessPassportToken($admin, ['mcp:use'])));
+
+    foreach (KokpitServer::toolClasses() as $class) {
+        expect([$class => app($class)->shouldRegister(new McpRequest)])->toBe([$class => true]);
+    }
+});
+
+it('lets an approved connection call tools of every area', function (): void {
     $arguments = mcpAccessArguments();
 
     expect(array_keys($arguments))->toEqualCanonicalizing(array_keys(PartnerMatrix::mcpTools()));
 
-    foreach (PartnerMatrix::mcpTools() as $name => $row) {
-        $others = array_values(array_diff(mcpAccessAbilities(), [$row['ability']]));
-        $token = mcpAccessToken($others);
-
-        expect([$name => in_array($name, mcpAccessListed($token), true)])->toBe([$name => false]);
-
-        $before = mcpAccessCounts();
-        $response = McpHttp::call($token, $name, $arguments[$name]);
-
-        expect([$name => McpHttp::isError($response)])->toBe([$name => true])
-            ->and([$name => mcpAccessCounts()])->toBe([$name => $before]);
-    }
-});
-
-it('lets the matching ability call each tool, so the refusals above are not vacuous', function (): void {
-    $arguments = mcpAccessArguments();
-
     foreach (['get_article', 'list_recent', 'list_clients', 'get_task'] as $name) {
-        $row = PartnerMatrix::mcpTools()[$name];
-        $response = McpHttp::call(mcpAccessToken([$row['ability']]), $name, $arguments[$name]);
+        $response = McpHttp::call(mcpAccessToken(), $name, $arguments[$name]);
 
         $response->assertOk();
 
@@ -625,14 +640,14 @@ it('lets the matching ability call each tool, so the refusals above are not vacu
     }
 
     $before = mcpAccessCounts();
-    $created = McpHttp::call(mcpAccessToken(['knowledge:write']), 'create_tag', $arguments['create_tag']);
+    $created = McpHttp::call(mcpAccessToken(), 'create_tag', $arguments['create_tag']);
 
     expect(McpHttp::isError($created))->toBeFalse()
         ->and(mcpAccessCounts()['tags'])->toBe($before['tags'] + 1);
 });
 
-it('lists all twenty-two tools on one page to an Admin token holding all four abilities', function (): void {
-    $response = McpHttp::list(mcpAccessToken(mcpAccessAbilities()));
+it('lists all twenty-two tools on one page to an approved connection', function (): void {
+    $response = McpHttp::list(mcpAccessToken());
 
     $response->assertOk();
 
@@ -644,7 +659,7 @@ it('lists all twenty-two tools on one page to an Admin token holding all four ab
 });
 
 it('answers the resources and prompts methods with a JSON-RPC error and no result', function (string $method): void {
-    $response = mcpAccessRpc(mcpAccessToken(mcpAccessAbilities()), $method);
+    $response = mcpAccessRpc(mcpAccessToken(), $method);
     $message = McpHttp::message($response);
 
     // None of these methods names a tool, a prompt or a resource, so no header of the request can be what refuses it.
@@ -654,7 +669,7 @@ it('answers the resources and prompts methods with a JSON-RPC error and no resul
 })->with(['resources/list', 'resources/templates/list', 'prompts/list', 'completion/complete']);
 
 it('describes every tool and every parameter in English printable ASCII', function (): void {
-    $tools = McpHttp::message(McpHttp::list(mcpAccessToken(mcpAccessAbilities())))['result']['tools'] ?? [];
+    $tools = McpHttp::message(McpHttp::list(mcpAccessToken()))['result']['tools'] ?? [];
 
     expect($tools)->toHaveCount(22);
 
@@ -668,7 +683,7 @@ it('describes every tool and every parameter in English printable ASCII', functi
 });
 
 it('annotates remove_incident_row as destructive and every read tool as read-only', function (): void {
-    $tools = McpHttp::message(McpHttp::list(mcpAccessToken(mcpAccessAbilities())))['result']['tools'] ?? [];
+    $tools = McpHttp::message(McpHttp::list(mcpAccessToken()))['result']['tools'] ?? [];
     $byName = [];
 
     foreach ($tools as $tool) {
@@ -686,12 +701,12 @@ it('annotates remove_incident_row as destructive and every read tool as read-onl
     }
 });
 
-it('keeps the abilities of the endpoint gate equal to the four MCP abilities of the token model', function (): void {
+it('keeps the tool areas of the matrix equal to the four MCP abilities of the token model', function (): void {
     $abilities = mcpAccessAbilities();
-    $declared = PartnerMatrix::mcpEndpoint()['abilities'];
+    $declared = array_values(array_unique(array_column(PartnerMatrix::mcpTools(), 'ability')));
     sort($abilities);
     sort($declared);
 
     expect($declared)->toBe($abilities)
-        ->and(ApiAbility::values())->toContain(...$abilities);
+        ->and(array_map(static fn (ApiAbility $ability): string => $ability->value, ApiAbility::mcp()))->toEqualCanonicalizing($abilities);
 });

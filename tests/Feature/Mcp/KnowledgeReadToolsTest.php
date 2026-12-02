@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Domain\Identity\ApiAbility;
 use App\Domain\Identity\Models\User;
 use App\Domain\Knowledge\Enums\ArticleKind;
 use App\Domain\Knowledge\Enums\IncidentPageType;
@@ -39,13 +38,11 @@ const KNOWLEDGE_READ_TOOLS_WORD = 'Žluťoučký';
 const KNOWLEDGE_READ_TOOLS_WORD_PLAIN = 'zlutoucky';
 
 /**
- * A token of an Admin with the given abilities (knowledge:read by default).
- *
- * @param  list<string>|null  $abilities
+ * The access token of a connection an Admin approved.
  */
-function knowledgeReadToolsToken(?array $abilities = null, ?User $admin = null): string
+function knowledgeReadToolsToken(?User $admin = null): string
 {
-    return ApiFixtures::token($admin ?? ApiFixtures::admin(), $abilities ?? [ApiAbility::KnowledgeRead->value]);
+    return ApiFixtures::mcpToken($admin ?? ApiFixtures::admin());
 }
 
 /**
@@ -114,18 +111,6 @@ it('finds the visible article by a Czech word typed without diacritics and never
         ->and($response->getContent())->not->toContain($hidden['canary'])
         ->and($response->getContent())->not->toContain($hidden['hub_id'])
         ->and($response->getContent())->not->toContain($hidden['hub_reference']);
-});
-
-it('hides search_knowledge from a crm:read token and refuses the call', function (): void {
-    KnowledgeFixtures::article(['title' => 'Postup '.KNOWLEDGE_READ_TOOLS_WORD]);
-    $token = knowledgeReadToolsToken([ApiAbility::CrmRead->value]);
-
-    $list = McpHttp::list($token);
-    $call = McpHttp::call($token, 'search_knowledge', ['query' => KNOWLEDGE_READ_TOOLS_WORD_PLAIN]);
-
-    expect(McpHttp::toolNames($list))->not->toContain('search_knowledge')
-        ->and(McpHttp::isError($call))->toBeTrue()
-        ->and($call->getContent())->not->toContain(KNOWLEDGE_READ_TOOLS_WORD);
 });
 
 /**
@@ -379,14 +364,8 @@ it('never lists a client or task tag, even one named like a knowledge tag', func
         ->and($response->getContent())->not->toContain('Jen klient');
 });
 
-it('lists list_folders_and_tags for knowledge:read only', function (): void {
-    $read = McpHttp::list(knowledgeReadToolsToken());
-    $write = McpHttp::list(knowledgeReadToolsToken([ApiAbility::KnowledgeWrite->value]));
-    $call = McpHttp::call(knowledgeReadToolsToken([ApiAbility::KnowledgeWrite->value]), 'list_folders_and_tags');
-
-    expect(McpHttp::toolNames($read))->toContain('get_article', 'search_knowledge', 'list_recent', 'list_folders_and_tags')
-        ->and(McpHttp::toolNames($write))->not->toContain('list_folders_and_tags')
-        ->and(McpHttp::isError($call))->toBeTrue();
+it('lists the four knowledge read tools to an approved connection', function (): void {
+    expect(McpHttp::toolNames(McpHttp::list(knowledgeReadToolsToken())))->toContain('get_article', 'search_knowledge', 'list_recent', 'list_folders_and_tags');
 });
 
 it('reports the incident reference of a visible hub and the edit time in UTC', function (): void {

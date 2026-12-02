@@ -5,14 +5,15 @@ declare(strict_types=1);
 namespace App\Mcp\Support;
 
 use App\Domain\Api\Idempotency\IdempotencyOutcome;
+use App\Domain\Api\Idempotency\IdempotencyOwner;
 use App\Domain\Api\Idempotency\IdempotencyStore;
 use App\Domain\Api\Models\IdempotencyKey;
 use App\Domain\Identity\Models\User;
+use App\Domain\Identity\OAuth\McpConnection;
 use App\Http\Middleware\EnsureIdempotency;
 use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
-use Laravel\Sanctum\PersonalAccessToken;
 use Throwable;
 
 /**
@@ -20,11 +21,13 @@ use Throwable;
  * as the Idempotency-Key header of the REST API ({@see EnsureIdempotency}), with the key carried as a tool argument,
  * because a tool call has no header the AI client controls.
  *
- * The key belongs to the access token that sent it, so a result is never replayed to another token. The request hash is
+ * The key belongs to the OAuth connection that sent it (client and Admin), so a result is never replayed to another
+ * client or another Admin. It is deliberately not bound to the access token: the client replaces that every hour, and a
+ * retry across a refresh must replay the first result, never create a second row. The request hash is
  * taken over the tool name and the validated arguments (keys sorted, the key itself left out): the same key with other
  * arguments is refused. A key whose first call is still running is refused too.
  *
- * What is guaranteed: for a call with a key and a personal access token, the claim is taken in its own statement, and the
+ * What is guaranteed: for a call with a key through an OAuth connection, the claim is taken in its own statement, and the
  * database writes of the work and the stored result commit together or not at all. A retry with the same key and the same
  * arguments therefore gets the stored result or, when nothing was committed, runs the work as a first call. That holds
  * whether the earlier call threw anywhere in the work (a refusal of the secret guard, a validation error, a failed write,
@@ -35,9 +38,8 @@ use Throwable;
  *
  * What is not covered: effects of the work outside the database that happen before the commit (the six create tools reach
  * none: no file, mail or network call; the task notifications are queued after the commit, so a rolled-back call sends
- * none); a call without a key; a call without a personal access token, which has nothing to bind the key to (only reachable
- * in tests that sign in through `Sanctum::actingAs`); and the REST middleware, which is unchanged and keeps its own crash
- * window.
+ * none); a call without a key; a call without an OAuth connection, which has nothing to bind the key to (not reachable
+ * through /mcp, only by calling this class directly); and the REST middleware, which keeps its own crash window.
  */
 final class IdempotentToolCall
 {
@@ -47,7 +49,7 @@ final class IdempotentToolCall
     public function __construct(private readonly IdempotencyStore $store) {}
 
     /**
-     * Runs the work once per key and token and returns its result; a repeated call returns the stored result.
+     * Runs the work once per key and connection and returns its result; a repeated call returns the stored result.
      *
      * @param  array<string, mixed>  $arguments  the validated arguments of the call, with the optional `idempotency_key`
      * @param  Closure(): array<string, mixed>  $work  the write; returns the result array of the tool
@@ -67,13 +69,14 @@ final class IdempotentToolCall
             throw ValidationException::withMessages(['idempotency_key' => __('mcp.errors.idempotency_key_invalid')]);
         }
 
-        $tokenId = self::tokenId($actor);
+        $connection = McpConnection::of($actor);
 
-        if ($tokenId === null) {
+        if ($connection === null) {
             return $work();
         }
 
-        $claim = $this->store->claim($tokenId, $key, self::requestHash($tool, $arguments));
+        $owner = IdempotencyOwner::oauthConnection($connection->clientId, $connection->userId);
+        $claim = $this->store->claim($owner, $key, self::requestHash($tool, $arguments));
 
         switch ($claim->outcome) {
             case IdempotencyOutcome::Replay:
@@ -136,16 +139,6 @@ final class IdempotentToolCall
         unset($arguments['idempotency_key']);
 
         return hash('sha256', $tool."\n".json_encode(self::sorted($arguments), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
-    }
-
-    /**
-     * The key of the personal access token the call came with; null for a user without one (a session, a test actor).
-     */
-    private static function tokenId(mixed $user): ?string
-    {
-        $token = $user instanceof User ? $user->currentAccessToken() : null;
-
-        return $token instanceof PersonalAccessToken ? (string) $token->getKey() : null;
     }
 
     /**
