@@ -8,6 +8,7 @@ use App\Domain\Projects\Enums\ProjectPriority;
 use App\Domain\Shared\Tags\TagType;
 use App\Domain\Shared\Text\RichText;
 use App\Domain\Tasks\Models\Task;
+use App\Filament\Partner\Resources\PartnerTaskResource;
 use App\Filament\Resources\TaskResource;
 use Closure;
 use Filament\Infolists\Components\SpatieTagsEntry;
@@ -86,7 +87,10 @@ final class TaskColumns
         return [
             TextEntry::make('reference')->label(__('kokpit.tasks.fields.reference')),
             TextEntry::make('title')->label(__('kokpit.tasks.fields.title')),
-            TextEntry::make('project.key')->label(__('kokpit.tasks.fields.project')),
+            TextEntry::make('project.key')
+                ->label(__('kokpit.tasks.fields.project'))
+                // The relation keeps the Partner scope on, so a project the Partner may not see gives no link.
+                ->url(static fn (Task $record): ?string => PartnerTaskResource::projectUrl($record->project)),
             TextEntry::make('status')->label(__('kokpit.tasks.fields.status'))->badge(),
             TextEntry::make('priority')->label(__('kokpit.tasks.fields.priority'))->badge(),
             TextEntry::make('start_date')
