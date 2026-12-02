@@ -22,5 +22,7 @@ final class IncidentWriteTools
     /**
      * @var list<class-string<KokpitTool>>
      */
-    public const array CLASSES = [];
+    public const array CLASSES = [
+        CreateIncidentTool::class,
+    ];
 }
