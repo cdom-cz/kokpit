@@ -31,7 +31,15 @@ const KNOWLEDGE_SEAM_WRITERS = [
     'body_md' => ['app/Domain/Knowledge/Actions/SaveArticle.php', 'app/Domain/Knowledge/Actions/RedactVersion.php'],
     'version_no' => ['app/Domain/Knowledge/Actions/SaveArticle.php'],
     // The MCP tools only report the counter in their structured answer; they never write it (reviewed, R-24).
-    'redaction_no' => ['app/Domain/Knowledge/Actions/RedactVersion.php', 'app/Mcp/Tools/Knowledge/CreateArticleTool.php', 'app/Mcp/Tools/Knowledge/CreateIncidentTool.php', 'app/Mcp/Tools/Knowledge/GetArticleTool.php', 'app/Mcp/Tools/Knowledge/UpdateArticleTool.php'],
+    'redaction_no' => [
+        'app/Domain/Knowledge/Actions/RedactVersion.php',
+        'app/Mcp/Tools/Knowledge/AddIncidentPageTool.php',
+        'app/Mcp/Tools/Knowledge/CreateArticleTool.php',
+        'app/Mcp/Tools/Knowledge/CreateIncidentTool.php',
+        'app/Mcp/Tools/Knowledge/GetArticleTool.php',
+        'app/Mcp/Tools/Knowledge/OpenRetrospectiveTool.php',
+        'app/Mcp/Tools/Knowledge/UpdateArticleTool.php',
+    ],
 ];
 
 /**

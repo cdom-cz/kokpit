@@ -22,5 +22,8 @@ final class PageRetrospectiveWriteTools
     /**
      * @var list<class-string<KokpitTool>>
      */
-    public const array CLASSES = [];
+    public const array CLASSES = [
+        AddIncidentPageTool::class,
+        OpenRetrospectiveTool::class,
+    ];
 }
