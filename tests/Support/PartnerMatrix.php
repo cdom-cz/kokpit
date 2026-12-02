@@ -348,6 +348,25 @@ final class PartnerMatrix
     }
 
     /**
+     * The one MCP endpoint of the AI clients (Phase 24, D-03, PD-24-14, PD-24-20). It is one URI with three HTTP
+     * methods behind one any-of gate over the four MCP abilities; which tool a token may call is decided by the tool.
+     * An Admin token holding at least one of the abilities passes the gate, a Partner token is refused 401.
+     *
+     * @return array{uri: string, methods: list<string>, abilities: list<string>, admin: bool, partner: bool, reason: string}
+     */
+    public static function mcpEndpoint(): array
+    {
+        return [
+            'uri' => 'mcp',
+            'methods' => ['GET', 'POST', 'DELETE'],
+            'abilities' => ['knowledge:read', 'knowledge:write', 'crm:read', 'crm:write'],
+            'admin' => true,
+            'partner' => false,
+            'reason' => 'Admin-only MCP server for AI clients; a Partner token is refused 401 by the token guard.',
+        ];
+    }
+
+    /**
      * Every plain Livewire component under app/Livewire. They sit outside the panel registry, so each refuses a
      * Partner on its own.
      *
@@ -848,7 +867,32 @@ final class PartnerMatrix
             }
         }
 
-        return [...$problems, ...self::rowProblems('Horizon', self::horizon(), ['dashboard', 'prefix', 'admin', 'partner', 'reason']), ...self::abilityProblems(), ...self::fieldProblems()];
+        return [
+            ...$problems,
+            ...self::mcpEndpointProblems(self::mcpEndpoint()),
+            ...self::rowProblems('Horizon', self::horizon(), ['dashboard', 'prefix', 'admin', 'partner', 'reason']),
+            ...self::abilityProblems(),
+            ...self::fieldProblems(),
+        ];
+    }
+
+    /**
+     * What is wrong with the declaration of the MCP endpoint; empty when it is fine. The row needs its keys and a
+     * reason, and must be Admin-only: admin true, partner false. Pure over the given row, so a planted row can be
+     * checked.
+     *
+     * @param  array<string, mixed>  $row
+     * @return list<string>
+     */
+    public static function mcpEndpointProblems(array $row): array
+    {
+        $problems = self::rowProblems('MCP endpoint', $row, ['uri', 'methods', 'abilities', 'admin', 'partner', 'reason']);
+
+        if (($row['admin'] ?? null) !== true || ($row['partner'] ?? null) !== false) {
+            $problems[] = 'MCP endpoint must declare admin true and partner false';
+        }
+
+        return $problems;
     }
 
     /**

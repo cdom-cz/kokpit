@@ -4,7 +4,13 @@ declare(strict_types=1);
 
 namespace App\Mcp\Servers;
 
-use App\Mcp\Tools\Knowledge\GetArticleTool;
+use App\Mcp\Support\KokpitTool;
+use App\Mcp\Tools\Crm\CrmReadTools;
+use App\Mcp\Tools\Crm\CrmWriteTools;
+use App\Mcp\Tools\Knowledge\IncidentWriteTools;
+use App\Mcp\Tools\Knowledge\KnowledgeReadTools;
+use App\Mcp\Tools\Knowledge\KnowledgeWriteTools;
+use App\Mcp\Tools\Knowledge\PageRetrospectiveWriteTools;
 use Laravel\Mcp\Server;
 use Laravel\Mcp\Server\Contracts\Method;
 use Laravel\Mcp\Server\Methods\CallTool;
@@ -45,11 +51,36 @@ final class KokpitServer extends Server
     ];
 
     /**
+     * The six ability registries, in the order the tools are listed (PD-24-1). A tool is added to its registry, never
+     * to this list; the server and the structural tests read the registries from here.
+     */
+    public const array REGISTRIES = [
+        KnowledgeReadTools::class,
+        KnowledgeWriteTools::class,
+        IncidentWriteTools::class,
+        PageRetrospectiveWriteTools::class,
+        CrmReadTools::class,
+        CrmWriteTools::class,
+    ];
+
+    /**
      * @var array<int|string, class-string<Tool>|array<int, class-string<Tool>>>
      */
     protected array $tools = [
-        GetArticleTool::class,
+        ...KnowledgeReadTools::CLASSES,
+        ...KnowledgeWriteTools::CLASSES,
+        ...IncidentWriteTools::CLASSES,
+        ...PageRetrospectiveWriteTools::CLASSES,
+        ...CrmReadTools::CLASSES,
+        ...CrmWriteTools::CLASSES,
     ];
+
+    /**
+     * The names of the write tools, resolved once per process.
+     *
+     * @var list<string>|null
+     */
+    private static ?array $writeToolNames = null;
 
     /**
      * One page lists every tool the token may use (research F14); the server has fewer than fifty.
@@ -69,4 +100,42 @@ final class KokpitServer extends Server
         'ping' => Ping::class,
         'subscriptions/listen' => Listen::class,
     ];
+
+    /**
+     * Every tool class of the six registries, in registry order.
+     *
+     * @return list<class-string<KokpitTool>>
+     */
+    public static function toolClasses(): array
+    {
+        $classes = [];
+
+        foreach (self::REGISTRIES as $registry) {
+            array_push($classes, ...$registry::CLASSES);
+        }
+
+        return $classes;
+    }
+
+    /**
+     * The MCP names of the tools that write, for the write limit (PD-24-4) and the walk of the audit.
+     *
+     * @return list<string>
+     */
+    public static function writeToolNames(): array
+    {
+        if (self::$writeToolNames === null) {
+            $names = [];
+
+            foreach (self::toolClasses() as $class) {
+                if ($class::isWrite()) {
+                    $names[] = app($class)->name();
+                }
+            }
+
+            self::$writeToolNames = $names;
+        }
+
+        return self::$writeToolNames;
+    }
 }
