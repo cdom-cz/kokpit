@@ -32,7 +32,7 @@ See: .planning/PROJECT.md (updated 2026-11-25)
 Phase: 24 (Knowledge Center MCP Server) — EXECUTING
 Plan: 1 of 10
 Status: Executing Phase 24
-Last activity: 2026-12-02 - Completed quick task 261202-sgz: Add MCP connection setup guide modal on the API Tokens page
+Last activity: 2026-12-02 - Completed quick task 261202-ueo: Switch MCP sign-in to OAuth
 
 Progress: [███████░░░] 71%
 
@@ -960,6 +960,7 @@ Housekeeping: `.planning/codebase/` was committed before hygiene tooling and is 
 | 261202-sgz | Add MCP connection setup guide modal on the API Tokens page | 2026-12-02 | 32d493af | [261202-sgz-add-mcp-connection-setup-guide-modal-on-](./quick/261202-sgz-add-mcp-connection-setup-guide-modal-on-/) |
 | 15 | Show the one-time API token in a monospace font | 2026-12-02 | 1f56043c | — |
 | 16 | Show article and task markdown export fields in a monospace font | 2026-12-02 | 59599fee | — |
+| 261202-ueo | Switch MCP sign-in from bearer token to OAuth (Laravel Passport) and update the MCP connection guide | 2026-12-02 | e2bcdcdb | [261202-ueo-switch-mcp-authentication-from-bearer-to](./quick/261202-ueo-switch-mcp-authentication-from-bearer-to/) |
 
 ### Roadmap Evolution
 
