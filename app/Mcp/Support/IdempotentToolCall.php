@@ -6,9 +6,11 @@ namespace App\Mcp\Support;
 
 use App\Domain\Api\Idempotency\IdempotencyOutcome;
 use App\Domain\Api\Idempotency\IdempotencyStore;
+use App\Domain\Api\Models\IdempotencyKey;
 use App\Domain\Identity\Models\User;
 use App\Http\Middleware\EnsureIdempotency;
 use Closure;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\PersonalAccessToken;
 use Throwable;
@@ -80,16 +82,36 @@ final class IdempotentToolCall
         }
 
         try {
-            $result = $work();
+            return DB::transaction(function () use ($work, $row): array {
+                $result = $work();
+
+                $stored = $this->store->complete($row, 200, json_encode($result, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
+
+                if (! $stored) {
+                    // The claim was taken over while this call was running: the call that took it is the one in progress.
+                    throw ValidationException::withMessages(['idempotency_key' => __('mcp.errors.idempotency_in_progress')]);
+                }
+
+                return $result;
+            });
         } catch (Throwable $e) {
-            $this->store->release($row);
+            // Everything of the work was rolled back, so the corrected retry with the same key is a first call again.
+            $this->releaseQuietly($row);
 
             throw $e;
         }
+    }
 
-        $this->store->complete($row, 200, json_encode($result, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
-
-        return $result;
+    /**
+     * Gives the claim up; a failure of the release itself is reported and never replaces the original error.
+     */
+    private function releaseQuietly(IdempotencyKey $row): void
+    {
+        try {
+            $this->store->release($row);
+        } catch (Throwable $failure) {
+            report($failure);
+        }
     }
 
     /**

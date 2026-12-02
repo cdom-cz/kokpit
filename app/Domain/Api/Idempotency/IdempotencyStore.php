@@ -68,22 +68,26 @@ class IdempotencyStore
      * Stores the 2xx answer of the request that owns the claim, for replay.
      *
      * Ownership is the claim time: a request that was overtaken after it went stale finds the time moved
-     * and changes nothing.
+     * and changes nothing. Returns true when the update of the owned row affected exactly one row, false when
+     * the claim was completed or taken over meanwhile. The REST middleware ignores the answer; the MCP tools
+     * run this inside the transaction of their work and roll it back on false.
      */
-    public function complete(IdempotencyKey $row, int $status, string $body): void
+    public function complete(IdempotencyKey $row, int $status, string $body): bool
     {
         $now = CarbonImmutable::now();
 
-        $this->owned($row)->update([
+        return $this->owned($row)->update([
             'response_status' => $status,
             'response_body' => $body,
             'completed_at' => self::stamp($now),
             'updated_at' => self::stamp($now),
-        ]);
+        ]) === 1;
     }
 
     /**
      * Gives the claim up after a failed request, so a corrected retry with the same key is a first request again.
+     *
+     * A completed claim is never released: the owned predicate requires completed_at to be null.
      */
     public function release(IdempotencyKey $row): void
     {
