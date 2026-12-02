@@ -8,6 +8,7 @@ use App\Domain\Identity\Models\User;
 use App\Domain\Tasks\Actions\UpdateTask;
 use App\Domain\Tasks\Models\Task;
 use App\Filament\Concerns\RethrowsDomainValidation;
+use App\Filament\Concerns\ShowsCodeBreadcrumbs;
 use App\Filament\Resources\TaskResource;
 use Filament\Actions\Action;
 use Filament\Actions\ViewAction;
@@ -22,6 +23,7 @@ use Illuminate\Database\Eloquent\Model;
 final class EditTask extends EditRecord
 {
     use RethrowsDomainValidation;
+    use ShowsCodeBreadcrumbs;
 
     protected static string $resource = TaskResource::class;
 
@@ -30,6 +32,26 @@ final class EditTask extends EditRecord
         $task = $this->getRecord();
 
         return $task instanceof Task ? $task->reference.' · '.$task->title : __('kokpit.tasks.model_label');
+    }
+
+    protected function breadcrumbCode(): string
+    {
+        $task = $this->getRecord();
+
+        return $task instanceof Task ? $task->reference : __('kokpit.tasks.model_label');
+    }
+
+    /**
+     * The project of the task between the list and the task, linked while the viewer may open it.
+     *
+     * @return array<int|string, string>
+     */
+    protected function breadcrumbParents(): array
+    {
+        $task = $this->getRecord();
+        $project = $task instanceof Task ? TaskResource::projectOf($task) : null;
+
+        return $project === null ? [] : self::crumb($project->key, TaskResource::projectUrl($project));
     }
 
     /**

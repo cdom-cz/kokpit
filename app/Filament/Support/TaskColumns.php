@@ -8,6 +8,8 @@ use App\Domain\Projects\Enums\ProjectPriority;
 use App\Domain\Shared\Tags\TagType;
 use App\Domain\Shared\Text\RichText;
 use App\Domain\Tasks\Models\Task;
+use App\Filament\Partner\Resources\PartnerTaskResource;
+use App\Filament\Resources\TaskResource;
 use Closure;
 use Filament\Infolists\Components\SpatieTagsEntry;
 use Filament\Infolists\Components\TextEntry;
@@ -85,7 +87,10 @@ final class TaskColumns
         return [
             TextEntry::make('reference')->label(__('kokpit.tasks.fields.reference')),
             TextEntry::make('title')->label(__('kokpit.tasks.fields.title')),
-            TextEntry::make('project.key')->label(__('kokpit.tasks.fields.project')),
+            TextEntry::make('project.key')
+                ->label(__('kokpit.tasks.fields.project'))
+                // The relation keeps the Partner scope on, so a project the Partner may not see gives no link.
+                ->url(static fn (Task $record): ?string => PartnerTaskResource::projectUrl($record->project)),
             TextEntry::make('status')->label(__('kokpit.tasks.fields.status'))->badge(),
             TextEntry::make('priority')->label(__('kokpit.tasks.fields.priority'))->badge(),
             TextEntry::make('start_date')
@@ -213,11 +218,16 @@ final class TaskColumns
         return [
             TextEntry::make('reference')->label(__('kokpit.tasks.fields.reference')),
             TextEntry::make('title')->label(__('kokpit.tasks.fields.title')),
+            // An archived project still names and links its tasks: it is read with archived rows
+            // included, never through the relation (other code reads `$task->project` with the scope on).
             TextEntry::make('project.name')
                 ->label(__('kokpit.tasks.fields.project'))
-                ->formatStateUsing(static fn (mixed $state, $record): string => $record->project === null
-                    ? (string) $state
-                    : $record->project->key.' · '.$record->project->name),
+                ->state(static function (Task $record): ?string {
+                    $project = TaskResource::projectOf($record);
+
+                    return $project === null ? null : $project->key.' · '.$project->name;
+                })
+                ->url(static fn (Task $record): ?string => TaskResource::projectUrl(TaskResource::projectOf($record))),
             TextEntry::make('status')->label(__('kokpit.tasks.fields.status'))->badge(),
             TextEntry::make('priority')->label(__('kokpit.tasks.fields.priority'))->badge(),
             TextEntry::make('start_date')

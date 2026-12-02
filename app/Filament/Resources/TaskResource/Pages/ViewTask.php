@@ -25,6 +25,7 @@ use App\Domain\TimeTracking\Models\TimeEntry;
 use App\Domain\TimeTracking\Queries\TimeTotals;
 use App\Domain\TimeTracking\Support\DurationFormat;
 use App\Domain\TimeTracking\Support\TimerClock;
+use App\Filament\Concerns\ShowsCodeBreadcrumbs;
 use App\Filament\Resources\TaskResource;
 use App\Filament\Resources\TimeEntryResource;
 use App\Filament\Support\CopyToClipboardAction;
@@ -50,6 +51,8 @@ use Illuminate\Validation\ValidationException;
  */
 final class ViewTask extends ViewRecord
 {
+    use ShowsCodeBreadcrumbs;
+
     protected static string $resource = TaskResource::class;
 
     /**
@@ -64,6 +67,26 @@ final class ViewTask extends ViewRecord
         $task = $this->getRecord();
 
         return $task instanceof Task ? $task->reference.' · '.$task->title : __('kokpit.tasks.model_label');
+    }
+
+    protected function breadcrumbCode(): string
+    {
+        $task = $this->getRecord();
+
+        return $task instanceof Task ? $task->reference : __('kokpit.tasks.model_label');
+    }
+
+    /**
+     * The project of the task between the list and the task, linked while the viewer may open it.
+     *
+     * @return array<int|string, string>
+     */
+    protected function breadcrumbParents(): array
+    {
+        $task = $this->getRecord();
+        $project = $task instanceof Task ? TaskResource::projectOf($task) : null;
+
+        return $project === null ? [] : self::crumb($project->key, TaskResource::projectUrl($project));
     }
 
     /**
