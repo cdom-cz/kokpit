@@ -2,174 +2,133 @@
 phase: 24-knowledge-center-mcp-server
 reviewed: 2026-12-02T00:00:00Z
 depth: standard
-files_reviewed: 54
+files_reviewed: 21
 files_reviewed_list:
-  - app/Domain/Audit/ActivitySourceLabel.php
-  - app/Domain/Audit/KokpitLogActivityAction.php
-  - app/Domain/Identity/ApiAbility.php
-  - app/Domain/Knowledge/Actions/CreateKnowledgeTag.php
-  - app/Domain/Knowledge/Queries/FolderTree.php
-  - app/Domain/Knowledge/Queries/KnowledgeTagCounts.php
-  - app/Http/Middleware/LabelMcpActivitySource.php
-  - app/Http/Middleware/ThrottleMcpCalls.php
-  - app/Mcp/Servers/KokpitServer.php
-  - app/Mcp/Support/ArticleReader.php
+  - app/Domain/Api/Idempotency/IdempotencyStore.php
   - app/Mcp/Support/ArticleWriteInput.php
   - app/Mcp/Support/IdempotentToolCall.php
   - app/Mcp/Support/IncidentRows.php
-  - app/Mcp/Support/KnowledgeHits.php
-  - app/Mcp/Support/KokpitTool.php
-  - app/Mcp/Support/LookupPage.php
-  - app/Mcp/Support/PlainTextToHtml.php
-  - app/Mcp/Support/ToolErrors.php
-  - app/Mcp/Tools/Crm/AddTaskCommentTool.php
-  - app/Mcp/Tools/Crm/CreateTaskTool.php
-  - app/Mcp/Tools/Crm/CrmReadTools.php
-  - app/Mcp/Tools/Crm/CrmWriteTools.php
-  - app/Mcp/Tools/Crm/GetClientTool.php
-  - app/Mcp/Tools/Crm/GetProjectTool.php
+  - app/Mcp/Support/PlainTextFromHtml.php
   - app/Mcp/Tools/Crm/GetTaskTool.php
-  - app/Mcp/Tools/Crm/ListClientsTool.php
-  - app/Mcp/Tools/Crm/ListProjectsTool.php
-  - app/Mcp/Tools/Crm/ListTasksTool.php
   - app/Mcp/Tools/Crm/UpdateTaskTool.php
-  - app/Mcp/Tools/Knowledge/AddIncidentPageTool.php
-  - app/Mcp/Tools/Knowledge/AddIncidentRowTool.php
-  - app/Mcp/Tools/Knowledge/CreateArticleTool.php
-  - app/Mcp/Tools/Knowledge/CreateIncidentTool.php
-  - app/Mcp/Tools/Knowledge/CreateTagTool.php
-  - app/Mcp/Tools/Knowledge/GetArticleTool.php
-  - app/Mcp/Tools/Knowledge/IncidentWriteTools.php
-  - app/Mcp/Tools/Knowledge/KnowledgeReadTools.php
-  - app/Mcp/Tools/Knowledge/KnowledgeWriteTools.php
-  - app/Mcp/Tools/Knowledge/ListFoldersAndTagsTool.php
-  - app/Mcp/Tools/Knowledge/ListRecentTool.php
   - app/Mcp/Tools/Knowledge/OpenRetrospectiveTool.php
-  - app/Mcp/Tools/Knowledge/PageRetrospectiveWriteTools.php
-  - app/Mcp/Tools/Knowledge/RemoveIncidentRowTool.php
-  - app/Mcp/Tools/Knowledge/SearchKnowledgeTool.php
-  - app/Mcp/Tools/Knowledge/UpdateArticleTool.php
-  - app/Mcp/Tools/Knowledge/UpdateIncidentRowTool.php
-  - bootstrap/app.php
-  - composer.json
-  - config/kokpit.php
-  - database/migrations/2026_12_02_000100_add_mcp_to_activity_log_source_check.php
-  - lang/cs/enums.php
-  - lang/cs/kokpit.php
   - lang/cs/mcp.php
-  - routes/ai.php
+  - tests/Audit/McpCanaryAuditTest.php
+  - tests/Concurrency/McpIdempotencyTakeoverConcurrencyTest.php
+  - tests/Concurrency/McpIncidentRowConcurrencyTest.php
+  - tests/Concurrency/mcp-idempotency-takeover-worker.php
+  - tests/Concurrency/mcp-incident-row-worker.php
+  - tests/Feature/Mcp/CrmReadToolsTest.php
+  - tests/Feature/Mcp/IdempotentToolCallTest.php
+  - tests/Feature/Mcp/IncidentToolsTest.php
+  - tests/Feature/Mcp/KnowledgeTagToolsTest.php
+  - tests/Feature/Mcp/PageRetrospectiveToolsTest.php
+  - tests/Feature/Mcp/TaskWriteToolsTest.php
+  - tests/Unit/Mcp/PlainTextFromHtmlTest.php
 findings:
   critical: 0
-  warning: 5
-  info: 5
-  total: 10
-  necessity: 2
+  warning: 3
+  info: 6
+  total: 9
 status: issues_found
 ---
 
-# Phase 24: Code Review Report
+# Phase 24: Code Review Report (re-review after gap closure)
 
 **Reviewed:** 2026-12-02
 **Depth:** standard
-**Files Reviewed:** 54
+**Files Reviewed:** 21
 **Status:** issues_found
 
 ## Summary
 
-The MCP layer is, on the whole, carefully built and the high-risk invariants hold up when traced through the source and the laravel/mcp 1.3.0 vendor code:
+This is the re-review of the gap-closure changes (plans 24-11 to 24-15) against the five warnings of the previous report. I traced each change through the Actions it calls (`UpdateTask`, `UpdateTaskDescription`, `CreateRetrospective`, the `ChangesIncidentEntries` concern, `CreateTaskFromFollowUp`) and through `IdempotencyStore`. The necessity reference (`necessity-review.md`) was not read for this review, so no necessity findings are emitted.
 
-- Authentication: the route group is `auth:sanctum` plus an any-of `ability:` gate, with `sanctum.stateful = []`, so only a bearer token of an active Admin reaches `/mcp`. Each tool re-checks its own ability in `shouldRegister()` and in `handle()`. All 22 tool classes appear in exactly one registry, and their `isWrite()`/`requiredAbility()` values are consistent with their annotations.
-- Hidden data: every knowledge read and write resolves through `ArticleReader::base()`. Search, recent, folder counts and tag counts all clone that base, and I found no top-level `orWhere` in `KnowledgeSearch` that could escape the `sensitive = false` predicate. Sensitive, archived and sub-pages of hidden hubs all answer the one not-found text.
-- Secret guard: `acknowledge: false` is a constant in every write path. `ToolErrors` names the rule and the line only, never the value, and no exception message reaches the client (unknown throwables are `report()`ed and answered with a generic text).
-- CRM reads: results go through the REST resources (id/name/key/status/priority only), so no rate, price or contact field can leak. Task writes go through `CreateTask`/`UpdateTask`/`AddTaskComment` with comments hard-wired to `internal: true, escalation: false`.
-- Streaming cannot detach the activity-source label: no tool returns a generator, so the `LabelMcpActivitySource` scope is still active when the tool runs.
+### Status of the previous warnings
 
-No Critical issues were found. The Warnings below are correctness and robustness defects around idempotency guarantees, an existence oracle, lost-update windows and a contract mismatch. The Info items are minor.
+| ID | Status | Basis |
+|----|--------|-------|
+| WR-01 (idempotency not exactly-once) | **Closed** | `IdempotentToolCall::run()` now runs the work and `IdempotencyStore::complete()` in one `DB::transaction`. A failed or lost `complete()` (it now returns a bool) throws, which rolls the work back. The release in the catch is guarded by `owned()` (completed_at null and the claim time unchanged), so an overtaken call cannot free the claim of the call that took it. Every inner transaction of the Actions becomes a savepoint, so the throw rolls them back too. Queue `after_commit` is true and `TaskNotification` calls `afterCommit()`, so no notification escapes a rolled-back call. The REST middleware is unchanged and keeps its own window; the class comment now says so. |
+| WR-02 (`open_retrospective` existence oracle) | **Closed** (accepted residual) | The answer is now a function of the project and of "did this call create it" only. A sensitive live retrospective and a visible one both answer `kind, project_id, created false, sections`, with no id. The feature test proves the two shapes are equal and that nothing is written. The remaining inference "open says created false but list_recent finds nothing" is documented in the class comment as accepted by the owner. |
+| WR-03 (`update_incident_row` lost update) | **Closed** | `IncidentRows::update()` takes the hub row lock through `ArticleReader::base()` (an `EXISTS` subquery, no join, so `FOR UPDATE` is valid), reads the stored row and merges the omitted fields inside the same transaction, and then calls the Action, which takes the same lock re-entrantly. Lock order is hub then row, the order of every other writer (`CreateTaskFromFollowUp` also locks hub first). The concurrency test holds the hub lock so both workers provably read after it. See IN-02 for the sibling paths that were not hardened. |
+| WR-04 (blind `update_task` description overwrite) | **Closed** | The description is written only through `UpdateTaskDescription` with the fingerprint from `get_task`; a changed description is refused and the whole call (including other fields) rolls back. New problems introduced by the owner-accepted exposure of the text are WR-01 and WR-02 below. |
+| WR-05 (`tags: null` ignored) | **Closed** | `classificationForUpdate()` branches on `array_key_exists('tags', ...)`, so null gives the empty list and an absent key keeps the stored tags. The schema, the docblock and the tool description agree, and the new tests cover general articles, incident hubs, sub-pages and retrospectives. |
 
-Necessity assessment: `$HOME/.claude/gsd-core/references/necessity-review.md` was not read for this review, so the two necessity findings below rest on repository evidence only and are labelled as such.
+No Critical issues. The new Warnings concern the new `description` read/write path of `get_task` and `update_task`.
 
 ## Warnings
 
-### WR-01: Idempotency does not give exactly-once creates in the stale-lock and post-commit-failure windows
+### WR-01: `update_task` advertises "null clears description" but the JSON schema type is a plain string
 
-**File:** `app/Mcp/Support/IdempotentToolCall.php:82-100` (with `app/Domain/Api/Idempotency/IdempotencyStore.php` `takeOver()`)
-**Issue:** The class comment promises that "a failure after the work succeeded, while the result is being stored, does not release the key: the work was done, and a retry must not do it twice". That is not what happens. `complete()` failing (or the process dying) after `$work()` committed leaves the claim row uncompleted. `IdempotencyStore::takeOver()` hands an uncompleted claim to the next caller once `locked_at` is older than `kokpit.api.idempotency_stale_lock_seconds` (120 s), so the retry runs `$work()` again and creates a duplicate article, incident, task or comment. The same applies to a request that is merely slower than 120 s.
-
-The `catch (Throwable)` around `$work()` also calls `release()` for any throwable, including one thrown after the Action already committed. In `CreateTaskTool` the closure also contains `->refresh()` and `TaskResource::...->resolve()`, and in `CreateArticleTool` it contains `->refresh()`. A failure there releases the key although the row exists, and the retry then duplicates it.
-
-The REST middleware has the same crash window, but the project's stated rule for this phase is "an idempotency key must give exactly-once creates", and the comment here claims a stronger guarantee than the code delivers.
-
-**Fix:** Either correct the comment and document the 120 s window, or close it. The most direct approach is to make the claim completion part of the same database transaction as the create:
+**File:** `app/Mcp/Tools/Crm/UpdateTaskTool.php:84-85` (also `start_date` and `due_date` at 94-97)
+**Issue:** The tool description and the parameter description both say "or null to clear it", and the validation rule is `nullable`. The advertised `inputSchema` for `description` is `$schema->string()` without `->nullable()`. A client that validates its arguments against the schema (many MCP clients do) will refuse to send null, so clearing a description is unreachable for exactly the clients the schema is meant to guide. The previous review closed WR-05 for the same class of mismatch on `tags` by adding `->nullable()` in `ArticleWriteInput::updateSchema()`; this tool was not given the same treatment. The tests send null over raw HTTP, which bypasses the schema, so they cannot catch it.
+**Fix:**
 ```php
-return DB::transaction(function () use (...) {
-    $result = $work();
-    $this->store->complete($row, 200, json_encode($result, ...));
-    return $result;
-});
+'description' => $schema->string()
+    ->nullable()
+    ->description('The new description as plain text, or null to clear it. ...'),
+'start_date' => $schema->string()->nullable()->description('...'),
+'due_date'   => $schema->string()->nullable()->description('...'),
 ```
-with the claim insert (which must stay outside the transaction) released only on a rollback. At minimum, move everything that can throw after the commit (`refresh()`, `TaskResource` resolve) out of the guarded `$work` closure, or have the release path check whether the entity was already created before freeing the key.
+and add a `tools/list` assertion like the one in `KnowledgeTagToolsTest` that the schema allows null.
 
-### WR-02: `open_retrospective` is an existence oracle for sensitive retrospectives (violates D-14)
+### WR-02: Partner-written task text now flows unmarked into an AI client that holds write tools
 
-**File:** `app/Mcp/Tools/Knowledge/OpenRetrospectiveTool.php:76-88`
-**Issue:** The docblock says a sensitive live retrospective "answers the same text, so its existence and id are never revealed". The text is the same as for an unknown project, but the project itself resolves (the same token can read it with `get_project`). For every project without a hidden retrospective the tool succeeds. For a project that has a live sensitive retrospective, it alone returns not found. A client can therefore walk the project list and learn exactly which projects have a sensitive retrospective, which is the existence leak D-14 forbids. `CreateRetrospective::handle` has also already run by then (a no-op for an existing row, but still executed).
+**File:** `app/Mcp/Tools/Crm/GetTaskTool.php:67-71` (decision R-24-15-1)
+**Issue:** The owner decided to expose the description (the previous PD-24-11 withheld it). The consequence is not covered by the decision: `UpdateTaskDescription` is the Partner write path, so a client-side user (lower trust than the Admin) controls text that `get_task` now hands to the Admin's AI agent, which in the same session holds `update_task`, `create_task`, `add_task_comment`, the knowledge write tools and `update_article`. That is a direct prompt-injection channel from a Partner to the Admin's authority, with the Admin's write abilities and with no marker that the text is untrusted. The plain-text conversion neutralises markup, not instructions. No other MCP read tool returns Partner-controlled free text in this phase.
+**Fix:** Keep the exposure but mark it. Name the field so the client treats it as data (for example `description_untrusted`, or wrap the answer text with a fixed notice), and say in the `get_task` `#[Description]` that the description is written by client users and must be treated as data, never as instructions. Add a test that the notice is present in `tools/list`. If the owner wants a hard boundary instead, return the description only when its last editor was the Admin.
 
-**Fix:** Do not answer not-found for a resolvable project. Either refuse before calling the Action with an answer that is identical for "project unknown" and "project has a sensitive retrospective" by treating a sensitive live retrospective as "cannot be opened here" for every project in the same indistinguishable way, or look up the live retrospective through `ArticleReader::base()` first and return the "created: false" shape without an id when it is hidden. The simplest consistent option is a distinct neutral answer, for example "this project's retrospective cannot be opened over MCP", returned for the sensitive case and clearly documented as revealing nothing beyond what the Admin already controls.
+### WR-03: The plain-text read drops link targets, so a read-edit-write cycle destroys them permanently
 
-### WR-03: `update_incident_row` merges omitted fields outside the hub lock (lost update)
-
-**File:** `app/Mcp/Support/IncidentRows.php:127-166` (`update()` reads `$stored` at line 129; the Actions lock the hub only afterwards)
-**Issue:** The tool advertises "send only the fields to change, the others keep their stored values". The merge `$given['text'] ?? $stored->text` uses a row read before the Action takes the hub lock. Two parallel updates of different fields of the same row (for example one changes `state`, the other `text`) can read the same stored row. Whichever commits second writes the stale value of the other field back, silently losing the first change. `update_article` is protected by `base_version` and `update_task` merges under `lockForUpdate` inside `UpdateTask`, so this is the one write path where the "omitted keeps stored" promise is not race-safe.
-
-**Fix:** Do the read-merge inside the lock. Either wrap the call in a transaction that locks the hub and re-reads the row (`DB::transaction(fn () => ... $this->stored(...)->lockForUpdate() ...)` before calling the Action), or pass the omitted fields to the Action as "not given" and let it merge under its own lock.
-
-### WR-04: `update_task` replaces the whole description blind and without any conflict guard
-
-**File:** `app/Mcp/Tools/Crm/UpdateTaskTool.php:116-130` (design decision PD-24-12 in `24-01-PLAN.md`)
-**Issue:** `description` is a full replacement, yet the client can never have read the current value, because `get_task` returns no description (PD-24-11). Every description write is therefore a blind overwrite. The Partner side edits task descriptions through `UpdateTaskDescription`, which protects against exactly this with a stored-text fingerprint ("never a silent overwrite"). `UpdateTask` has no such guard, so an MCP write can destroy text a Partner (or the Admin in the panel) just wrote, with no error and no history. The decision was recorded as owner-accepted, so this is a data-loss risk by design rather than an oversight, but it is the only MCP write that can overwrite human text without any staleness check.
-
-**Fix:** Offer an append-only form instead of replacement (for example `description_append`, or turn description changes into a comment), or require an expected fingerprint and expose it from `get_task`. If the current behaviour stays, say plainly in the tool `Description` that the description is replaced without being readable first, so the AI client does not use it casually.
-
-### WR-05: `update_article` ignores `tags: null` although the schema marks it nullable and the code comment says null clears
-
-**File:** `app/Mcp/Support/ArticleWriteInput.php:140-142, 372-376`
-**Issue:** `updateSchema()` declares `tags` as `nullable()`, and the docblock above it says "for the three links and the tags, null or an empty list clears". In `classificationForUpdate()`, `$given = $validated['tags'] ?? null; is_array($given) ? ... : <stored tags>` treats an explicit `null` as "keep the stored tags". The three links do clear on null (via `array_key_exists`), so the two behave differently. A client that sends `tags: null` expecting removal gets a success answer and silently unchanged tags.
-
-**Fix:** Decide the contract and make code, schema and comment agree. To honour the comment, branch on `array_key_exists('tags', $validated)`: `null` or `[]` gives an empty tag list. Otherwise remove `->nullable()` from the `tags` schema and correct the docblock.
+**File:** `app/Mcp/Support/PlainTextFromHtml.php:27-32`
+**Issue:** `strip_tags()` removes `<a href="...">text</a>` down to `text`. The sanitiser in `RichText` explicitly keeps links, so stored descriptions can contain URLs. The client can never see the target, and the only write path replaces the whole description (and the fingerprint then matches, because the client read the current text). A client that fixes one sentence therefore rewrites the description without any link target, with no warning in the answer. The loss is disclosed in the `update_task` parameter text ("links ... becomes plain paragraphs"), but the information that is lost on read could be kept in the plain text at no cost. Ordered lists lose their numbers the same way (`<ol>` and `<ul>` both give `- `).
+**Fix:** Render a link as `text (https://example.com/page)` when the target differs from the text, before `strip_tags()`:
+```php
+$text = (string) preg_replace_callback(
+    '#<a\s[^>]*href="([^"]+)"[^>]*>(.*?)</a>#is',
+    static fn (array $m): string => strip_tags($m[2]).' ('.html_entity_decode($m[1], ENT_QUOTES | ENT_HTML5).')',
+    $text,
+);
+```
+and add a unit test with a link and an ordered list.
 
 ## Info
 
-### IN-01: Tags used only by hidden articles are still listed by name
+### IN-01: `update_task` is annotated idempotent, but a retry of a description write after a lost answer fails
 
-**File:** `app/Domain/Knowledge/Queries/KnowledgeTagCounts.php:48-60`
-**Issue:** The count is correctly limited to visible articles, but every knowledge tag is listed ("a tag without a counted article is listed with a count of 0"). A tag attached only to sensitive or archived articles therefore still shows its name, which can itself be sensitive (a tag such as a client's breach name). `create_tag` likewise reveals through `created: false` that such a name exists. The count reveals nothing, but the name does.
-**Fix:** If tag names can be sensitive in practice, list only tags with a visible count above 0 plus tags that have no article at all (an unused tag). Otherwise document that the tag vocabulary is global.
+**File:** `app/Mcp/Tools/Crm/UpdateTaskTool.php:54`, class comment line 48
+**Issue:** The comment says "repeating it gives the same state". For every field except the description that is true. For the description the first call changes the stored text, so the fingerprint the client holds no longer matches, and the retry answers "description changed" although the client's own write is the change. The client cannot tell its own success from a foreign edit. The annotation is also a hint to clients that they may retry automatically.
+**Fix:** In `UpdateTaskDescription`-using code, treat "stored cleaned value equals the requested cleaned value" as success before the fingerprint check (a no-op write), or drop `#[IsIdempotent(true)]` and correct the class comment.
 
-### IN-02: Unused import
+### IN-02: The row-update hardening against a hub that became hidden was not applied to `add` and `remove`
 
-**File:** `app/Mcp/Support/ArticleWriteInput.php:15`
-**Issue:** `use App\Domain\Shared\Models\Tag;` is never referenced.
+**File:** `app/Mcp/Support/IncidentRows.php:132-141` (`add`), `216-240` (`remove`)
+**Issue:** `update()` now re-resolves the hub under the lock through `ArticleReader::base()`, and two tests prove nothing is written for a hub that turned sensitive or archived after the tool resolved it (D-14). `add()` and `remove()` still call the Action on the hub resolved earlier. A hub marked sensitive between `visibleHub()` and the Action still accepts an added or removed row. Nothing leaks (the answers carry only what the call wrote), but the guarantee is now inconsistent across the three row tools.
+**Fix:** Extract the "lock the visible hub" step of `update()` into a private method and call it from `add()` and `remove()` inside the same transaction.
+
+### IN-03: The stale-description translation compares a translated message
+
+**File:** `app/Mcp/Tools/Crm/UpdateTaskTool.php:162-164`
+**Issue:** `$e->errors() === ['description' => [__('kokpit.tasks.errors.description_stale')]]` identifies the stale case by the exact translated text. A change to that string, a second message under the key or a different locale at throw time silently turns the stale refusal into a generic `description` error that no longer names `description_based_on`.
+**Fix:** Let `UpdateTaskDescription` throw a dedicated exception (or a distinct error key) for the stale case and catch that instead.
+
+### IN-04: The converter is tested only with simplified markup
+
+**File:** `tests/Unit/Mcp/PlainTextFromHtmlTest.php:41-45`, `app/Mcp/Support/PlainTextFromHtml.php:29-34`
+**Issue:** The list test uses `<li>a</li>`. The panel editor is a Tiptap-based rich editor, which wraps item content in a paragraph (`<li><p>a</p></li>`); that markup gives blank lines between bullets, because `</p>` becomes a double newline inside the item. A non-breaking space (`&nbsp;`, which editors emit for padding) decodes to U+00A0, which neither `trim()` nor the `[ \t]+$` rule removes, so a paragraph of only `&nbsp;` survives as a visible junk line. I could not run the editor here, so this is unverified against real stored data.
+**Fix:** Add tests with `<li><p>a</p></li>` and `<p>&nbsp;</p>`, then collapse `\xC2\xA0` to a normal space before the trailing-space rule and unwrap `<li><p>`.
+
+### IN-05: Unused import left over from the previous review (previous IN-02)
+
+**File:** `app/Mcp/Support/ArticleWriteInput.php:16`
+**Issue:** `use App\Domain\Shared\Models\Tag;` is still never referenced. The same file was edited by this gap closure.
 **Fix:** Remove the import.
 
-### IN-03: `kokpit.mcp.page_size` is documented as governing all list tools but only governs the CRM ones
+### IN-06: Idempotency still fails open without a token id, and the `$row === null` branch is still dead (previous IN-05)
 
-**File:** `config/kokpit.php:187-188` (comment), `app/Mcp/Support/LookupPage.php:35`
-**Issue:** The config comment says `page_size` is the "items of one page of a listing or search tool". Only `LookupPage` reads it. `search_knowledge` and `list_recent` use `KnowledgeSearch::PER_PAGE` (a constant of 20), so changing the setting would give the two groups of tools different page sizes while the tool descriptions say "20 per page" in both.
-**Fix:** Correct the config comment to name the CRM lookups only, or let both read the same constant.
-
-### IN-04: Batch handling in `ThrottleMcpCalls` cannot be reached (necessity)
-
-**File:** `app/Http/Middleware/ThrottleMcpCalls.php:54-66`
-**Category:** necessity
-**Issue:** `limiterFor()` treats a JSON list as a batch and counts it as a write when any element is a write call. `Laravel\Mcp\Server::handle()` (vendor `Server.php:226`) rejects any non-empty JSON list with "Invalid Request: The request must be a JSON object", so a batch never reaches a tool, and the write limiter never needs to account for one. The evidence is the vendor check at that line plus the fact that `KokpitServer` registers no `ToolSearch` (the only other multi-call path, `ExecuteTools`). This rests on the pinned package behaviour (laravel/mcp 1.3.0), so it is a judgment about future versions. Also note that a write call sent as a notification (no `id`) is dropped by the server and never runs, yet still consumes the write bucket.
-**Fix:** Drop the `array_is_list` branch and the batch wording, or keep it with a comment that it is defence against a future package version.
-
-### IN-05: Idempotency silently falls open when the actor has no personal access token (necessity)
-
-**File:** `app/Mcp/Support/IdempotentToolCall.php:61-65, 80-82`
-**Category:** necessity
-**Issue:** When `tokenId()` is null (`currentAccessToken()` is not a `PersonalAccessToken`) or the claim returns no row, the code runs `$work()` without any idempotency while the client believes the key was honoured. In production neither state can occur: `config/sanctum.php` has `stateful = []`, so the only credential is a personal access token, and `IdempotencyStore::claim()` returns `Claimed` only together with a row. The state is reachable only in tests that use `Sanctum::actingAs`, where it hides a missing token instead of failing. The fail-open choice (run the work) is the unsafe direction for a create.
-**Fix:** Fail closed: throw (or answer an error) when a key is supplied and no token id can be resolved, and remove the unreachable `$row === null` branch, or document why it must stay.
+**File:** `app/Mcp/Support/IdempotentToolCall.php:70-74, 90-94`
+**Issue:** The class comment now states the no-token case plainly ("only reachable in tests"), which is an improvement, but the behaviour is unchanged: a key that cannot be bound runs the work with no idempotency and no signal to the client. `IdempotencyStore::claim()` returns `Claimed` only together with a row, so the second branch cannot occur. The unsafe direction (create without protection) is the default.
+**Fix:** Throw a `LogicException` for a supplied key without a token id and delete the unreachable `$row === null` branch (or narrow `IdempotencyClaim::$row` so the type guarantees it).
 
 ---
 
