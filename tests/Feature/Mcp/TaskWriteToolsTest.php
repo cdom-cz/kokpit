@@ -8,8 +8,10 @@ use App\Domain\Identity\Models\User;
 use App\Domain\Projects\Actions\CreateProject;
 use App\Domain\Projects\Models\Project;
 use App\Domain\Shared\Auth\PartnerContext;
+use App\Domain\Tasks\Actions\AddTaskComment;
 use App\Domain\Tasks\Actions\CreateTask;
 use App\Domain\Tasks\Models\Task;
+use App\Domain\Tasks\Models\TaskComment;
 use App\Domain\Tasks\Notifications\TaskChangedNotification;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
@@ -379,4 +381,133 @@ it('logs the update with the source mcp and the token id, holding no description
         ->and($rows[0]->causer_id)->toBe($admin->getKey())
         ->and((array) json_decode((string) $rows[0]->properties, true))->toHaveKey('token_id', explode('|', $token)[0])
         ->and($everything)->not->toContain($line);
+});
+
+/**
+ * Every comment row of the task, read without the partner scope.
+ *
+ * @return list<TaskComment>
+ */
+function taskWriteToolsComments(Task $task): array
+{
+    return taskWriteToolsSystem(static fn (): array => TaskComment::query()->where('task_id', $task->getKey())->orderBy('created_at')->get()->all());
+}
+
+it('stores one internal non-escalation comment of the Admin and returns its id, task and time', function (): void {
+    [$admin, $token] = taskWriteToolsToken();
+    $task = taskWriteToolsTask(ApiFixtures::project(ApiFixtures::client(), 'DEMO'));
+
+    $response = McpHttp::call($token, 'add_task_comment', ['task' => $task->reference, 'body' => "První řádek\nDruhý řádek\n\nNový odstavec"]);
+    $structured = McpHttp::structured($response);
+    $comments = taskWriteToolsComments($task);
+
+    expect(McpHttp::isError($response))->toBeFalse()
+        ->and(array_keys($structured))->toBe(['comment_id', 'task_id', 'internal', 'created_at'])
+        ->and($structured['task_id'])->toBe($task->getKey())
+        ->and($structured['internal'])->toBeTrue()
+        ->and($structured['created_at'])->toEndWith('Z')
+        ->and($comments)->toHaveCount(1)
+        ->and($comments[0]->getKey())->toBe($structured['comment_id'])
+        ->and($comments[0]->is_internal)->toBeTrue()
+        ->and($comments[0]->is_escalation)->toBeFalse()
+        ->and($comments[0]->author_id)->toBe($admin->getKey())
+        ->and(substr_count($comments[0]->body, '<p>'))->toBe(2);
+});
+
+it('never shows the comment to the Partner and never notifies the Partner', function (): void {
+    [$admin, $token] = taskWriteToolsToken();
+    $client = ApiFixtures::client();
+    $project = taskWriteToolsVisibleProject($client);
+    $partner = Canary::partnerFor((string) $client->getKey());
+    $task = taskWriteToolsTask($project, ['requester_id' => $partner->getKey()]);
+    $visible = app(AddTaskComment::class)->handle($admin, $task, '<p>Viditelný ukázkový komentář</p>');
+
+    Notification::fake();
+
+    $response = McpHttp::call($token, 'add_task_comment', ['task' => $task->reference, 'body' => 'Interní ukázková poznámka']);
+
+    test()->actingAs($partner);
+
+    $seen = TaskComment::query()->where('task_id', $task->getKey())->pluck('id')->all();
+
+    expect(McpHttp::isError($response))->toBeFalse()
+        ->and($seen)->toBe([$visible->getKey()])
+        ->and(taskWriteToolsComments($task))->toHaveCount(2);
+
+    Notification::assertNothingSent();
+});
+
+it('writes no activity row for a comment', function (): void {
+    [, $token] = taskWriteToolsToken();
+    $task = taskWriteToolsTask(ApiFixtures::project(ApiFixtures::client(), 'DEMO'));
+    $before = DB::table('activity_log')->count();
+
+    $response = McpHttp::call($token, 'add_task_comment', ['task' => $task->reference, 'body' => 'Ukázkový komentář bez záznamu']);
+    $id = (string) McpHttp::structured($response)['comment_id'];
+
+    expect(McpHttp::isError($response))->toBeFalse()
+        ->and(DB::table('activity_log')->count())->toBe($before)
+        ->and(DB::table('activity_log')->where('subject_id', $id)->count())->toBe(0);
+});
+
+it('stores markup as escaped text and refuses an empty body in Czech', function (): void {
+    [, $token] = taskWriteToolsToken();
+    $task = taskWriteToolsTask(ApiFixtures::project(ApiFixtures::client(), 'DEMO'));
+
+    $markup = McpHttp::call($token, 'add_task_comment', ['task' => $task->reference, 'body' => '<script>x</script>']);
+    $empty = McpHttp::call($token, 'add_task_comment', ['task' => $task->reference, 'body' => "  \n "]);
+
+    $comments = taskWriteToolsComments($task);
+
+    expect(McpHttp::isError($markup))->toBeFalse()
+        ->and($comments)->toHaveCount(1)
+        ->and($comments[0]->body)->toContain('&lt;script&gt;')
+        ->and($comments[0]->body)->not->toContain('<script>')
+        ->and(McpHttp::isError($empty))->toBeTrue()
+        ->and(McpHttp::errorText($empty))->toContain('body');
+});
+
+it('writes one comment for two calls with the same idempotency key', function (): void {
+    [, $token] = taskWriteToolsToken();
+    $task = taskWriteToolsTask(ApiFixtures::project(ApiFixtures::client(), 'DEMO'));
+    $arguments = ['task' => $task->reference, 'body' => 'Ukázkový opakovaný komentář', 'idempotency_key' => 'example-key-'.bin2hex(random_bytes(4))];
+
+    $first = McpHttp::structured(McpHttp::call($token, 'add_task_comment', $arguments));
+    $again = McpHttp::structured(McpHttp::call($token, 'add_task_comment', $arguments));
+
+    expect($again)->toBe($first)
+        ->and(taskWriteToolsComments($task))->toHaveCount(1);
+});
+
+it('answers not found for an archived task and an unknown reference and writes nothing', function (): void {
+    [, $token] = taskWriteToolsToken();
+    $project = ApiFixtures::project(ApiFixtures::client(), 'DEMO');
+    $archived = taskWriteToolsTask($project);
+    $archived->delete();
+
+    foreach ([$archived->reference, 'DEMO-9999'] as $reference) {
+        $response = McpHttp::call($token, 'add_task_comment', ['task' => $reference, 'body' => 'Ukázkový komentář']);
+
+        expect(McpHttp::isError($response))->toBeTrue()
+            ->and(McpHttp::errorText($response))->toBe(__('api.errors.not_found'));
+    }
+
+    expect(taskWriteToolsComments($archived))->toHaveCount(0);
+});
+
+it('lists exactly the three task tools to a crm:write token and none of them to a crm:read token', function (): void {
+    [, $writeToken] = taskWriteToolsToken();
+    [, $readToken] = taskWriteToolsToken([ApiAbility::CrmRead]);
+    $task = taskWriteToolsTask(ApiFixtures::project(ApiFixtures::client(), 'DEMO'));
+
+    $written = McpHttp::toolNames(McpHttp::list($writeToken));
+    $read = McpHttp::toolNames(McpHttp::list($readToken));
+    $call = McpHttp::call($readToken, 'add_task_comment', ['task' => $task->reference, 'body' => 'Ukázkový komentář']);
+
+    expect($written)->toEqualCanonicalizing(['create_task', 'update_task', 'add_task_comment'])
+        ->and($read)->not->toContain('create_task')
+        ->and($read)->not->toContain('update_task')
+        ->and($read)->not->toContain('add_task_comment')
+        ->and(McpHttp::isError($call))->toBeTrue()
+        ->and(taskWriteToolsComments($task))->toHaveCount(0);
 });

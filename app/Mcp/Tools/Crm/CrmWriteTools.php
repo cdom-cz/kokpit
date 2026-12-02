@@ -25,5 +25,6 @@ final class CrmWriteTools
     public const array CLASSES = [
         CreateTaskTool::class,
         UpdateTaskTool::class,
+        AddTaskCommentTool::class,
     ];
 }
