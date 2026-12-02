@@ -123,6 +123,7 @@ use App\Filament\Resources\InvoiceResource\RelationManagers\InvoiceEmailsRelatio
 use App\Filament\Resources\InvoiceResource\RelationManagers\InvoiceEntriesRelationManager;
 use App\Filament\Resources\InvoiceResource\RelationManagers\InvoicePaymentsRelationManager;
 use App\Filament\Resources\KnowledgeArticleResource;
+use App\Filament\Resources\McpConnectionResource;
 use App\Filament\Resources\ProjectResource;
 use App\Filament\Resources\ProjectResource\Pages\ProjectBoard;
 use App\Filament\Resources\ProjectResource\RelationManagers\ProjectKnowledgeRelationManager;
@@ -216,6 +217,7 @@ final class PartnerMatrix
             // Admin resources
             ActivityResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Audit trail of who changed what.'],
             ApiTokenResource::class => ['admin' => true, 'partner' => false, 'reason' => 'API tokens grant access to time and finance.'],
+            McpConnectionResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Connected MCP clients read and write CRM and knowledge data.'],
             CardPaymentResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Card payments and their Stripe references are finance.'],
             ClientResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Clients carry rates, terms and billing data.'],
             DocumentArchiveResource::class => ['admin' => true, 'partner' => false, 'reason' => 'ZIP archives bundle files of every client.'],

@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use App\Domain\Clients\Models\Client;
-use App\Domain\Identity\ApiAbility;
 use App\Domain\Identity\Models\Role;
 use App\Domain\Identity\Models\User;
 use App\Domain\Identity\RoleName;
@@ -14,6 +13,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Spatie\Permission\PermissionRegistrar;
 use Symfony\Component\Process\Process;
+use Tests\Support\ApiFixtures;
 use Tests\Support\Canary;
 
 /*
@@ -29,7 +29,7 @@ use Tests\Support\Canary;
  * finds it moved and rolls back (A), and the other one does the opposite. A third worker afterwards replays the result.
  *
  * This suite has no RefreshDatabase wrapper on purpose: the workers are other processes, so only committed rows are
- * visible to them and to the assertions. Every test commits an Admin, a token with the crm:write ability, a client and a
+ * visible to them and to the assertions. Every test commits an Admin, an OAuth client with an access token, a client and a
  * project, and removes all of it again in afterEach (foreign-key order), then asserts that nothing of it remains. Helpers
  * carry the prefix `mcpTakeover`, because Pest loads every test file into one namespace. Every value is fictional.
  */
@@ -58,9 +58,9 @@ function mcpTakeoverScratch(): ArrayObject
 }
 
 /**
- * Commits an Admin with a crm:write token, a client and a project, the way a system run would.
+ * Commits an Admin with an OAuth access token, a client and a project, the way a system run would.
  *
- * @return array{token: string, token_id: string, project: string, project_key: string, title: string}
+ * @return array{token: string, client_id: string, project: string, project_key: string, title: string}
  */
 function mcpTakeoverArrange(): array
 {
@@ -73,9 +73,10 @@ function mcpTakeoverArrange(): array
     $admin->assignRole(RoleName::Admin->value);
     $scratch['admin'] = $admin->id;
 
-    $plain = $admin->createToken('example '.bin2hex(random_bytes(3)), [ApiAbility::CrmWrite->value])->plainTextToken;
-    $tokenId = explode('|', $plain, 2)[0];
-    $scratch['token'] = $tokenId;
+    $oauthClient = ApiFixtures::mcpClient();
+    $clientId = (string) $oauthClient->getKey();
+    $scratch['token'] = $clientId;
+    $plain = ApiFixtures::mcpToken($admin, client: $oauthClient);
 
     $client = app(PartnerContext::class)->runAsSystem(static fn (): Client => Client::factory()->create());
     $scratch['client'] = $client->id;
@@ -90,7 +91,7 @@ function mcpTakeoverArrange(): array
     $title = 'Fictional takeover task '.bin2hex(random_bytes(4));
     $scratch['title'] = $title;
 
-    return ['token' => $plain, 'token_id' => $tokenId, 'project' => $project->id, 'project_key' => $project->key, 'title' => $title];
+    return ['token' => $plain, 'client_id' => $clientId, 'project' => $project->id, 'project_key' => $project->key, 'title' => $title];
 }
 
 /**
@@ -138,8 +139,9 @@ function mcpTakeoverCleanup(): int
     }
 
     if ($token !== null) {
-        DB::table('api_idempotency_keys')->where('token_id', $token)->delete();
-        DB::table('personal_access_tokens')->where('id', $token)->delete();
+        // The delete of the client cascades to its access tokens.
+        DB::table('api_idempotency_keys')->where('oauth_client_id', $token)->delete();
+        DB::table('oauth_clients')->where('id', $token)->delete();
     }
 
     if ($admin !== null) {
@@ -161,8 +163,9 @@ function mcpTakeoverCleanup(): int
     $left += $project === null ? 0 : DB::table('number_sequences')->where('scope_key', 'task:'.$project)->count();
     $left += $project === null ? 0 : DB::table('projects')->where('id', $project)->count();
     $left += $client === null ? 0 : DB::table('clients')->where('id', $client)->count();
-    $left += $token === null ? 0 : DB::table('api_idempotency_keys')->where('token_id', $token)->count();
-    $left += $token === null ? 0 : DB::table('personal_access_tokens')->where('id', $token)->count();
+    $left += $token === null ? 0 : DB::table('api_idempotency_keys')->where('oauth_client_id', $token)->count();
+    $left += $token === null ? 0 : DB::table('oauth_access_tokens')->where('client_id', $token)->count();
+    $left += $token === null ? 0 : DB::table('oauth_clients')->where('id', $token)->count();
     $left += $admin === null ? 0 : DB::table('users')->where('id', $admin)->count();
     $left += $admin === null ? 0 : DB::table('model_has_roles')->where('model_id', $admin)->count();
     $left += $admin === null ? 0 : DB::table('activity_log')->where('causer_id', $admin)->count();
@@ -284,7 +287,7 @@ afterEach(function () {
 });
 
 it('leaves exactly one task when a create_task slower than the stale lock is taken over by a retry with the same key', function () {
-    ['token' => $token, 'token_id' => $tokenId, 'project' => $projectId, 'project_key' => $projectKey, 'title' => $title] = mcpTakeoverArrange();
+    ['token' => $token, 'client_id' => $clientId, 'project' => $projectId, 'project_key' => $projectKey, 'title' => $title] = mcpTakeoverArrange();
 
     $key = 'mcp-takeover-key-1';
     $arguments = ['project' => $projectKey, 'title' => $title, 'idempotency_key' => $key];
@@ -339,7 +342,7 @@ it('leaves exactly one task when a create_task slower than the stale lock is tak
     $taskId = (string) ($succeeded->first()['structured']['id'] ?? '');
 
     $tasks = DB::table('tasks')->where('project_id', $projectId)->where('title', $title)->pluck('id')->all();
-    $stored = DB::table('api_idempotency_keys')->where('token_id', $tokenId)->where('key', $key)->get();
+    $stored = DB::table('api_idempotency_keys')->where('oauth_client_id', $clientId)->where('key', $key)->get();
 
     expect($taskId)->not->toBe('')
         ->and($tasks)->toBe([$taskId])

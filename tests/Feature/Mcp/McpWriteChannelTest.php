@@ -3,11 +3,11 @@
 declare(strict_types=1);
 
 use App\Domain\Api\Idempotency\IdempotencyOutcome;
+use App\Domain\Api\Idempotency\IdempotencyOwner;
 use App\Domain\Api\Idempotency\IdempotencyStore;
 use App\Domain\Api\Models\IdempotencyKey;
 use App\Domain\Audit\ActivitySource;
 use App\Domain\Audit\ActivitySourceLabel;
-use App\Domain\Identity\ApiAbility;
 use App\Domain\Identity\Models\User;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Shared\Auth\PartnerContext;
@@ -16,6 +16,7 @@ use App\Mcp\Support\IdempotentToolCall;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
+use Laravel\Passport\AccessToken;
 use Tests\Support\ApiFixtures;
 use Tests\Support\KnowledgeFixtures;
 use Tests\Support\McpHttp;
@@ -23,21 +24,36 @@ use Tests\Support\SecretFixtures;
 
 /*
  * The write channel of the MCP server (Phase 24, MCP-01, MCP-07; D-17, D-19, PD-24-4, PD-24-8): a call of a write tool
- * consumes the write bucket of the token and every other request the read bucket, an exhausted bucket answers 429 in
- * Czech, and every activity row written during an MCP request names the token. Real Sanctum tokens; every value is
- * fictional.
+ * consumes the write bucket of the OAuth connection and every other request the read bucket, an exhausted bucket answers
+ * 429 in Czech, and every activity row written during an MCP request names the OAuth client. Real signed OAuth access
+ * tokens; every value is fictional.
  */
 
 /**
- * The id of a token from its plain text `<id>|<secret>`.
+ * The id of the OAuth client an access token was issued to, from its claims.
  */
-function mcpWriteChannelTokenId(string $plainText): string
+function mcpWriteChannelClientId(string $token): string
 {
-    return explode('|', $plainText)[0];
+    $claims = json_decode((string) base64_decode(strtr(explode('.', $token)[1], '-_', '+/')), true);
+
+    return implode('', (array) ($claims['aud'] ?? ''));
 }
 
 /**
- * A token of a fresh Admin with knowledge:read and knowledge:write.
+ * Puts the Admin into the state the mcp guard leaves: a user holding Passport's access token of a client.
+ */
+function mcpWriteChannelConnect(User $admin, string $clientId): User
+{
+    return $admin->withAccessToken(new AccessToken([
+        'oauth_access_token_id' => bin2hex(random_bytes(40)),
+        'oauth_client_id' => $clientId,
+        'oauth_user_id' => $admin->id,
+        'oauth_scopes' => ['mcp:use'],
+    ]));
+}
+
+/**
+ * An access token of a fresh Admin; every call registers a client of its own, so it is a separate connection.
  *
  * @return array{0: User, 1: string}
  */
@@ -45,7 +61,7 @@ function mcpWriteChannelToken(?User $admin = null): array
 {
     $admin ??= ApiFixtures::admin();
 
-    return [$admin, ApiFixtures::token($admin, [ApiAbility::KnowledgeRead->value, ApiAbility::KnowledgeWrite->value])];
+    return [$admin, ApiFixtures::mcpToken($admin)];
 }
 
 /**
@@ -81,7 +97,7 @@ function mcpWriteChannelArticleCount(): int
 }
 
 describe('rate limits per call', function (): void {
-    it('counts a write call against the write bucket and leaves the read bucket of the same token alone', function (): void {
+    it('counts a write call against the write bucket and leaves the read bucket of the same connection alone', function (): void {
         config(['kokpit.api.rate_limit.write' => 1]);
         [, $token] = mcpWriteChannelToken();
 
@@ -97,7 +113,7 @@ describe('rate limits per call', function (): void {
             ->and(McpHttp::isError($read))->toBeFalse();
     });
 
-    it('counts every other request against the read bucket and leaves the write bucket of the same token alone', function (): void {
+    it('counts every other request against the read bucket and leaves the write bucket of the same connection alone', function (): void {
         config(['kokpit.api.rate_limit.read' => 1]);
         [, $token] = mcpWriteChannelToken();
         $article = KnowledgeFixtures::article(['title' => 'Ukázkový článek ke čtení']);
@@ -123,7 +139,7 @@ describe('rate limits per call', function (): void {
         McpHttp::list($token)->assertStatus(429)->assertHeader('Retry-After');
     });
 
-    it('gives two tokens of the same Admin separate buckets', function (): void {
+    it('gives two connections of the same Admin separate buckets', function (): void {
         config(['kokpit.api.rate_limit.write' => 1]);
         [$admin, $first] = mcpWriteChannelToken();
         [, $second] = mcpWriteChannelToken($admin);
@@ -181,26 +197,25 @@ describe('rate limits per call', function (): void {
 
             expect($middleware)->toContain(ThrottleMcpCalls::class)
                 ->and($middleware)->not->toContain('throttle:api-read')
-                ->and(array_search('auth:sanctum', $middleware, true))->toBeLessThan(array_search(ThrottleMcpCalls::class, $middleware, true));
+                ->and(array_search('auth:mcp', $middleware, true))->toBeLessThan(array_search(ThrottleMcpCalls::class, $middleware, true));
         }
     });
 });
 
 describe('activity rows of an MCP request', function (): void {
-    it('puts the id of the calling token into the properties of the activity row of a create', function (): void {
+    it('puts the id of the calling OAuth client into the properties of the activity row of a create', function (): void {
         [, $token] = mcpWriteChannelToken();
 
         $id = (string) McpHttp::structured(McpHttp::call($token, 'create_article', ['title' => 'Ukázkový článek']))['article_id'];
         $rows = mcpWriteChannelProperties($id, 'created');
 
         expect($rows)->toHaveCount(1)
-            ->and($rows[0]['token_id'])->toBe(mcpWriteChannelTokenId($token));
+            ->and($rows[0]['oauth_client_id'])->toBe(mcpWriteChannelClientId($token));
     });
 
-    it('keeps the properties a row already had when it adds the token id', function (): void {
-        $admin = ApiFixtures::admin();
-        $created = $admin->createToken('example '.bin2hex(random_bytes(3)), [ApiAbility::KnowledgeWrite->value]);
-        $this->actingAs($admin->withAccessToken($created->accessToken));
+    it('keeps the properties a row already had when it adds the client id', function (): void {
+        $clientId = (string) ApiFixtures::mcpClient()->getKey();
+        $this->actingAs(mcpWriteChannelConnect(ApiFixtures::admin(), $clientId));
 
         app(ActivitySource::class)->as(ActivitySourceLabel::Mcp, static function (): void {
             activity()->withProperties(['example' => 'kept'])->log('Fictional mcp row');
@@ -210,10 +225,10 @@ describe('activity rows of an MCP request', function (): void {
         $properties = (array) json_decode((string) $row?->properties, true);
 
         expect($row?->source)->toBe('mcp')
-            ->and($properties)->toEqual(['example' => 'kept', 'token_id' => (string) $created->accessToken->getKey()]);
+            ->and($properties)->toEqual(['example' => 'kept', 'oauth_client_id' => $clientId]);
     });
 
-    it('adds no token id to a REST API write, which keeps the source api', function (): void {
+    it('adds no client id to a REST API write, which keeps the source api', function (): void {
         app()->instance(ActivitySource::class, new ActivitySource(fn (): bool => false));
         $admin = ApiFixtures::admin();
         $token = ApiFixtures::token($admin, ['time:write']);
@@ -229,14 +244,12 @@ describe('activity rows of an MCP request', function (): void {
         $properties = (array) json_decode((string) $row?->properties, true);
 
         expect($row?->source)->toBe('api')
-            ->and($properties)->not->toHaveKey('token_id');
+            ->and($properties)->not->toHaveKey('oauth_client_id');
     });
 
-    it('adds no token id to a write in a web context, even for a user who holds an access token', function (): void {
+    it('adds no client id to a write in a web context, even for a user who holds an access token', function (): void {
         app()->instance(ActivitySource::class, new ActivitySource(fn (): bool => false));
-        $admin = ApiFixtures::admin();
-        $created = $admin->createToken('example '.bin2hex(random_bytes(3)), [ApiAbility::KnowledgeWrite->value]);
-        $this->actingAs($admin->withAccessToken($created->accessToken));
+        $this->actingAs(mcpWriteChannelConnect(ApiFixtures::admin(), (string) ApiFixtures::mcpClient()->getKey()));
 
         activity()->log('Fictional web row');
 
@@ -244,7 +257,7 @@ describe('activity rows of an MCP request', function (): void {
         $properties = (array) json_decode((string) $row?->properties, true);
 
         expect($row?->source)->toBe('web')
-            ->and($properties)->not->toHaveKey('token_id');
+            ->and($properties)->not->toHaveKey('oauth_client_id');
     });
 });
 
@@ -275,11 +288,11 @@ describe('idempotent create', function (): void {
     });
 
     it('refuses a key whose first call is still in progress and creates nothing', function (): void {
-        [, $token] = mcpWriteChannelToken();
+        [$admin, $token] = mcpWriteChannelToken();
         $arguments = ['title' => 'Ukázkový článek'];
 
         $claim = app(IdempotencyStore::class)->claim(
-            mcpWriteChannelTokenId($token),
+            IdempotencyOwner::oauthConnection(mcpWriteChannelClientId($token), $admin->id),
             'example-key-1',
             IdempotentToolCall::requestHash('create_article', $arguments),
         );
@@ -314,7 +327,7 @@ describe('idempotent create', function (): void {
             'idempotency_key' => 'example-key-1',
         ]);
 
-        $stored = IdempotencyKey::query()->where('token_id', mcpWriteChannelTokenId($token))->count();
+        $stored = IdempotencyKey::query()->where('oauth_client_id', mcpWriteChannelClientId($token))->count();
 
         $corrected = McpHttp::call($token, 'create_article', ['title' => 'Ukázkový článek', 'body' => 'Opravený text.', 'idempotency_key' => 'example-key-1']);
 
@@ -324,7 +337,7 @@ describe('idempotent create', function (): void {
             ->and(mcpWriteChannelArticleCount())->toBe(1);
     });
 
-    it('keeps the key of one token apart from the same key of another token of the Admin', function (): void {
+    it('keeps the key of one connection apart from the same key of another connection of the Admin', function (): void {
         [$admin, $first] = mcpWriteChannelToken();
         [, $second] = mcpWriteChannelToken($admin);
         $arguments = ['title' => 'Ukázkový článek', 'idempotency_key' => 'example-key-1'];

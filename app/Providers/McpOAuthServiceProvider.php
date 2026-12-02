@@ -7,8 +7,10 @@ namespace App\Providers;
 use App\Domain\Identity\Auth\ActiveAdminUserProvider;
 use App\Domain\Identity\Models\OAuthClient;
 use App\Domain\Identity\Models\User;
+use App\Http\Controllers\McpAuthorizationController;
 use Carbon\CarbonInterval;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Contracts\Auth\StatefulGuard;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -29,6 +31,11 @@ final class McpOAuthServiceProvider extends ServiceProvider
         // Only the routes the MCP sign-in needs are registered, each with Kokpit's own middleware (routes/ai.php).
         Passport::ignoreRoutes();
         Passport::$deviceCodeGrantEnabled = false;
+
+        // Passport binds the guard for its own controller class only; the subclass of routes/ai.php needs it too.
+        $this->app->when(McpAuthorizationController::class)
+            ->needs(StatefulGuard::class)
+            ->give(static fn (): mixed => Auth::guard((string) config('passport.guard')));
     }
 
     public function boot(): void

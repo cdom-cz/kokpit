@@ -30,6 +30,8 @@ return new class extends Migration
             $table->text('redirect_uris');
             $table->text('grant_types');
             $table->boolean('revoked')->default(false);
+            // When an Admin last approved the client on the consent screen; null for a registration nobody used.
+            $table->timestampTz('approved_at')->nullable();
             $table->timestampsTz();
         });
 

@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\McpApproveAuthorizationController;
+use App\Http\Controllers\McpAuthorizationController;
 use App\Http\Middleware\EnsureActiveAdminApprovesMcp;
 use App\Http\Middleware\LabelMcpActivitySource;
 use App\Http\Middleware\ThrottleMcpCalls;
@@ -13,8 +15,6 @@ use Laravel\Mcp\Server\Http\Controllers\OAuthRegisterController;
 use Laravel\Mcp\Server\Middleware\AddWwwAuthenticateHeader;
 use Laravel\Mcp\Server\Registrar;
 use Laravel\Passport\Http\Controllers\AccessTokenController;
-use Laravel\Passport\Http\Controllers\ApproveAuthorizationController;
-use Laravel\Passport\Http\Controllers\AuthorizationController;
 use Laravel\Passport\Http\Controllers\DenyAuthorizationController;
 use Laravel\Passport\Http\Middleware\CheckTokenForAnyScope;
 
@@ -35,7 +35,8 @@ use Laravel\Passport\Http\Middleware\CheckTokenForAnyScope;
  * - the scope gate: a token without mcp:use gets 403;
  * - LabelMcpActivitySource, which gives every activity row written during a request the source "mcp" (PD-24-8);
  * - ThrottleMcpCalls, which counts a call of a write tool against the write bucket of the connection and every other
- *   request against the read bucket (PD-24-4).
+ *   request against the read bucket (PD-24-4). Buckets, idempotency keys and the audit trail are bound to the
+ *   connection (client and Admin), not to the access token, so they survive its hourly rotation.
  *
  * Mcp::web() registers POST, GET and DELETE on the URI; wrapping the call in the group gives all three the same checks,
  * so no /mcp route exists without a credential check, a scope check and a limit (PD-24-1). There is one endpoint, not
@@ -63,7 +64,8 @@ Route::post('oauth/token', [AccessTokenController::class, 'issueToken'])
     ->name('passport.token');
 
 // The consent screen runs on the panel's web session, with the same session-hash check as the panel. A guest is sent to
-// the panel login with the intended URL kept.
+// the panel login with the intended URL kept. The two Kokpit controllers show the consent on every request (no silent
+// approval) and record an approval.
 Route::middleware([
     'web',
     'Filament\Http\Middleware\SetUpPanel:admin',
@@ -71,8 +73,8 @@ Route::middleware([
     AuthenticateSession::class,
     EnsureActiveAdminApprovesMcp::class,
 ])->group(static function (): void {
-    Route::get('oauth/authorize', [AuthorizationController::class, 'authorize'])->name('passport.authorizations.authorize');
-    Route::post('oauth/authorize', [ApproveAuthorizationController::class, 'approve'])->name('passport.authorizations.approve');
+    Route::get('oauth/authorize', [McpAuthorizationController::class, 'authorize'])->name('passport.authorizations.authorize');
+    Route::post('oauth/authorize', [McpApproveAuthorizationController::class, 'approve'])->name('passport.authorizations.approve');
     Route::delete('oauth/authorize', [DenyAuthorizationController::class, 'deny'])->name('passport.authorizations.deny');
 });
 

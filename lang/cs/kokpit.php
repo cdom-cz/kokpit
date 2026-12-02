@@ -82,6 +82,37 @@ return [
         'done' => 'Ukončeno běžících záznamů delších než :hours h: :count',
     ],
 
+    'mcp_connections' => [
+        'navigation_label' => 'MCP připojení',
+        'title' => 'MCP připojení',
+        'subheading' => 'AI klienti, kterým jste povolili přístup přes MCP. Odpojený klient přístup ztratí ihned.',
+        'model_label' => 'MCP připojení',
+        'plural_model_label' => 'MCP připojení',
+        'columns' => [
+            'name' => 'Klient',
+            'redirect_hosts' => 'Adresa přesměrování',
+            'connected_at' => 'Připojeno',
+            'last_refreshed_at' => 'Naposledy obnoveno',
+        ],
+        'actions' => [
+            'revoke' => 'Odpojit',
+        ],
+        'revoke' => [
+            'heading' => 'Odpojit klienta?',
+            'body' => 'Klient „:name“ ztratí přístup ihned. Pro další použití ho budete muset znovu povolit.',
+            'submit' => 'Odpojit',
+            'cancel' => 'Zrušit',
+        ],
+        'toasts' => [
+            'revoked' => 'Klient byl odpojen.',
+            'already_gone' => 'Klient už byl odpojen.',
+        ],
+        'empty' => [
+            'heading' => 'Žádný připojený klient',
+            'description' => 'Jak připojit AI klienta, popisuje tlačítko Připojení přes MCP nahoře.',
+        ],
+    ],
+
     'api_tokens' => [
         'navigation_label' => 'API tokeny',
         'navigation_group' => 'Správa',
@@ -517,6 +548,10 @@ return [
             'api_token' => [
                 'created' => 'API token vytvořen',
                 'revoked' => 'API token zneplatněn',
+            ],
+            'mcp_connection' => [
+                'approved' => 'AI klient připojen přes MCP',
+                'revoked' => 'AI klient odpojen od MCP',
             ],
         ],
         'filters' => [

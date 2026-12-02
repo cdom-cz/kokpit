@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Domain\Api\Jobs\PurgeExpiredIdempotencyKeys;
 use App\Domain\Documents\Jobs\PruneExpiredDocumentArchives;
+use App\Domain\Identity\Jobs\PruneUnusedOAuthClients;
 use App\Domain\Knowledge\Jobs\PruneKnowledgeImages;
 use App\Domain\Operations\Health\Heartbeats;
 use App\Domain\Operations\Jobs\RecordWorkerHeartbeat;
@@ -59,6 +60,18 @@ Schedule::command('kokpit:time:end-overrun')
 Schedule::job(new PurgeExpiredIdempotencyKeys)
     ->daily()
     ->name('kokpit-api-idempotency-prune')
+    ->onOneServer();
+
+// Deletes the OAuth client registrations nobody ever approved: anybody can register one (MCP dynamic registration).
+Schedule::job(new PruneUnusedOAuthClients)
+    ->daily()
+    ->name('kokpit-oauth-client-prune')
+    ->onOneServer();
+
+// Deletes revoked and long expired OAuth tokens and authorization codes; a token with a live refresh token stays.
+Schedule::command('passport:purge')
+    ->daily()
+    ->name('kokpit-passport-purge')
     ->onOneServer();
 
 // Deletes activity rows older than activitylog.clean_after_days (365) once a night; retention lives in config only.

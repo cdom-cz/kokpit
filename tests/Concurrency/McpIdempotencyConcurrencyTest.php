@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Domain\Identity\ApiAbility;
 use App\Domain\Identity\Models\Role;
 use App\Domain\Identity\Models\User;
 use App\Domain\Identity\RoleName;
@@ -10,6 +9,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Spatie\Permission\PermissionRegistrar;
 use Symfony\Component\Process\Process;
+use Tests\Support\ApiFixtures;
 
 /*
  * Real parallel PHP processes calling `create_article` over POST /mcp with one idempotency_key (Phase 24, MCP-03, D-12,
@@ -18,7 +18,7 @@ use Symfony\Component\Process\Process;
  * or the refusal that the first call is still running.
  *
  * This suite has no RefreshDatabase wrapper on purpose: the workers are other processes, so only committed rows are
- * visible to them and to the assertions. Every test commits an Admin and a token with the write ability and removes all
+ * visible to them and to the assertions. Every test commits an Admin, an OAuth client and an access token and removes all
  * of it again in afterEach (foreign-key order, the version table opened inside one transaction like the other knowledge
  * concurrency suites), then asserts that nothing of it remains.
  *
@@ -48,9 +48,9 @@ function mcpIdempotencyScratch(): ArrayObject
 }
 
 /**
- * Commits an Admin and a token with the knowledge write ability, the way a system run would.
+ * Commits an Admin, an OAuth client and an access token of the two, the way a system run would.
  *
- * @return array{admin: string, token: string, token_id: string, title: string}
+ * @return array{admin: string, token: string, client_id: string, title: string}
  */
 function mcpIdempotencyArrange(): array
 {
@@ -63,15 +63,16 @@ function mcpIdempotencyArrange(): array
     $admin->assignRole(RoleName::Admin->value);
     $scratch['admin'] = $admin->id;
 
-    $plain = $admin->createToken('example '.bin2hex(random_bytes(3)), [ApiAbility::KnowledgeWrite->value])->plainTextToken;
-    $tokenId = explode('|', $plain, 2)[0];
-    $scratch['token'] = $tokenId;
+    $client = ApiFixtures::mcpClient();
+    $clientId = (string) $client->getKey();
+    $scratch['token'] = $clientId;
+    $plain = ApiFixtures::mcpToken($admin, client: $client);
 
     // The title of every article of this test: unique to the run, so the count of its articles is the count of the run.
     $title = 'Fictional concurrent article '.bin2hex(random_bytes(4));
     $scratch['title'] = $title;
 
-    return ['admin' => $admin->id, 'token' => $plain, 'token_id' => $tokenId, 'title' => $title];
+    return ['admin' => $admin->id, 'token' => $plain, 'client_id' => $clientId, 'title' => $title];
 }
 
 /**
@@ -110,8 +111,9 @@ function mcpIdempotencyCleanup(): int
     }
 
     if ($token !== null) {
-        DB::table('api_idempotency_keys')->where('token_id', $token)->delete();
-        DB::table('personal_access_tokens')->where('id', $token)->delete();
+        // The delete of the client cascades to its access tokens.
+        DB::table('api_idempotency_keys')->where('oauth_client_id', $token)->delete();
+        DB::table('oauth_clients')->where('id', $token)->delete();
     }
 
     if ($admin !== null) {
@@ -131,8 +133,9 @@ function mcpIdempotencyCleanup(): int
     $left += $title === null ? 0 : DB::table('knowledge_articles')->where('title', $title)->count();
     $left += $articles === [] ? 0 : DB::table('knowledge_article_versions')->whereIn('article_id', $articles)->count();
     $left += $articles === [] ? 0 : DB::table('activity_log')->where('subject_type', 'knowledge_article')->whereIn('subject_id', $articles)->count();
-    $left += $token === null ? 0 : DB::table('api_idempotency_keys')->where('token_id', $token)->count();
-    $left += $token === null ? 0 : DB::table('personal_access_tokens')->where('id', $token)->count();
+    $left += $token === null ? 0 : DB::table('api_idempotency_keys')->where('oauth_client_id', $token)->count();
+    $left += $token === null ? 0 : DB::table('oauth_access_tokens')->where('client_id', $token)->count();
+    $left += $token === null ? 0 : DB::table('oauth_clients')->where('id', $token)->count();
     $left += $admin === null ? 0 : DB::table('users')->where('id', $admin)->count();
     $left += $admin === null ? 0 : DB::table('model_has_roles')->where('model_id', $admin)->count();
     $left += $admin === null ? 0 : DB::table('activity_log')->where('causer_id', $admin)->count();
@@ -217,7 +220,7 @@ afterEach(function () {
 });
 
 it('creates exactly one article when 8 processes call create_article with the same idempotency_key at the same moment', function () {
-    ['token' => $token, 'token_id' => $tokenId, 'title' => $title] = mcpIdempotencyArrange();
+    ['token' => $token, 'client_id' => $clientId, 'title' => $title] = mcpIdempotencyArrange();
 
     for ($round = 1; $round <= MCP_IDEMPOTENCY_ROUNDS; $round++) {
         $key = "mcp-concurrent-key-{$round}";
@@ -256,7 +259,7 @@ it('creates exactly one article when 8 processes call create_article with the sa
         expect(DB::table('knowledge_articles')->where('title', $title)->count())->toBe($round, "round {$round}: one article per key")
             ->and(DB::table('knowledge_articles')->where('id', $articleId)->where('title', $title)->count())->toBe(1)
             ->and(DB::table('knowledge_article_versions')->where('article_id', $articleId)->count())->toBe(1)
-            ->and(DB::table('api_idempotency_keys')->where('token_id', $tokenId)->where('key', $key)->whereNotNull('completed_at')->count())->toBe(1);
+            ->and(DB::table('api_idempotency_keys')->where('oauth_client_id', $clientId)->where('key', $key)->whereNotNull('completed_at')->count())->toBe(1);
     }
 });
 
