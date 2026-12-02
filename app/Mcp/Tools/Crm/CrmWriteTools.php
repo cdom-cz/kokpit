@@ -22,5 +22,9 @@ final class CrmWriteTools
     /**
      * @var list<class-string<KokpitTool>>
      */
-    public const array CLASSES = [];
+    public const array CLASSES = [
+        CreateTaskTool::class,
+        UpdateTaskTool::class,
+        AddTaskCommentTool::class,
+    ];
 }
