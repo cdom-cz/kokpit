@@ -695,7 +695,8 @@ it('answers not found for get_article on every hidden id, the sensitive hub and 
 /**
  * Every write tool aimed at every hidden knowledge canary, logging each answer.
  *
- * @return list<string> the label of each call that was not answered with the not-found text
+ * @return list<string> the label of each call that was not answered as expected: the not-found text, or for the project
+ *                      with a hidden retrospective the same answer as for a visible one (no id, created false)
  */
 function mcpCanaryKnowledgeWrites(): array
 {
@@ -726,7 +727,7 @@ function mcpCanaryKnowledgeWrites(): array
             }
         }
 
-        // A project whose retrospective is sensitive, an archived project and the project of an archived client are not selectable.
+        // An archived project and the project of an archived client are not selectable.
         foreach (array_keys($side['crm']['hidden_projects']) as $key) {
             $response = mcpCanaryCall('open_retrospective', ['project' => $key]);
 
@@ -735,9 +736,12 @@ function mcpCanaryKnowledgeWrites(): array
             }
         }
 
+        // A project whose live retrospective is sensitive is answered like one with a visible retrospective (D-14, same-answer):
+        // no error, created false and no id, version or redaction number of the hidden article.
         $response = mcpCanaryCall('open_retrospective', ['project' => $side['crm']['retro_project_key']]);
+        $answer = McpHttp::isError($response) ? [] : McpHttp::structured($response);
 
-        if (! McpHttp::isError($response) || McpHttp::errorText($response) !== __('api.errors.not_found')) {
+        if (array_keys($answer) !== ['kind', 'project_id', 'created', 'sections'] || $answer['kind'] !== 'retrospective' || $answer['created'] !== false) {
             $failed[] = 'open_retrospective '.$side['crm']['retro_project_key'];
         }
     }
