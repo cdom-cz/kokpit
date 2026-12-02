@@ -6,10 +6,10 @@ current_phase: 23
 current_phase_name: Client Sharing and AI Export
 status: verifying
 stopped_at: Phase 24 context gathered
-last_updated: "2026-12-02T04:16:56.938Z"
+last_updated: "2026-12-02T04:52:56.870Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 22 complete, transitioned to Phase 23
-state_head: dc0d41cc90ca5d41656268e0961620a021423123
+state_head: e82c017dfa042622cf4e71dd82726311f7933c9c
 progress:
   total_phases: 7
   completed_phases: 5
@@ -32,7 +32,7 @@ See: .planning/PROJECT.md (updated 2026-11-25)
 Phase: 23 — Client Sharing and AI Export
 Plan: 10
 Status: Phase complete — ready for verification
-Last activity: 2026-12-01 — Phase 22 complete, transitioned to Phase 23
+Last activity: 2026-12-02 - Completed quick task 261202-7zq: Show only unfinished projects in the default filter of the admin projects list
 
 Progress: [███████░░░] 71%
 
@@ -952,6 +952,7 @@ Housekeeping: `.planning/codebase/` was committed before hygiene tooling and is 
 | 261104-weo | Make the System page Failed jobs indicator count failures from Horizon on a Redis queue, else from failed_jobs | 2026-11-04 | 17e8c85 | [261104-weo-make-the-system-page-failed-jobs-indicat](./quick/261104-weo-make-the-system-page-failed-jobs-indicat/) |
 | 261111-s6e | Contacts: birth date, dashboard birthdays card with modal, API for today's birthdays | 2026-11-11 | 5975e23 | [261111-s6e-contacts-birth-date-dashboard-birthdays-](./quick/261111-s6e-contacts-birth-date-dashboard-birthdays-/) |
 | 6 | Fix contact birth year rejected as integral float; birthday fieldset spans full width | 2026-11-12 | 57d9325 | — |
+| 261202-7zq | Show only unfinished projects in the default filter of the admin projects list | 2026-12-02 | e82c017d | [261202-7zq-show-only-unfinished-projects-in-the-def](./quick/261202-7zq-show-only-unfinished-projects-in-the-def/) |
 
 ### Roadmap Evolution
 
