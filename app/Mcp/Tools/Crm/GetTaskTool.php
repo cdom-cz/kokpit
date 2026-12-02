@@ -11,6 +11,7 @@ use App\Domain\Tasks\Actions\UpdateTaskDescription;
 use App\Domain\Tasks\Models\Task;
 use App\Http\Resources\Api\V1\TaskResource;
 use App\Mcp\Support\KokpitTool;
+use App\Mcp\Support\PlainTextFromHtml;
 use App\Mcp\Support\ToolErrors;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
@@ -22,12 +23,12 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 /**
  * get_task (Phase 24, MCP-05, D-21, D-23, D-24, R-24-05-4, R-24-15-1): one task by its UUID or reference, with the fields
- * of the REST lookup, then the fingerprint of the stored description that update_task needs to change it (WR-04, owner
- * decision expose-text, which overturns PD-24-11 and the no-new-projection clause of D-23 for this tool only). An
- * unknown, malformed, archived or hidden reference gets the one not-found text.
+ * of the REST lookup, then the description as plain text and the fingerprint of the stored description that update_task
+ * needs to change it (WR-04, owner decision expose-text, which overturns PD-24-11 and the no-new-projection clause of
+ * D-23 for this tool only). An unknown, malformed, archived or hidden reference gets the one not-found text.
  */
 #[Name('get_task')]
-#[Description('Read one task by its UUID or its reference (for example DEMO-1). Returns id, project_id, reference, title, status, priority and description_fingerprint, which update_task needs to change the description (no dates, people or prices). Returns not found for unknown or archived tasks and for tasks of archived projects or clients.')]
+#[Description('Read one task by its UUID or its reference (for example DEMO-1). Returns id, project_id, reference, title, status, priority, description (plain text, empty when there is none) and description_fingerprint, which update_task needs to change the description (no dates, people or prices). Returns not found for unknown or archived tasks and for tasks of archived projects or clients.')]
 #[IsReadOnly(true)]
 final class GetTaskTool extends KokpitTool
 {
@@ -65,6 +66,7 @@ final class GetTaskTool extends KokpitTool
 
         return $this->result([
             ...TaskResource::make($task)->resolve(),
+            'description' => PlainTextFromHtml::convert($task->description),
             'description_fingerprint' => UpdateTaskDescription::fingerprint($task->description),
         ]);
     }
