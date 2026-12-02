@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Domain\Identity\ApiAbility;
 use App\Domain\Identity\Models\User;
 use App\Domain\Knowledge\Actions\ArchiveArticle;
 use App\Domain\Knowledge\Actions\ChangeIncidentActions;
@@ -43,16 +42,15 @@ use Tests\Support\SecretFixtures;
  */
 
 /**
- * A token of a fresh Admin with knowledge:read and knowledge:write by default.
+ * A fresh Admin and the access token of a connection the Admin approved.
  *
- * @param  list<ApiAbility>  $abilities
  * @return array{0: User, 1: string}
  */
-function incidentToolsToken(array $abilities = [ApiAbility::KnowledgeRead, ApiAbility::KnowledgeWrite]): array
+function incidentToolsToken(): array
 {
     $admin = ApiFixtures::admin();
 
-    return [$admin, ApiFixtures::token($admin, array_map(static fn (ApiAbility $ability): string => $ability->value, $abilities))];
+    return [$admin, ApiFixtures::mcpToken($admin)];
 }
 
 /**
@@ -106,6 +104,16 @@ function incidentToolsNumber(mixed $reference): int
     preg_match('/^INC-(\d{4,})$/', (string) $reference, $matches);
 
     return (int) ($matches[1] ?? 0);
+}
+
+/**
+ * The id of the OAuth client an access token was issued to, from its claims.
+ */
+function incidentToolsClientId(string $token): string
+{
+    $claims = json_decode((string) base64_decode(strtr(explode('.', $token)[1], '-_', '+/')), true);
+
+    return implode('', (array) ($claims['aud'] ?? ''));
 }
 
 it('creates an incident with its metadata, a client and tags and returns the next INC number', function (): void {
@@ -182,7 +190,7 @@ it('logs the create with the source mcp and the token, holding neither the title
     expect($rows)->toHaveCount(1)
         ->and($rows[0]->source)->toBe('mcp')
         ->and($rows[0]->causer_id)->toBe($admin->getKey())
-        ->and($properties['token_id'])->toBe(explode('|', $token)[0])
+        ->and($properties['oauth_client_id'])->toBe(incidentToolsClientId($token))
         ->and($everything)->not->toContain($title)
         ->and($everything)->not->toContain($system);
 });
@@ -210,19 +218,8 @@ it('refuses a missing affected system, an unknown zone and an unknown severity i
         ->and(incidentToolsNumber($second['incident']))->toBe(incidentToolsNumber($first['incident']) + 1);
 });
 
-it('hides create_incident from a knowledge:read-only token and refuses its call', function (): void {
-    [, $token] = incidentToolsToken([ApiAbility::KnowledgeRead]);
-
-    $list = McpHttp::list($token);
-    $call = McpHttp::call($token, 'create_incident', incidentToolsArguments());
-
-    expect(McpHttp::toolNames($list))->not->toContain('create_incident')
-        ->and(McpHttp::isError($call))->toBeTrue()
-        ->and(incidentToolsCount())->toBe(0);
-});
-
-it('lists create_incident for a knowledge:write token', function (): void {
-    [, $token] = incidentToolsToken([ApiAbility::KnowledgeWrite]);
+it('lists create_incident to an approved connection', function (): void {
+    [, $token] = incidentToolsToken();
 
     expect(McpHttp::toolNames(McpHttp::list($token)))->toContain('create_incident');
 });
@@ -525,7 +522,7 @@ it('adds a timeline row to a visible hub and logs it with the source mcp, the to
         ->and(array_column($read['incident_rows']['timeline'], 'id'))->toContain($structured['row']['id'])
         ->and($last->source)->toBe('mcp')
         ->and($last->causer_id)->toBe($admin->getKey())
-        ->and($properties['token_id'])->toBe(explode('|', $token)[0])
+        ->and($properties['oauth_client_id'])->toBe(incidentToolsClientId($token))
         ->and($everything)->not->toContain($text);
 });
 
@@ -802,26 +799,8 @@ it('refuses a list that is nothing and a row without its required fields in Czec
         ->and(incidentToolsRows(IncidentCause::class, $hubId))->toHaveCount(1);
 });
 
-it('hides the three row tools from a knowledge:read-only token and refuses their calls', function (): void {
-    [$admin, $token] = incidentToolsToken([ApiAbility::KnowledgeRead]);
-    $this->actingAs($admin);
-    $seed = incidentToolsSeed($admin);
-    $hubId = (string) $seed['hub']->getKey();
-
-    $names = McpHttp::toolNames(McpHttp::list($token));
-    $add = McpHttp::call($token, 'add_incident_row', ['hub_id' => $hubId, 'list' => 'causes', 'state' => 'hypothesis', 'text' => 'Ukázka.']);
-    $remove = McpHttp::call($token, 'remove_incident_row', ['hub_id' => $hubId, 'list' => 'causes', 'row_id' => (string) $seed['cause']->getKey()]);
-
-    expect($names)->not->toContain('add_incident_row')
-        ->and($names)->not->toContain('update_incident_row')
-        ->and($names)->not->toContain('remove_incident_row')
-        ->and(McpHttp::isError($add))->toBeTrue()
-        ->and(McpHttp::isError($remove))->toBeTrue()
-        ->and(incidentToolsRows(IncidentCause::class, $hubId))->toHaveCount(1);
-});
-
-it('lists the four incident tools for a knowledge:write token', function (): void {
-    [, $token] = incidentToolsToken([ApiAbility::KnowledgeWrite]);
+it('lists the four incident tools to an approved connection', function (): void {
+    [, $token] = incidentToolsToken();
 
     expect(McpHttp::toolNames(McpHttp::list($token)))->toContain('create_incident', 'add_incident_row', 'update_incident_row', 'remove_incident_row');
 });

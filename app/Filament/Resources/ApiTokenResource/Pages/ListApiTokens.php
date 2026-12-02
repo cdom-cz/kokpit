@@ -134,7 +134,7 @@ final class ListApiTokens extends ListRecords
                     ]),
                 CheckboxList::make('abilities')
                     ->label(__('kokpit.api_tokens.create.fields.abilities'))
-                    ->options(ApiAbility::class)
+                    ->options(self::abilityOptions())
                     ->descriptions(self::abilityDescriptions())
                     ->required()
                     ->minItems(1)
@@ -299,8 +299,8 @@ final class ListApiTokens extends ListRecords
         $abilities = [];
 
         foreach ((array) ($data['abilities'] ?? []) as $value) {
-            // The checkbox list hands back enum cases for an enum options list; a plain string is
-            // accepted too, and anything else is refused.
+            // The checkbox list hands back the ability strings; an enum case is accepted too, and
+            // anything else is refused.
             $ability = $value instanceof ApiAbility ? $value : (is_string($value) ? ApiAbility::tryFrom($value) : null);
 
             if ($ability === null) {
@@ -351,13 +351,29 @@ final class ListApiTokens extends ListRecords
     }
 
     /**
+     * The REST abilities only: the MCP tool areas are never put on a token.
+     *
+     * @return array<string, string>
+     */
+    private static function abilityOptions(): array
+    {
+        $options = [];
+
+        foreach (ApiAbility::rest() as $ability) {
+            $options[$ability->value] = $ability->getLabel();
+        }
+
+        return $options;
+    }
+
+    /**
      * @return array<string, string>
      */
     private static function abilityDescriptions(): array
     {
         $descriptions = [];
 
-        foreach (ApiAbility::cases() as $ability) {
+        foreach (ApiAbility::rest() as $ability) {
             $descriptions[$ability->value] = __('kokpit.api_tokens.ability_descriptions.'.str_replace(':', '_', $ability->value));
         }
 

@@ -12,6 +12,7 @@ use App\Domain\Documents\Models\DocumentArchive;
 use App\Domain\ExchangeRates\Models\ExchangeRate;
 use App\Domain\Finance\Models\Transaction;
 use App\Domain\Finance\Models\TransactionCategory;
+use App\Domain\Identity\ApiAbility;
 use App\Domain\Invoicing\Models\CashReceipt;
 use App\Domain\Invoicing\Models\Invoice;
 use App\Domain\Invoicing\Models\InvoiceAdmin;
@@ -351,20 +352,20 @@ final class PartnerMatrix
 
     /**
      * The one MCP endpoint of the AI clients (Phase 24, D-03, PD-24-14, PD-24-20). It is one URI with three HTTP
-     * methods behind one any-of gate over the four MCP abilities; which tool a token may call is decided by the tool.
-     * An Admin token holding at least one of the abilities passes the gate, a Partner token is refused 401.
+     * methods behind the OAuth guard and the scope gate; which tool a connection may call is decided by the tool.
+     * An access token of an active Admin with the scope passes the gate, a Partner token is refused 401.
      *
-     * @return array{uri: string, methods: list<string>, abilities: list<string>, admin: bool, partner: bool, reason: string}
+     * @return array{uri: string, methods: list<string>, scope: string, admin: bool, partner: bool, reason: string}
      */
     public static function mcpEndpoint(): array
     {
         return [
             'uri' => 'mcp',
             'methods' => ['GET', 'POST', 'DELETE'],
-            'abilities' => ['knowledge:read', 'knowledge:write', 'crm:read', 'crm:write'],
+            'scope' => 'mcp:use',
             'admin' => true,
             'partner' => false,
-            'reason' => 'Admin-only MCP server for AI clients; a Partner token is refused 401 by the token guard.',
+            'reason' => 'Admin-only MCP server for AI clients; the OAuth guard resolves no Partner, so a Partner token is refused 401.',
         ];
     }
 
@@ -933,7 +934,7 @@ final class PartnerMatrix
      */
     public static function mcpEndpointProblems(array $row): array
     {
-        $problems = self::rowProblems('MCP endpoint', $row, ['uri', 'methods', 'abilities', 'admin', 'partner', 'reason']);
+        $problems = self::rowProblems('MCP endpoint', $row, ['uri', 'methods', 'scope', 'admin', 'partner', 'reason']);
 
         if (($row['admin'] ?? null) !== true || ($row['partner'] ?? null) !== false) {
             $problems[] = 'MCP endpoint must declare admin true and partner false';
@@ -963,7 +964,7 @@ final class PartnerMatrix
                 $problems[] = "{$label} must declare write as a boolean";
             }
 
-            if (array_key_exists('ability', $row) && ! in_array($row['ability'], self::mcpEndpoint()['abilities'], true)) {
+            if (array_key_exists('ability', $row) && ! in_array($row['ability'], array_map(static fn (ApiAbility $ability): string => $ability->value, ApiAbility::mcp()), true)) {
                 $problems[] = "{$label} names an ability the endpoint does not gate";
             }
 

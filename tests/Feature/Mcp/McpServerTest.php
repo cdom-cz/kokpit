@@ -9,13 +9,14 @@ use App\Mcp\Tools\Knowledge\GetArticleTool;
 use Illuminate\Routing\Route as LaravelRoute;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
+use Laravel\Passport\Http\Middleware\CheckTokenForAnyScope;
 use Tests\Support\ApiFixtures;
 use Tests\Support\McpHttp;
 use Tests\Support\PartnerMatrix;
 
 /*
  * The shape of the MCP server (Phase 24, MCP-01, MCP-02, MCP-08; D-03, D-04, D-05, D-22, PD-24-1, PD-24-14, PD-24-17,
- * PD-24-20): the six ability registries the server takes its tools from, what a token holding one MCP ability sees,
+ * PD-24-20): the six ability registries the server takes its tools from, what an approved connection sees,
  * the Admin-only declaration of the endpoint in the Partner matrix, and the legacy handshake. Nothing here names a real
  * value.
  */
@@ -33,28 +34,6 @@ function mcpServerRegistryToolNames(string $registry): array
     foreach ($registry::CLASSES as $class) {
         $names[] = app($class)->name();
     }
-
-    return $names;
-}
-
-/**
- * The tool names a token holding exactly the given abilities is expected to list: every tool of the registries whose
- * ability the token carries.
- *
- * @param  list<ApiAbility>  $abilities
- * @return list<string>
- */
-function mcpServerExpectedNames(array $abilities): array
-{
-    $names = [];
-
-    foreach (KokpitServer::REGISTRIES as $registry) {
-        if (in_array($registry::ABILITY, $abilities, true)) {
-            $names = [...$names, ...mcpServerRegistryToolNames($registry)];
-        }
-    }
-
-    sort($names);
 
     return $names;
 }
@@ -141,41 +120,14 @@ it('names as write tools exactly the tools of the registries that write', functi
         ->and(KokpitServer::writeToolNames())->not->toContain('get_article');
 });
 
-it('lists exactly the tools of its ability to a token holding one MCP ability', function (ApiAbility $ability): void {
-    $token = ApiFixtures::token(ApiFixtures::admin(), [$ability->value]);
-
-    expect(mcpServerListedNames($token))->toBe(mcpServerExpectedNames([$ability]));
-})->with([
-    'knowledge:read' => [ApiAbility::KnowledgeRead],
-    'knowledge:write' => [ApiAbility::KnowledgeWrite],
-    'crm:read' => [ApiAbility::CrmRead],
-    'crm:write' => [ApiAbility::CrmWrite],
-]);
-
-it('lists get_article to a knowledge:read token and to no other single-ability token', function (): void {
-    $admin = ApiFixtures::admin();
-
-    expect(mcpServerListedNames(ApiFixtures::token($admin, [ApiAbility::KnowledgeRead->value])))->toEqualCanonicalizing(['get_article', 'search_knowledge', 'list_recent', 'list_folders_and_tags'])
-        ->and(mcpServerListedNames(ApiFixtures::token($admin, [ApiAbility::KnowledgeWrite->value])))->not->toContain('get_article')
-        ->and(mcpServerListedNames(ApiFixtures::token($admin, [ApiAbility::CrmRead->value])))->not->toContain('get_article')
-        ->and(mcpServerListedNames(ApiFixtures::token($admin, [ApiAbility::CrmWrite->value])))->not->toContain('get_article');
-});
-
-it('lists every tool to a token holding all four MCP abilities', function (): void {
-    $token = ApiFixtures::token(ApiFixtures::admin(), [
-        ApiAbility::KnowledgeRead->value,
-        ApiAbility::KnowledgeWrite->value,
-        ApiAbility::CrmRead->value,
-        ApiAbility::CrmWrite->value,
-    ]);
-
+it('lists every tool to an approved connection, whatever its ability area', function (): void {
     $all = array_map(static fn (string $class): string => app($class)->name(), KokpitServer::toolClasses());
     sort($all);
 
-    expect(mcpServerListedNames($token))->toBe($all);
+    expect(mcpServerListedNames(ApiFixtures::mcpToken(ApiFixtures::admin())))->toBe($all);
 });
 
-it('serves the endpoint on exactly the methods and abilities its Partner matrix row declares', function (): void {
+it('serves the endpoint on exactly the methods and the scope its Partner matrix row declares', function (): void {
     $row = PartnerMatrix::mcpEndpoint();
     $routes = mcpServerRoutes();
 
@@ -187,18 +139,10 @@ it('serves the endpoint on exactly the methods and abilities its Partner matrix 
         $methods = [...$methods, ...array_diff($route->methods(), ['HEAD'])];
 
         $middleware = array_values(array_filter($route->gatherMiddleware(), is_string(...)));
-        $gates = array_values(array_filter($middleware, static fn (string $name): bool => str_starts_with($name, 'ability:')));
 
-        expect($gates)->toHaveCount(1)
-            ->and($middleware)->toContain('auth:sanctum');
-
-        $abilities = explode(',', substr($gates[0], strlen('ability:')));
-        sort($abilities);
-
-        $declared = $row['abilities'];
-        sort($declared);
-
-        expect($abilities)->toBe($declared);
+        expect($middleware)->toContain('auth:mcp')
+            ->and($middleware)->toContain(CheckTokenForAnyScope::using($row['scope']))
+            ->and($middleware)->not->toContain('auth:sanctum');
     }
 
     $methods = array_values(array_unique($methods));
@@ -227,9 +171,9 @@ it('reports a planted endpoint row that admits a Partner, has no reason or loses
         ->and(PartnerMatrix::mcpEndpointProblems([...$row, 'admin' => false]))->toContain('MCP endpoint must declare admin true and partner false')
         ->and(PartnerMatrix::mcpEndpointProblems([...$row, 'reason' => '  ']))->toContain('MCP endpoint has an empty reason');
 
-    unset($row['abilities']);
+    unset($row['scope']);
 
-    expect(PartnerMatrix::mcpEndpointProblems($row))->toContain('MCP endpoint has no abilities');
+    expect(PartnerMatrix::mcpEndpointProblems($row))->toContain('MCP endpoint has no scope');
 });
 
 /**
@@ -255,7 +199,7 @@ function mcpServerRequest(string $token, string $method, bool $legacy): TestResp
 }
 
 it('completes the 2025-11-25 handshake of a legacy client and offers tools only', function (): void {
-    $token = ApiFixtures::token(ApiFixtures::admin(), [ApiAbility::KnowledgeRead->value]);
+    $token = ApiFixtures::mcpToken(ApiFixtures::admin());
 
     $response = McpHttp::legacyInitialize($token, '2025-11-25');
 
@@ -272,7 +216,7 @@ it('completes the 2025-11-25 handshake of a legacy client and offers tools only'
 });
 
 it('lists get_article to a legacy client after its handshake', function (): void {
-    $token = ApiFixtures::token(ApiFixtures::admin(), [ApiAbility::KnowledgeRead->value]);
+    $token = ApiFixtures::mcpToken(ApiFixtures::admin());
 
     McpHttp::legacyInitialize($token, '2025-11-25')->assertOk();
 
@@ -280,11 +224,11 @@ it('lists get_article to a legacy client after its handshake', function (): void
 
     $response->assertOk();
 
-    expect(McpHttp::toolNames($response))->toEqualCanonicalizing(['get_article', 'search_knowledge', 'list_recent', 'list_folders_and_tags']);
+    expect(McpHttp::toolNames($response))->toContain('get_article', 'search_knowledge', 'list_recent', 'list_folders_and_tags');
 });
 
 it('answers resources/list and prompts/list with a JSON-RPC error in both protocol eras', function (bool $legacy, string $method): void {
-    $token = ApiFixtures::token(ApiFixtures::admin(), [ApiAbility::KnowledgeRead->value]);
+    $token = ApiFixtures::mcpToken(ApiFixtures::admin());
 
     $response = mcpServerRequest($token, $method, $legacy);
 
@@ -299,12 +243,7 @@ it('answers resources/list and prompts/list with a JSON-RPC error in both protoc
 ]);
 
 it('describes every tool and every parameter in non-empty printable ASCII English', function (): void {
-    $token = ApiFixtures::token(ApiFixtures::admin(), [
-        ApiAbility::KnowledgeRead->value,
-        ApiAbility::KnowledgeWrite->value,
-        ApiAbility::CrmRead->value,
-        ApiAbility::CrmWrite->value,
-    ]);
+    $token = ApiFixtures::mcpToken(ApiFixtures::admin());
 
     $tools = McpHttp::message(McpHttp::list($token))['result']['tools'] ?? [];
 

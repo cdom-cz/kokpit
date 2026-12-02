@@ -134,6 +134,18 @@ Good to know before you go live:
 
 For a manual check in development, the optional Stripe CLI on your own machine forwards events to the DDEV instance: `stripe listen --forward-to https://kokpit.ddev.site/webhooks/stripe` prints a signing secret to use as `STRIPE_WEBHOOK_SECRET` in your local `.env` (test-mode keys only), and `stripe events resend <event id>` replays an event. Events made by `stripe trigger` carry no Kokpit markers and are recorded as unmatched. Nothing in DDEV, CI or the test suite depends on the CLI, and the tests never call Stripe.
 
+## AI clients (MCP)
+
+An AI client such as Claude Code or Claude on the web works with the knowledge base, clients, projects and tasks through the MCP server at `/mcp`. It signs in with OAuth 2.1 (Laravel Passport): you give the client only the address, it opens the browser, the Admin signs in to the panel (with the verification code) and approves it. Nothing secret is copied into a configuration file. REST API tokens do not open `/mcp`; they are for `/api/v1` only.
+
+- **Claude Code.** Run `claude mcp add --transport http kokpit https://kokpit.example.com/mcp` with your own domain, then type `/mcp` in Claude Code, pick `kokpit`, sign in and approve.
+- **Claude on the web or in the desktop app.** Add a custom connector with the same address.
+- **Other clients** must support OAuth with dynamic client registration. They may be sent back after the sign-in only to a loopback address or to the domains of `MCP_REDIRECT_DOMAINS` (comma separated; default `http://localhost,https://claude.ai,https://claude.com`; `*` is refused in production). A desktop client with its own URI scheme needs that scheme in `MCP_CUSTOM_SCHEMES` (comma separated, empty by default, for example `cursor` or `vscode`).
+- **Lifetimes.** An access token lives 60 minutes and renews itself; a refresh token lives 30 days and is replaced on every use, so a client unused for 30 days asks for approval again.
+- **Disconnecting.** "Správa, MCP připojení" lists the connected clients and disconnects one at once. Deactivating the Admin ends all access.
+
+Production needs the signing keys `PASSPORT_PRIVATE_KEY` and `PASSPORT_PUBLIC_KEY` (see the deploy section of [CONTRIBUTING.md](CONTRIBUTING.md)). For local development run `ddev exec php artisan passport:keys` once; the keys are git-ignored files in `storage/`. The test suite creates them itself.
+
 ## Language and time
 
 The whole interface is Czech (`lang/cs`), the fallback locale is English. Times are stored in UTC and shown in Europe/Prague as `j. n. Y H:i`.

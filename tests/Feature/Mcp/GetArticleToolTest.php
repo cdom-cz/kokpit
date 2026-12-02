@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Domain\Identity\ApiAbility;
 use App\Domain\Identity\Models\User;
 use App\Domain\Knowledge\Enums\ArticleKind;
 use App\Domain\Knowledge\Export\ArticleMarkdownExport;
@@ -50,7 +49,7 @@ function getArticleToolExport(User $admin, KnowledgeArticle $article): string
 it('returns the canonical export byte for byte with the version metadata to a knowledge:read token', function (): void {
     $admin = ApiFixtures::admin();
     $article = getArticleToolArticle();
-    $token = ApiFixtures::token($admin, [ApiAbility::KnowledgeRead->value]);
+    $token = ApiFixtures::mcpToken($admin);
     $stored = app(PartnerContext::class)->runAsSystem(static fn (): KnowledgeArticle => $article->refresh());
 
     $response = McpHttp::call($token, 'get_article', ['article_id' => $article->getKey()]);
@@ -68,7 +67,7 @@ it('returns the canonical export byte for byte with the version metadata to a kn
 });
 
 it('lists get_article for a knowledge:read token', function (): void {
-    $token = ApiFixtures::token(ApiFixtures::admin(), [ApiAbility::KnowledgeRead->value]);
+    $token = ApiFixtures::mcpToken(ApiFixtures::admin());
 
     $response = McpHttp::list($token);
 
@@ -88,41 +87,21 @@ it('answers a guest 401 as JSON, with and without an Accept header', function ()
         ->and((string) $withoutAccept->headers->get('Content-Type'))->toContain('json');
 });
 
-it('answers a Partner token holding all four MCP abilities 401', function (): void {
-    $partner = Canary::partnerFor(ApiFixtures::client()->id);
-    $token = ApiFixtures::token($partner, [
-        ApiAbility::KnowledgeRead->value,
-        ApiAbility::KnowledgeWrite->value,
-        ApiAbility::CrmRead->value,
-        ApiAbility::CrmWrite->value,
-    ]);
+it('answers a Partner access token 401', function (): void {
+    $token = ApiFixtures::mcpToken(Canary::partnerFor(ApiFixtures::client()->id));
 
     McpHttp::call($token, 'get_article', ['article_id' => getArticleToolArticle()->getKey()])->assertUnauthorized();
 });
 
-it('answers an Admin token with no MCP ability 403', function (): void {
-    $token = ApiFixtures::token(ApiFixtures::admin(), [ApiAbility::TimeRead->value]);
-
-    McpHttp::list($token)->assertForbidden();
-});
-
-it('hides get_article from a token without knowledge:read and refuses the call without a trace of the article', function (): void {
-    $article = getArticleToolArticle();
-    $token = ApiFixtures::token(ApiFixtures::admin(), [ApiAbility::CrmRead->value]);
-
-    $list = McpHttp::list($token);
-    $call = McpHttp::call($token, 'get_article', ['article_id' => $article->getKey()]);
-
-    expect(McpHttp::toolNames($list))->not->toContain('get_article')
-        ->and(McpHttp::isError($call))->toBeTrue()
-        ->and($call->getContent())->not->toContain('Ukázkový postup nasazení');
+it('answers an Admin access token without the scope mcp:use 403', function (): void {
+    McpHttp::list(ApiFixtures::mcpToken(ApiFixtures::admin(), []))->assertForbidden();
 });
 
 it('answers a sensitive, an archived, an unknown and a malformed id with the same Czech text and no content', function (): void {
     $canary = Canary::canary('sensitive');
     $sensitive = KnowledgeFixtures::article(['title' => 'Citlivý '.$canary, 'body_md' => $canary, 'sensitive' => true]);
     $archived = KnowledgeFixtures::archived(['title' => 'Archivovaný '.$canary, 'body_md' => $canary]);
-    $token = ApiFixtures::token(ApiFixtures::admin(), [ApiAbility::KnowledgeRead->value]);
+    $token = ApiFixtures::mcpToken(ApiFixtures::admin());
 
     $answers = [];
 
@@ -142,7 +121,7 @@ it('answers not found for a sub-page of a sensitive hub even when the sub-page i
     $canary = Canary::canary('hub');
     $hub = KnowledgeFixtures::incident(['title' => 'Incident '.$canary, 'sensitive' => true]);
     $page = KnowledgeFixtures::incidentPage($hub, attributes: ['body_md' => $canary]);
-    $token = ApiFixtures::token(ApiFixtures::admin(), [ApiAbility::KnowledgeRead->value]);
+    $token = ApiFixtures::mcpToken(ApiFixtures::admin());
 
     $response = McpHttp::call($token, 'get_article', ['article_id' => $page->getKey()]);
 
@@ -154,7 +133,7 @@ it('answers not found for a sub-page of a sensitive hub even when the sub-page i
 it('reads a sub-page of a live hub', function (): void {
     $hub = KnowledgeFixtures::incident();
     $page = KnowledgeFixtures::incidentPage($hub, attributes: ['body_md' => 'Shrnutí ukázkového incidentu.']);
-    $token = ApiFixtures::token(ApiFixtures::admin(), [ApiAbility::KnowledgeRead->value]);
+    $token = ApiFixtures::mcpToken(ApiFixtures::admin());
 
     $response = McpHttp::call($token, 'get_article', ['article_id' => $page->getKey()]);
 
@@ -164,7 +143,7 @@ it('reads a sub-page of a live hub', function (): void {
 });
 
 it('advertises tools only, with English descriptions', function (): void {
-    $token = ApiFixtures::token(ApiFixtures::admin(), [ApiAbility::KnowledgeRead->value]);
+    $token = ApiFixtures::mcpToken(ApiFixtures::admin());
 
     $discover = McpHttp::raw('POST', $token, (string) json_encode([
         'jsonrpc' => '2.0',
@@ -240,7 +219,7 @@ function getArticleToolHiddenCases(): array
 }
 
 it('answers every hidden case with the one not-found text of the API and no trace of the article or its hub', function (): void {
-    $token = ApiFixtures::token(ApiFixtures::admin(), [ApiAbility::KnowledgeRead->value]);
+    $token = ApiFixtures::mcpToken(ApiFixtures::admin());
 
     foreach (getArticleToolHiddenCases() as $case => $hidden) {
         $response = McpHttp::call($token, 'get_article', ['article_id' => $hidden['id']]);
@@ -259,7 +238,7 @@ it('answers every hidden case with the one not-found text of the API and no trac
 it('serves an incident hub with the kind incident', function (): void {
     $admin = ApiFixtures::admin();
     $hub = KnowledgeFixtures::incident(['title' => 'Ukázkový incident']);
-    $token = ApiFixtures::token($admin, [ApiAbility::KnowledgeRead->value]);
+    $token = ApiFixtures::mcpToken($admin);
 
     $response = McpHttp::call($token, 'get_article', ['article_id' => $hub->getKey()]);
 
@@ -271,7 +250,7 @@ it('serves an incident hub with the kind incident', function (): void {
 it('serves an incident sub-page under a live hub with the kind incident_page', function (): void {
     $admin = ApiFixtures::admin();
     $page = KnowledgeFixtures::incidentPage(KnowledgeFixtures::incident(), attributes: ['body_md' => 'Průběh ukázkového incidentu.']);
-    $token = ApiFixtures::token($admin, [ApiAbility::KnowledgeRead->value]);
+    $token = ApiFixtures::mcpToken($admin);
 
     $response = McpHttp::call($token, 'get_article', ['article_id' => $page->getKey()]);
 
@@ -283,7 +262,7 @@ it('serves an incident sub-page under a live hub with the kind incident_page', f
 it('serves a retrospective with the kind retrospective', function (): void {
     $admin = ApiFixtures::admin();
     $retrospective = KnowledgeFixtures::retrospective(ApiFixtures::project(ApiFixtures::client()), ['body_md' => 'Co se povedlo v ukázkovém projektu.']);
-    $token = ApiFixtures::token($admin, [ApiAbility::KnowledgeRead->value]);
+    $token = ApiFixtures::mcpToken($admin);
 
     $response = McpHttp::call($token, 'get_article', ['article_id' => $retrospective->getKey()]);
 
@@ -294,7 +273,7 @@ it('serves a retrospective with the kind retrospective', function (): void {
 
 it('accepts an upper-case article id of a visible article', function (): void {
     $article = getArticleToolArticle();
-    $token = ApiFixtures::token(ApiFixtures::admin(), [ApiAbility::KnowledgeRead->value]);
+    $token = ApiFixtures::mcpToken(ApiFixtures::admin());
 
     $response = McpHttp::call($token, 'get_article', ['article_id' => strtoupper((string) $article->getKey())]);
 
@@ -305,7 +284,7 @@ it('accepts an upper-case article id of a visible article', function (): void {
 it('answers an export above the byte ceiling with the Czech error and no line of the text', function (): void {
     $canary = Canary::canary('ceiling');
     $article = KnowledgeFixtures::article(['title' => 'Dlouhý článek', 'body_md' => "První řádek {$canary}\n".str_repeat("Další řádek dlouhého textu.\n", 20)]);
-    $token = ApiFixtures::token(ApiFixtures::admin(), [ApiAbility::KnowledgeRead->value]);
+    $token = ApiFixtures::mcpToken(ApiFixtures::admin());
 
     config(['kokpit.mcp.max_article_bytes' => 64]);
 
@@ -321,7 +300,7 @@ it('answers an export above the byte ceiling with the Czech error and no line of
 it('returns the same article whole with the default ceiling', function (): void {
     $admin = ApiFixtures::admin();
     $article = KnowledgeFixtures::article(['title' => 'Dlouhý článek', 'body_md' => str_repeat("Další řádek dlouhého textu.\n", 20)]);
-    $token = ApiFixtures::token($admin, [ApiAbility::KnowledgeRead->value]);
+    $token = ApiFixtures::mcpToken($admin);
 
     $response = McpHttp::call($token, 'get_article', ['article_id' => $article->getKey()]);
 
@@ -333,7 +312,7 @@ it('returns the same article whole with the default ceiling', function (): void 
 it('refuses an export one byte over the ceiling and serves one exactly at it', function (): void {
     $admin = ApiFixtures::admin();
     $article = KnowledgeFixtures::article(['title' => 'Hraniční článek', 'body_md' => "Text na hraně limitu.\n"]);
-    $token = ApiFixtures::token($admin, [ApiAbility::KnowledgeRead->value]);
+    $token = ApiFixtures::mcpToken($admin);
     $size = strlen(getArticleToolExport($admin, $article));
 
     config(['kokpit.mcp.max_article_bytes' => $size]);

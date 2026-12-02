@@ -23,7 +23,7 @@ return [
     ],
 
     'errors' => [
-        'ability_missing' => 'Token nemá oprávnění pro tento nástroj.',
+        'ability_missing' => 'Připojení nemá oprávnění pro tento nástroj.',
         'invalid_input' => 'Neplatné vstupní údaje: :errors',
         'write_failed' => 'Zápis se nepodařil. Zkuste to znovu.',
         'failed' => 'Nástroj selhal. Zkuste to znovu.',

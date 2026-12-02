@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use App\Domain\Clients\Models\Client;
-use App\Domain\Identity\ApiAbility;
 use App\Domain\Identity\Models\User;
 use App\Domain\Projects\Actions\CreateProject;
 use App\Domain\Projects\Models\Project;
@@ -28,16 +27,15 @@ use Tests\Support\McpHttp;
  */
 
 /**
- * A token of a fresh Admin with the given abilities (crm:write by default).
+ * A fresh Admin and the access token of a connection the Admin approved.
  *
- * @param  list<ApiAbility>  $abilities
  * @return array{0: User, 1: string}
  */
-function taskWriteToolsToken(array $abilities = [ApiAbility::CrmWrite]): array
+function taskWriteToolsToken(): array
 {
     $admin = ApiFixtures::admin();
 
-    return [$admin, ApiFixtures::token($admin, array_map(static fn (ApiAbility $ability): string => $ability->value, $abilities))];
+    return [$admin, ApiFixtures::mcpToken($admin)];
 }
 
 /**
@@ -97,6 +95,16 @@ function taskWriteToolsActivity(string $subjectId, string $event): array
         ->orderBy('created_at')
         ->get()
         ->all();
+}
+
+/**
+ * The id of the OAuth client an access token was issued to, from its claims.
+ */
+function taskWriteToolsClientId(string $token): string
+{
+    $claims = json_decode((string) base64_decode(strtr(explode('.', $token)[1], '-_', '+/')), true);
+
+    return implode('', (array) ($claims['aud'] ?? ''));
 }
 
 it('creates a task in a project named by key and returns the next reference with the REST task fields', function (): void {
@@ -214,22 +222,10 @@ it('logs the create with the source mcp and the token id, holding no description
     expect($rows)->toHaveCount(1)
         ->and($rows[0]->source)->toBe('mcp')
         ->and($rows[0]->causer_id)->toBe($admin->getKey())
-        ->and((array) json_decode((string) $rows[0]->properties, true))->toHaveKey('token_id', explode('|', $token)[0])
+        ->and((array) json_decode((string) $rows[0]->properties, true))->toHaveKey('oauth_client_id', taskWriteToolsClientId($token))
         ->and($everything)->not->toContain($line);
 
     Notification::assertNothingSent();
-});
-
-it('hides create_task from a crm:read-only token and creates nothing for its call', function (): void {
-    [, $token] = taskWriteToolsToken([ApiAbility::CrmRead]);
-    ApiFixtures::project(ApiFixtures::client(), 'DEMO');
-
-    $list = McpHttp::list($token);
-    $call = McpHttp::call($token, 'create_task', ['project' => 'DEMO', 'title' => 'Ukázkový úkol']);
-
-    expect(McpHttp::toolNames($list))->not->toContain('create_task')
-        ->and(McpHttp::isError($call))->toBeTrue()
-        ->and(taskWriteToolsCount())->toBe(0);
 });
 
 /**
@@ -362,7 +358,7 @@ it('clears a due date with null and refuses a due date before the start date wit
 });
 
 it('replaces the description with escaped paragraphs from plain text based on the fingerprint of get_task', function (): void {
-    [, $token] = taskWriteToolsToken([ApiAbility::CrmRead, ApiAbility::CrmWrite]);
+    [, $token] = taskWriteToolsToken();
     $task = taskWriteToolsTask(ApiFixtures::project(ApiFixtures::client(), 'DEMO'), ['description' => '<p>Původní popis</p>']);
     $fingerprint = taskWriteToolsFingerprint($token, $task);
 
@@ -384,7 +380,7 @@ it('replaces the description with escaped paragraphs from plain text based on th
 });
 
 it('refuses a description based on a description that changed since the read and rolls back the whole call', function (): void {
-    [, $token] = taskWriteToolsToken([ApiAbility::CrmRead, ApiAbility::CrmWrite]);
+    [, $token] = taskWriteToolsToken();
     $task = taskWriteToolsTask(ApiFixtures::project(ApiFixtures::client(), 'DEMO'), ['title' => 'Původní ukázkový název', 'description' => '<p>Původní popis</p>']);
     $fingerprint = taskWriteToolsFingerprint($token, $task);
 
@@ -411,7 +407,7 @@ it('refuses a description based on a description that changed since the read and
 });
 
 it('refuses a description without a fingerprint or with a malformed one and writes nothing', function (): void {
-    [, $token] = taskWriteToolsToken([ApiAbility::CrmRead, ApiAbility::CrmWrite]);
+    [, $token] = taskWriteToolsToken();
     $task = taskWriteToolsTask(ApiFixtures::project(ApiFixtures::client(), 'DEMO'), ['title' => 'Původní ukázkový název', 'description' => '<p>Původní popis</p>']);
 
     $missing = McpHttp::call($token, 'update_task', ['task' => $task->reference, 'title' => 'Jiný název', 'description' => 'Nový text']);
@@ -433,7 +429,7 @@ it('refuses a description without a fingerprint or with a malformed one and writ
 });
 
 it('clears the description with null and a valid fingerprint and needs no fingerprint without a description', function (): void {
-    [, $token] = taskWriteToolsToken([ApiAbility::CrmRead, ApiAbility::CrmWrite]);
+    [, $token] = taskWriteToolsToken();
     $task = taskWriteToolsTask(ApiFixtures::project(ApiFixtures::client(), 'DEMO'), ['description' => '<p>Původní popis</p>']);
     $fingerprint = taskWriteToolsFingerprint($token, $task);
 
@@ -449,7 +445,7 @@ it('clears the description with null and a valid fingerprint and needs no finger
 });
 
 it('logs one description_changed row with the source mcp and the token id, holds no description text and notifies nobody', function (): void {
-    [$admin, $token] = taskWriteToolsToken([ApiAbility::CrmRead, ApiAbility::CrmWrite]);
+    [$admin, $token] = taskWriteToolsToken();
     $client = ApiFixtures::client();
     $partner = Canary::partnerFor((string) $client->getKey());
     $task = taskWriteToolsTask(taskWriteToolsVisibleProject($client), ['requester_id' => $partner->getKey(), 'description' => '<p>Původní popis</p>']);
@@ -468,7 +464,7 @@ it('logs one description_changed row with the source mcp and the token id, holds
         ->and($rows)->toHaveCount(1)
         ->and($rows[0]->source)->toBe('mcp')
         ->and($rows[0]->causer_id)->toBe($admin->getKey())
-        ->and((array) json_decode((string) $rows[0]->properties, true))->toHaveKey('token_id', explode('|', $token)[0])
+        ->and((array) json_decode((string) $rows[0]->properties, true))->toHaveKey('oauth_client_id', taskWriteToolsClientId($token))
         ->and($everything)->not->toContain($line);
 
     Notification::assertNothingSent();
@@ -491,7 +487,7 @@ it('answers not found for an archived task, an unknown reference and a malformed
 });
 
 it('logs the update with the source mcp and the token id, holding no description text', function (): void {
-    [$admin, $token] = taskWriteToolsToken([ApiAbility::CrmRead, ApiAbility::CrmWrite]);
+    [$admin, $token] = taskWriteToolsToken();
     $task = taskWriteToolsTask(ApiFixtures::project(ApiFixtures::client(), 'DEMO'));
     $line = 'Ukázková věta '.bin2hex(random_bytes(4));
     $fingerprint = taskWriteToolsFingerprint($token, $task);
@@ -504,7 +500,7 @@ it('logs the update with the source mcp and the token id, holding no description
     expect($rows)->not->toBeEmpty()
         ->and($rows[0]->source)->toBe('mcp')
         ->and($rows[0]->causer_id)->toBe($admin->getKey())
-        ->and((array) json_decode((string) $rows[0]->properties, true))->toHaveKey('token_id', explode('|', $token)[0])
+        ->and((array) json_decode((string) $rows[0]->properties, true))->toHaveKey('oauth_client_id', taskWriteToolsClientId($token))
         ->and($everything)->not->toContain($line);
 });
 
@@ -620,21 +616,10 @@ it('answers not found for an archived task and an unknown reference and writes n
     expect(taskWriteToolsComments($archived))->toHaveCount(0);
 });
 
-it('lists exactly the three task tools to a crm:write token and none of them to a crm:read token', function (): void {
-    [, $writeToken] = taskWriteToolsToken();
-    [, $readToken] = taskWriteToolsToken([ApiAbility::CrmRead]);
-    $task = taskWriteToolsTask(ApiFixtures::project(ApiFixtures::client(), 'DEMO'));
+it('lists the three task write tools to an approved connection', function (): void {
+    [, $token] = taskWriteToolsToken();
 
-    $written = McpHttp::toolNames(McpHttp::list($writeToken));
-    $read = McpHttp::toolNames(McpHttp::list($readToken));
-    $call = McpHttp::call($readToken, 'add_task_comment', ['task' => $task->reference, 'body' => 'Ukázkový komentář']);
-
-    expect($written)->toEqualCanonicalizing(['create_task', 'update_task', 'add_task_comment'])
-        ->and($read)->not->toContain('create_task')
-        ->and($read)->not->toContain('update_task')
-        ->and($read)->not->toContain('add_task_comment')
-        ->and(McpHttp::isError($call))->toBeTrue()
-        ->and(taskWriteToolsComments($task))->toHaveCount(0);
+    expect(McpHttp::toolNames(McpHttp::list($token)))->toContain('create_task', 'update_task', 'add_task_comment');
 });
 
 it('advertises null for description, start_date and due_date of update_task in tools/list', function (): void {

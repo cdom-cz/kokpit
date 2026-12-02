@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use App\Domain\Clients\Models\Client;
-use App\Domain\Identity\ApiAbility;
 use App\Domain\Knowledge\Enums\ArticleKind;
 use App\Domain\Knowledge\Enums\IncidentPageType;
 use App\Domain\Knowledge\Models\IncidentAction;
@@ -68,25 +67,12 @@ beforeEach(function (): void {
     $this->hidden = mcpCanaryHidden($this->sides, $this->folder);
 
     $this->admin = Canary::admin();
-    $this->token = ApiFixtures::token($this->admin, mcpCanaryAbilities());
+    $this->token = ApiFixtures::mcpToken($this->admin);
 });
 
 afterEach(function (): void {
     CanaryRegistry::cleanup();
 });
-
-/**
- * The four MCP abilities, as the values of a token.
- *
- * @return list<string>
- */
-function mcpCanaryAbilities(): array
-{
-    return array_map(
-        static fn (ApiAbility $ability): string => $ability->value,
-        [ApiAbility::KnowledgeRead, ApiAbility::KnowledgeWrite, ApiAbility::CrmRead, ApiAbility::CrmWrite],
-    );
-}
 
 /**
  * Runs the callback as the system, so the partner scope never hides a row the seeding or the proof wants to see.
@@ -861,7 +847,7 @@ it('answers not found for every CRM write aimed at an archived row and changes n
 });
 
 it('holds no canary value in any error text of the run, the visible canaries and the ids it was called with included', function (): void {
-    // Every kind of refusal of the run: hidden reads, hidden writes, a missing ability and a malformed reference.
+    // Every kind of refusal of the run: hidden reads, hidden writes and a malformed reference.
     foreach ($this->hidden['ids'] as $id) {
         mcpCanaryCall('get_article', ['article_id' => $id]);
     }
@@ -873,7 +859,7 @@ it('holds no canary value in any error text of the run, the visible canaries and
         mcpCanaryCall('get_client', ['client' => 'not-a-uuid']);
         mcpCanaryCall('update_article', ['article_id' => $side['visible']['shared'], 'base_version' => 99, 'base_redaction_no' => 0, 'title' => 'Example changed title']);
         mcpCanaryCall('add_incident_row', ['hub_id' => $side['visible']['incident'], 'list' => 'causes', 'state' => 'hypothesis']);
-        mcpCanaryCall('add_task_comment', ['task' => $side['crm']['task_reference'], 'body' => 'Example comment'], ApiFixtures::token($this->admin, [ApiAbility::KnowledgeRead->value]));
+        mcpCanaryCall('add_task_comment', ['task' => $side['crm']['task_reference'].'9', 'body' => 'Example comment']);
     }
 
     $errors = array_values(array_filter(mcpCanaryLog(), static fn (array $entry): bool => $entry['error']));
@@ -893,9 +879,9 @@ it('holds no canary value in any error text of the run, the visible canaries and
     }
 });
 
-it('refuses every tool to a Partner token holding all four MCP abilities with 401 and leaks no canary', function (): void {
+it('refuses every tool to a Partner access token with 401 and leaks no canary', function (): void {
     $partner = Canary::partnerFor($this->clientA);
-    $token = ApiFixtures::token($partner, mcpCanaryAbilities());
+    $token = ApiFixtures::mcpToken($partner);
     $arguments = mcpCanaryArguments($this->sides['a']);
     $before = mcpCanarySnapshot();
 

@@ -16,24 +16,21 @@ use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
 
 /**
- * The header button of the API token screen that explains how an AI client connects to the MCP server.
+ * The header button of the API token screen and of the MCP connections screen that explains how an AI client connects
+ * to the MCP server through OAuth.
  *
  * The modal is informational: it has the close button only, no submit and no state to save. Every statement it shows
- * is backed by code: the endpoint and its ability gate (routes/ai.php), who may sign in and the named limiters
- * (App\Providers\ApiServiceProvider), which limiter a request consumes (App\Http\Middleware\ThrottleMcpCalls) and
- * what the server offers (App\Mcp\Servers\KokpitServer). The server address comes from the url helper at runtime,
- * so no host is ever stored in the repository.
+ * is backed by code: the endpoint, its guard and scope (routes/ai.php), who may approve and use a connection
+ * (App\Http\Middleware\EnsureActiveAdminApprovesMcp, App\Domain\Identity\Auth\ActiveAdminUserProvider), the token
+ * lifetimes (App\Providers\McpOAuthServiceProvider), the named limiters (App\Providers\ApiServiceProvider), which
+ * limiter a request consumes (App\Http\Middleware\ThrottleMcpCalls) and what the server offers
+ * (App\Mcp\Servers\KokpitServer). The server address comes from the url helper at runtime, so no host is ever stored
+ * in the repository. Neither snippet holds a secret: the client signs in by itself.
  */
 final class McpConnectionGuideAction
 {
     /** The name under which a client registers this server. */
     private const string CLIENT_NAME = 'kokpit';
-
-    /** What stands in the command where the Admin types the token; the guide never holds a real one. */
-    private const string PLACEHOLDER = 'VAS_TOKEN';
-
-    /** The environment variable the .mcp.json config reads the token from. */
-    private const string VARIABLE = 'KOKPIT_MCP_TOKEN';
 
     /**
      * The address of the MCP endpoint of this instance.
@@ -44,16 +41,15 @@ final class McpConnectionGuideAction
     }
 
     /**
-     * The command that registers the server in Claude Code, with a placeholder in place of the token.
+     * The command that registers the server in Claude Code; the sign-in follows inside Claude Code.
      */
     public static function cliSnippet(): string
     {
-        return 'claude mcp add --transport http '.self::CLIENT_NAME.' '.self::url()
-            .' --header "Authorization: Bearer '.self::PLACEHOLDER.'"';
+        return 'claude mcp add --transport http '.self::CLIENT_NAME.' '.self::url();
     }
 
     /**
-     * The content of a .mcp.json file; the token comes from an environment variable, so the file holds none.
+     * The content of a .mcp.json file: the address only.
      */
     public static function jsonSnippet(): string
     {
@@ -62,7 +58,6 @@ final class McpConnectionGuideAction
                 self::CLIENT_NAME => [
                     'type' => 'http',
                     'url' => self::url(),
-                    'headers' => ['Authorization' => 'Bearer ${'.self::VARIABLE.'}'],
                 ],
             ],
         ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
@@ -109,7 +104,7 @@ final class McpConnectionGuideAction
     }
 
     /**
-     * Who may connect: the bearer header, the active Admin, the abilities of the endpoint and the tool filtering.
+     * The OAuth sign-in, who may approve it, what a connection may use, how long it lasts and how it ends.
      */
     private static function accessSection(): Section
     {
@@ -123,9 +118,14 @@ final class McpConnectionGuideAction
 
         return Section::make(__('kokpit.api_tokens.mcp_guide.access.heading'))
             ->schema([
-                Text::make(__('kokpit.api_tokens.mcp_guide.access.bearer')),
+                Text::make(__('kokpit.api_tokens.mcp_guide.access.oauth')),
                 Text::make(__('kokpit.api_tokens.mcp_guide.access.who')),
                 ...$abilities,
+                Text::make(static fn (): string => __('kokpit.api_tokens.mcp_guide.access.lifetime', [
+                    'minutes' => (int) config('kokpit.mcp.oauth.access_token_minutes'),
+                    'days' => (int) config('kokpit.mcp.oauth.refresh_token_days'),
+                ])),
+                Text::make(__('kokpit.api_tokens.mcp_guide.access.revoke')),
                 Text::make(__('kokpit.api_tokens.mcp_guide.access.tools'))
                     ->color('gray'),
             ]);
@@ -140,7 +140,7 @@ final class McpConnectionGuideAction
     {
         return Section::make(__('kokpit.api_tokens.mcp_guide.cli.heading'))
             ->schema([
-                Text::make(__('kokpit.api_tokens.mcp_guide.cli.help', ['placeholder' => self::PLACEHOLDER]))
+                Text::make(__('kokpit.api_tokens.mcp_guide.cli.help'))
                     ->color('gray'),
                 Textarea::make('mcp_cli')
                     ->label(__('kokpit.api_tokens.mcp_guide.cli.label'))
@@ -164,7 +164,7 @@ final class McpConnectionGuideAction
     {
         return Section::make(__('kokpit.api_tokens.mcp_guide.json.heading'))
             ->schema([
-                Text::make(__('kokpit.api_tokens.mcp_guide.json.help', ['variable' => self::VARIABLE]))
+                Text::make(__('kokpit.api_tokens.mcp_guide.json.help'))
                     ->color('gray'),
                 Textarea::make('mcp_json')
                     ->label(__('kokpit.api_tokens.mcp_guide.json.label'))

@@ -22,7 +22,6 @@ use Tests\Support\ApiFixtures;
 use Tests\Support\Canary;
 use Tests\Support\ClickHandlerHtml;
 use Tests\Support\FinanceApiFixtures;
-use Tests\Support\McpHttp;
 
 /*
  * The Admin-only API token screen (AP-01, AP-05; D-01 to D-04): list, create with
@@ -127,17 +126,13 @@ it('creates a finance token through the screen that reads a transaction and is r
     $this->withToken($plain)->getJson('/api/v1/time-entries')->assertForbidden();
 });
 
-it('offers all nine abilities with their Czech labels and descriptions in the create modal', function (): void {
+it('offers exactly the five REST abilities with their Czech labels and descriptions in the create modal', function (): void {
     $labels = [
         'Čtení času',
         'Zápis času',
         'Čtení financí',
         'Zápis financí',
         'Čtení kontaktů',
-        'Čtení znalostí',
-        'Zápis znalostí',
-        'Čtení klientů, projektů a úkolů',
-        'Zápis úkolů',
     ];
     $descriptions = [
         'time:read' => 'Seznam a detail časových záznamů a vyhledávání klientů, projektů a úkolů.',
@@ -145,10 +140,6 @@ it('offers all nine abilities with their Czech labels and descriptions in the cr
         'finance:read' => 'Seznam a detail příjmů a výdajů a kategorií transakcí.',
         'finance:write' => 'Vytváření, úprava a mazání transakcí, také hromadně.',
         'contacts:read' => 'Kontakty klientů, kteří mají v daný den narozeniny, se všemi jejich údaji.',
-        'knowledge:read' => 'Vyhledávání a čtení článků znalostí přes MCP, bez citlivých a archivovaných článků.',
-        'knowledge:write' => 'Vytváření a úprava článků, incidentů, retrospektiv a štítků znalostí přes MCP, bez sdílení s klientem a bez obrázků.',
-        'crm:read' => 'Seznam a detail klientů, projektů a úkolů přes MCP se stejnými údaji jako vyhledávání v API.',
-        'crm:write' => 'Vytváření a úprava úkolů a interní komentáře k úkolům přes MCP.',
     ];
 
     Livewire::test(ListApiTokens::class)
@@ -162,30 +153,17 @@ it('offers all nine abilities with their Czech labels and descriptions in the cr
         });
 });
 
-it('creates a token with the MCP abilities through the screen that lists get_article on /mcp', function (): void {
+it('refuses an MCP ability forged into the create form and creates nothing', function (): void {
     $page = Livewire::test(ListApiTokens::class)
-        ->callAction('createToken', screenCreateData($this, [
-            'name' => 'Example MCP client',
-            'abilities' => ['knowledge:read', 'crm:read'],
-            'expiry' => 'none',
-        ]))
-        ->assertHasNoFormErrors()
-        ->assertActionMounted('showToken');
+        ->callAction('createToken', screenCreateData($this, ['abilities' => ['time:read', 'knowledge:read']]));
 
-    $plain = (string) $page->get('plainToken');
-    $row = PersonalAccessToken::query()->sole();
+    $keys = array_filter($page->errors()->keys(), static fn (string $key): bool => str_starts_with($key, 'mountedActions.0.data.abilities'));
 
-    expect($row->abilities)->toBe(['knowledge:read', 'crm:read'])
-        ->and(str_starts_with($plain, $row->getKey().'|'))->toBeTrue();
-
-    $response = McpHttp::list($plain);
-
-    $response->assertOk();
-
-    expect(McpHttp::toolNames($response))->toContain('get_article');
+    expect($keys)->not->toBeEmpty()
+        ->and(PersonalAccessToken::query()->count())->toBe(0);
 });
 
-it('shows the Czech labels of the MCP abilities in the abilities column of the token list', function (): void {
+it('still shows the Czech labels of the MCP abilities of a token created before the OAuth sign-in', function (): void {
     $this->admin->createToken('Example MCP tool', ['knowledge:read', 'knowledge:write', 'crm:read', 'crm:write']);
 
     Livewire::test(ListApiTokens::class)

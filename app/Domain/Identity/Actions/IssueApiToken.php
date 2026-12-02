@@ -7,7 +7,6 @@ namespace App\Domain\Identity\Actions;
 use App\Domain\Identity\ApiAbility;
 use App\Domain\Identity\ApiTokenExpiry;
 use App\Domain\Identity\Models\User;
-use App\Domain\Identity\RoleName;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -16,10 +15,10 @@ use Laravel\Sanctum\NewAccessToken;
 /**
  * Issues an API token to the Admin who asks for it (AP-01, D-01, D-02).
  *
- * Only an active Admin may issue one. The abilities come from the ApiAbility enum only,
- * so a forged value such as `*` can never reach a token. The plain text of the returned
- * token exists only in the return value; the database holds its hash, and the activity
- * row (U-12) holds the name and the abilities and nothing else.
+ * Only an active Admin may issue one. The abilities come from the REST cases of the ApiAbility
+ * enum only, so a forged value such as `*` or an MCP tool area can never reach a token. The
+ * plain text of the returned token exists only in the return value; the database holds its
+ * hash, and the activity row (U-12) holds the name and the abilities and nothing else.
  */
 final class IssueApiToken
 {
@@ -34,7 +33,7 @@ final class IssueApiToken
      */
     public function handle(User $actor, string $name, array $abilities, ApiTokenExpiry $expiry): NewAccessToken
     {
-        if ($actor->deactivated_at !== null || ! $actor->hasRole(RoleName::Admin->value)) {
+        if (! $actor->isActiveAdmin()) {
             throw new AuthorizationException;
         }
 
@@ -52,6 +51,12 @@ final class IssueApiToken
 
         if ($values === []) {
             throw ValidationException::withMessages(['abilities' => __('kokpit.api_tokens.errors.abilities_required')]);
+        }
+
+        $rest = array_map(static fn (ApiAbility $ability): string => $ability->value, ApiAbility::rest());
+
+        if (array_diff($values, $rest) !== []) {
+            throw ValidationException::withMessages(['abilities' => __('kokpit.api_tokens.errors.ability_not_rest')]);
         }
 
         return DB::transaction(static function () use ($actor, $name, $values, $expiry): NewAccessToken {

@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Domain\Identity\ApiAbility;
 use App\Domain\Identity\Models\User;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Knowledge\Support\MarkdownNormaliser;
@@ -23,16 +22,15 @@ use Tests\Support\McpHttp;
  */
 
 /**
- * A token of a fresh Admin with knowledge:read and knowledge:write by default.
+ * A fresh Admin and the access token of a connection the Admin approved.
  *
- * @param  list<ApiAbility>  $abilities
  * @return array{0: User, 1: string}
  */
-function knowledgeTagToolsToken(array $abilities = [ApiAbility::KnowledgeRead, ApiAbility::KnowledgeWrite]): array
+function knowledgeTagToolsToken(): array
 {
     $admin = ApiFixtures::admin();
 
-    return [$admin, ApiFixtures::token($admin, array_map(static fn (ApiAbility $ability): string => $ability->value, $abilities))];
+    return [$admin, ApiFixtures::mcpToken($admin)];
 }
 
 /**
@@ -207,20 +205,16 @@ it('changes only the tags without a new version and without touching the edit ti
         ->and(knowledgeTagToolsStored($id)->version_no)->toBe(1);
 });
 
-it('changes the tags of an incident hub and hides create_tag from a knowledge:read-only token', function (): void {
+it('changes the tags of an incident hub through the same connection that lists create_tag', function (): void {
     [, $token] = knowledgeTagToolsToken();
-    [, $readToken] = knowledgeTagToolsToken([ApiAbility::KnowledgeRead]);
     $hub = KnowledgeFixtures::incident(['body_md' => knowledgeTagToolsBody('Popis ukázkového incidentu.')]);
     $id = (string) $hub->getKey();
 
     $response = McpHttp::call($token, 'update_article', ['article_id' => $id, 'base_version' => 1, 'base_redaction_no' => 0, 'tags' => ['výpadek']]);
-    $call = McpHttp::call($readToken, 'create_tag', ['name' => 'Ukázka']);
 
     expect(McpHttp::isError($response))->toBeFalse()
         ->and(knowledgeTagToolsArticleTags($id))->toBe(['výpadek'])
         ->and(McpHttp::toolNames(McpHttp::list($token)))->toContain('create_tag')
-        ->and(McpHttp::toolNames(McpHttp::list($readToken)))->not->toContain('create_tag')
-        ->and(McpHttp::isError($call))->toBeTrue()
         ->and(knowledgeTagToolsTypeNames('knowledge'))->toBe(['výpadek']);
 });
 
