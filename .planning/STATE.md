@@ -6,10 +6,10 @@ current_phase: 24
 current_phase_name: Knowledge Center MCP Server
 status: executing
 stopped_at: Phase 24 context gathered
-last_updated: "2026-12-02T20:52:03.582Z"
+last_updated: "2026-12-02T21:05:54.129Z"
 last_activity: 2026-12-02
 last_activity_desc: Phase 24 execution resumed (wave continue)
-state_head: 1f56043cf1a9d4e31bbaa05a6ba63c00857908c1
+state_head: 59599fee8e622c22b5e88f07e9d85886c229412e
 progress:
   total_phases: 7
   completed_phases: 5
@@ -959,6 +959,7 @@ Housekeeping: `.planning/codebase/` was committed before hygiene tooling and is 
 | 13 | Correct the stale PartnerMatrix reason for the get_task MCP tool | 2026-12-02 | 121e46e3 | — |
 | 261202-sgz | Add MCP connection setup guide modal on the API Tokens page | 2026-12-02 | 32d493af | [261202-sgz-add-mcp-connection-setup-guide-modal-on-](./quick/261202-sgz-add-mcp-connection-setup-guide-modal-on-/) |
 | 15 | Show the one-time API token in a monospace font | 2026-12-02 | 1f56043c | — |
+| 16 | Show article and task markdown export fields in a monospace font | 2026-12-02 | 59599fee | — |
 
 ### Roadmap Evolution
 
