@@ -53,6 +53,11 @@ Out of this phase: writing clients, projects or tasks over MCP, a REST API for k
 - **D-23:** Results **reuse the REST lookup resources and fields** of `/api/v1` (`ClientController`, `ProjectController`, `TaskController` and their resources), with no new projection, so the two surfaces cannot diverge. Any field the REST lookups hide (rates, prices, finance, contacts as personal data) stays hidden over MCP; the planner must confirm this field by field. Admin only, Partner token refused 401 (D-03), and the new routes and tools are declared in the Partner matrix.
 - **D-24:** The read tools return the same **Czech not-found message** for unknown and malformed references as the REST lookups (D-20).
 
+### Tags
+- **D-25:** MCP offers a write tool **`create_tag`** for **knowledge tags only** (`TagType::Knowledge`; client tags are never listed, created or attached). The name is unique ignoring case and diacritics, so a duplicate request returns the existing tag instead of a second one. It sits behind `knowledge:write`. **No rename and no delete** over MCP (and none exist in the panel, Phase 19 D-04).
+- **D-26:** Tags are **attached and detached through create and update of the article** (`SaveArticle`), for every kind (general article, incident hub, sub-page, retrospective), sharing the one tag list. The save writes the version and the activity log as in the panel; the log holds metadata only, never tag names beyond what the panel logs. A tag change that is the only change follows the panel's rule for whether it creates a version (planner to confirm in Phase 19).
+- **D-27:** `list_folders_and_tags` returns the folder tree and the knowledge tags **with a count of articles**, counted only over articles the viewer may see (sensitive and archived are not counted), so a client can find an existing tag before creating one and the count reveals nothing about hidden articles.
+
 ### Claude's Discretion
 - MCP implementation package versus hand-written JSON-RPC (for example the first-party `laravel/mcp`), subject to AGPL compatibility and the Laravel version; research to decide.
 - Exact tool names, argument names, JSON schemas and the structure of tool results.
@@ -129,6 +134,7 @@ External: the MCP specification (Streamable HTTP transport, tool definitions) â€
 - Reading version history, archive and restore, delete and image upload or download over MCP.
 - Override of an ambiguous secret-guard finding over MCP.
 - Logging of reads in the activity log.
+- Renaming and deleting tags over MCP (no such function in the panel either).
 - Writing clients, projects or tasks over MCP (task create and update, timer); would be its own phase.
 
 </deferred>

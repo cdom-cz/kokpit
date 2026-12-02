@@ -67,6 +67,13 @@
 
 ---
 
+## Tags (added mid-discussion)
+
+**User's request:** MCP must also manage tags within knowledge and incidents.
+**User's choice:** list existing tags (with article counts), create a tag, attach and detach on an article; one shared knowledge tag list for all kinds. Rename and delete not chosen.
+
+---
+
 ## Claude's Discretion
 
 MCP package choice, tool and argument names, pagination mechanics, body ceiling value, idempotency key transport, incident row input shape.
