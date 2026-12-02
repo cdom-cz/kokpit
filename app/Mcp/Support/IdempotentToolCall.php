@@ -16,16 +16,28 @@ use Laravel\Sanctum\PersonalAccessToken;
 use Throwable;
 
 /**
- * The idempotency key of an MCP create tool (Phase 24, MCP-03, D-12, PD-24-7): the same store and the same semantics as
- * the Idempotency-Key header of the REST API ({@see EnsureIdempotency}), with the key carried as a
- * tool argument, because a tool call has no header the AI client controls.
+ * The idempotency key of an MCP create tool (Phase 24, MCP-03, D-12, D-31, PD-24-7): the same store and the same semantics
+ * as the Idempotency-Key header of the REST API ({@see EnsureIdempotency}), with the key carried as a tool argument,
+ * because a tool call has no header the AI client controls.
  *
  * The key belongs to the access token that sent it, so a result is never replayed to another token. The request hash is
  * taken over the tool name and the validated arguments (keys sorted, the key itself left out): the same key with other
- * arguments is refused. A key whose first call is still running is refused too. Only a call that succeeded is stored; a
- * call that throws (a refusal of the secret guard, a validation error, a failed write) releases the key, so the corrected
- * call with the same key runs as a first call (research Pitfall 5). A failure after the work succeeded, while the result is
- * being stored, does not release the key: the work was done, and a retry must not do it twice.
+ * arguments is refused. A key whose first call is still running is refused too.
+ *
+ * What is guaranteed: for a call with a key and a personal access token, the claim is taken in its own statement, and the
+ * database writes of the work and the stored result commit together or not at all. A retry with the same key and the same
+ * arguments therefore gets the stored result or, when nothing was committed, runs the work as a first call. That holds
+ * whether the earlier call threw anywhere in the work (a refusal of the secret guard, a validation error, a failed write,
+ * a failure after the Action committed its own inner transaction), died before the commit (its claim is taken over after
+ * `kokpit.api.idempotency_stale_lock_seconds`), or was slower than that and was taken over (it cannot store its result, so
+ * it rolls back and answers the in-progress refusal). A completed key is never released; a failing release is reported and
+ * never replaces the original error.
+ *
+ * What is not covered: effects of the work outside the database that happen before the commit (the six create tools reach
+ * none: no file, mail or network call; the task notifications are queued after the commit, so a rolled-back call sends
+ * none); a call without a key; a call without a personal access token, which has nothing to bind the key to (only reachable
+ * in tests that sign in through `Sanctum::actingAs`); and the REST middleware, which is unchanged and keeps its own crash
+ * window.
  */
 final class IdempotentToolCall
 {
