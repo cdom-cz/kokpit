@@ -367,6 +367,50 @@ final class PartnerMatrix
     }
 
     /**
+     * Every tool of the MCP server, keyed by its MCP name, with the one ability a token needs to see and call it and
+     * whether it writes (Phase 24, D-03, D-22, D-23, PD-24-14, PD-24-20). The tools sit behind the one endpoint of
+     * mcpEndpoint(), so each is Admin-only like the endpoint: a Partner token never reaches the server. The audit
+     * tests/Audit/McpAccessTest.php compares this list with the tools the server registers, in both directions, and
+     * with the ability and the write flag of each tool class.
+     *
+     * @return array<string, array{ability: string, write: bool, admin: bool, partner: bool, reason: string}>
+     */
+    public static function mcpTools(): array
+    {
+        return [
+            // ability knowledge:read
+            'get_article' => ['ability' => 'knowledge:read', 'write' => false, 'admin' => true, 'partner' => false, 'reason' => 'Reads one visible article as Markdown; sensitive and archived articles are not found.'],
+            'search_knowledge' => ['ability' => 'knowledge:read', 'write' => false, 'admin' => true, 'partner' => false, 'reason' => 'Full-text search over the visible knowledge.'],
+            'list_recent' => ['ability' => 'knowledge:read', 'write' => false, 'admin' => true, 'partner' => false, 'reason' => 'Recently edited visible knowledge.'],
+            'list_folders_and_tags' => ['ability' => 'knowledge:read', 'write' => false, 'admin' => true, 'partner' => false, 'reason' => 'Folders and tags with counts of visible articles.'],
+
+            // ability knowledge:write
+            'create_article' => ['ability' => 'knowledge:write', 'write' => true, 'admin' => true, 'partner' => false, 'reason' => 'Creates a general article through the one save path.'],
+            'update_article' => ['ability' => 'knowledge:write', 'write' => true, 'admin' => true, 'partner' => false, 'reason' => 'Changes a visible article through the one save path.'],
+            'create_tag' => ['ability' => 'knowledge:write', 'write' => true, 'admin' => true, 'partner' => false, 'reason' => 'Creates a knowledge tag or returns the existing one.'],
+            'create_incident' => ['ability' => 'knowledge:write', 'write' => true, 'admin' => true, 'partner' => false, 'reason' => 'Creates an incident hub with its rows.'],
+            'add_incident_row' => ['ability' => 'knowledge:write', 'write' => true, 'admin' => true, 'partner' => false, 'reason' => 'Adds a row to a visible incident hub.'],
+            'update_incident_row' => ['ability' => 'knowledge:write', 'write' => true, 'admin' => true, 'partner' => false, 'reason' => 'Changes a row of a visible incident hub.'],
+            'remove_incident_row' => ['ability' => 'knowledge:write', 'write' => true, 'admin' => true, 'partner' => false, 'reason' => 'Removes a row of a visible incident hub for good.'],
+            'add_incident_page' => ['ability' => 'knowledge:write', 'write' => true, 'admin' => true, 'partner' => false, 'reason' => 'Adds a typed sub-page to a visible incident hub.'],
+            'open_retrospective' => ['ability' => 'knowledge:write', 'write' => true, 'admin' => true, 'partner' => false, 'reason' => 'Opens the retrospective of a selectable project.'],
+
+            // ability crm:read
+            'list_clients' => ['ability' => 'crm:read', 'write' => false, 'admin' => true, 'partner' => false, 'reason' => 'Lookup of clients by id and name only.'],
+            'get_client' => ['ability' => 'crm:read', 'write' => false, 'admin' => true, 'partner' => false, 'reason' => 'Lookup of one client by id and name only.'],
+            'list_projects' => ['ability' => 'crm:read', 'write' => false, 'admin' => true, 'partner' => false, 'reason' => 'Lookup of projects without rates or prices.'],
+            'get_project' => ['ability' => 'crm:read', 'write' => false, 'admin' => true, 'partner' => false, 'reason' => 'Lookup of one project without rates or prices.'],
+            'list_tasks' => ['ability' => 'crm:read', 'write' => false, 'admin' => true, 'partner' => false, 'reason' => 'Lookup of tasks without descriptions, dates or people.'],
+            'get_task' => ['ability' => 'crm:read', 'write' => false, 'admin' => true, 'partner' => false, 'reason' => 'Lookup of one task without descriptions, dates or people.'],
+
+            // ability crm:write
+            'create_task' => ['ability' => 'crm:write', 'write' => true, 'admin' => true, 'partner' => false, 'reason' => 'Creates a task through the action of the panel.'],
+            'update_task' => ['ability' => 'crm:write', 'write' => true, 'admin' => true, 'partner' => false, 'reason' => 'Changes only the given fields of a task.'],
+            'add_task_comment' => ['ability' => 'crm:write', 'write' => true, 'admin' => true, 'partner' => false, 'reason' => 'Adds an internal comment that no client sees.'],
+        ];
+    }
+
+    /**
      * Every plain Livewire component under app/Livewire. They sit outside the panel registry, so each refuses a
      * Partner on its own.
      *
@@ -870,6 +914,7 @@ final class PartnerMatrix
         return [
             ...$problems,
             ...self::mcpEndpointProblems(self::mcpEndpoint()),
+            ...self::mcpToolProblems(self::mcpTools()),
             ...self::rowProblems('Horizon', self::horizon(), ['dashboard', 'prefix', 'admin', 'partner', 'reason']),
             ...self::abilityProblems(),
             ...self::fieldProblems(),
@@ -890,6 +935,39 @@ final class PartnerMatrix
 
         if (($row['admin'] ?? null) !== true || ($row['partner'] ?? null) !== false) {
             $problems[] = 'MCP endpoint must declare admin true and partner false';
+        }
+
+        return $problems;
+    }
+
+    /**
+     * What is wrong with the declaration of the MCP tools; empty when it is fine. Every row needs its keys, a reason,
+     * a boolean write flag, one of the abilities of the endpoint gate and the Admin-only answers (admin true, partner
+     * false). Pure over the given rows, so a planted row can be checked.
+     *
+     * @param  array<string, array<string, mixed>>  $rows
+     * @return list<string>
+     */
+    public static function mcpToolProblems(array $rows): array
+    {
+        $problems = [];
+
+        foreach ($rows as $tool => $row) {
+            $label = "MCP tool {$tool}";
+
+            $problems = [...$problems, ...self::rowProblems($label, $row, ['ability', 'write', 'admin', 'partner', 'reason'])];
+
+            if (array_key_exists('write', $row) && ! is_bool($row['write'])) {
+                $problems[] = "{$label} must declare write as a boolean";
+            }
+
+            if (array_key_exists('ability', $row) && ! in_array($row['ability'], self::mcpEndpoint()['abilities'], true)) {
+                $problems[] = "{$label} names an ability the endpoint does not gate";
+            }
+
+            if (($row['admin'] ?? null) !== true || ($row['partner'] ?? null) !== false) {
+                $problems[] = "{$label} must declare admin true and partner false";
+            }
         }
 
         return $problems;
