@@ -647,10 +647,11 @@ it('answers the resources and prompts methods with a JSON-RPC error and no resul
     $response = mcpAccessRpc(mcpAccessToken(mcpAccessAbilities()), $method);
     $message = McpHttp::message($response);
 
+    // None of these methods names a tool, a prompt or a resource, so no header of the request can be what refuses it.
     expect(McpHttp::isError($response))->toBeTrue()
-        ->and($message)->toHaveKey('error')
+        ->and($message['error']['code'] ?? null)->toBe(-32601)
         ->and($message)->not->toHaveKey('result');
-})->with(['resources/list', 'resources/read', 'resources/templates/list', 'prompts/list', 'prompts/get', 'completion/complete']);
+})->with(['resources/list', 'resources/templates/list', 'prompts/list', 'completion/complete']);
 
 it('describes every tool and every parameter in English printable ASCII', function (): void {
     $tools = McpHttp::message(McpHttp::list(mcpAccessToken(mcpAccessAbilities())))['result']['tools'] ?? [];
