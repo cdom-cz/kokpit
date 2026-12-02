@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Support;
 
+use App\Domain\Identity\ApiAbility;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Textarea;
 use Filament\Infolists\Components\TextEntry;
@@ -90,8 +91,10 @@ final class McpConnectionGuideAction
             ])
             ->schema([
                 self::serverSection(),
+                self::accessSection(),
                 self::cliSection(),
                 self::jsonSection(),
+                self::limitsSection(),
             ]);
     }
 
@@ -107,6 +110,29 @@ final class McpConnectionGuideAction
                     ->copyMessage(__('kokpit.api_tokens.mcp_guide.server.copied'))
                     ->extraAttributes(['style' => 'overflow-wrap: anywhere;']),
                 Text::make(__('kokpit.api_tokens.mcp_guide.server.transport'))
+                    ->color('gray'),
+            ]);
+    }
+
+    /**
+     * Who may connect: the bearer header, the active Admin, the abilities of the endpoint and the tool filtering.
+     */
+    private static function accessSection(): Section
+    {
+        $abilities = array_map(static function (ApiAbility $ability): TextEntry {
+            $key = str_replace(':', '_', $ability->value);
+
+            return TextEntry::make('mcp_ability_'.$key)
+                ->label($ability->getLabel())
+                ->state(static fn (): string => __('kokpit.api_tokens.ability_descriptions.'.$key));
+        }, ApiAbility::mcp());
+
+        return Section::make(__('kokpit.api_tokens.mcp_guide.access.heading'))
+            ->schema([
+                Text::make(__('kokpit.api_tokens.mcp_guide.access.bearer')),
+                Text::make(__('kokpit.api_tokens.mcp_guide.access.who')),
+                ...$abilities,
+                Text::make(__('kokpit.api_tokens.mcp_guide.access.tools'))
                     ->color('gray'),
             ]);
     }
@@ -161,6 +187,29 @@ final class McpConnectionGuideAction
                 Actions::make([
                     CopyToClipboardAction::make('copyMcpJson', __('kokpit.api_tokens.mcp_guide.json.copy'), __('kokpit.api_tokens.mcp_guide.json.copied'), 'gray'),
                 ]),
+            ]);
+    }
+
+    /**
+     * The limits and the error answers. The numbers are read at render time from the keys the api-read and api-write
+     * limiters use.
+     */
+    private static function limitsSection(): Section
+    {
+        return Section::make(__('kokpit.api_tokens.mcp_guide.limits.heading'))
+            ->schema([
+                Text::make(static fn (): string => __('kokpit.api_tokens.mcp_guide.limits.body', [
+                    'read' => (int) config('kokpit.api.rate_limit.read'),
+                    'write' => (int) config('kokpit.api.rate_limit.write'),
+                ])),
+                Text::make(__('kokpit.api_tokens.mcp_guide.limits.unauthorized'))
+                    ->color('gray'),
+                Text::make(__('kokpit.api_tokens.mcp_guide.limits.forbidden'))
+                    ->color('gray'),
+                Text::make(__('kokpit.api_tokens.mcp_guide.limits.rate_limited'))
+                    ->color('gray'),
+                Text::make(__('kokpit.api_tokens.mcp_guide.limits.tools'))
+                    ->color('gray'),
             ]);
     }
 }

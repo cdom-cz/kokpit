@@ -211,6 +211,20 @@ return [
                 'copy' => 'Zkopírovat konfiguraci',
                 'copied' => 'Konfigurace byla zkopírována',
             ],
+            'access' => [
+                'heading' => 'Přihlášení a oprávnění',
+                'bearer' => 'Klient posílá API token v hlavičce Authorization jako Bearer token. Přihlášení přes OAuth server nenabízí, klient proto musí umět poslat vlastní hlavičku.',
+                'who' => 'Připojit se lze jen tokenem aktivního administrátora, který má alespoň jedno z těchto oprávnění. Token vytvoříte tlačítkem Nový API token.',
+                'tools' => 'Klient uvidí a smí volat jen nástroje oprávnění, která token má. Citlivé a archivované články znalostí přes MCP dostupné nejsou.',
+            ],
+            'limits' => [
+                'heading' => 'Limity a chyby',
+                'body' => 'Volání zapisovacích nástrojů: nejvýše :write za minutu. Ostatní požadavky: nejvýše :read za minutu. Limity platí pro každý token zvlášť; používá-li token i REST API, počítají se do stejných limitů.',
+                'unauthorized' => '401: token chybí, je neplatný, vypršel nebo byl zneplatněn, případně nepatří aktivnímu administrátorovi.',
+                'forbidden' => '403: token nemá žádné z oprávnění pro MCP.',
+                'rate_limited' => '429: limit je vyčerpaný; hlavička Retry-After uvádí, za kolik sekund to lze zkusit znovu.',
+                'tools' => 'Chyby jednotlivých nástrojů vrací server česky v odpovědi nástroje.',
+            ],
         ],
         'revoke' => [
             'heading' => 'Zneplatnit token?',

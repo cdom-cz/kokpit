@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Domain\Identity\ApiAbility;
 use App\Filament\Resources\ApiTokenResource\Pages\ListApiTokens;
 use App\Filament\Support\McpConnectionGuideAction;
 use Dom\HTMLDocument;
@@ -11,6 +12,7 @@ use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\URL;
 use Livewire\Livewire;
+use Tests\Support\ApiFixtures;
 use Tests\Support\Canary;
 use Tests\Support\ClickHandlerHtml;
 
@@ -213,4 +215,108 @@ it('never shows the secret of an existing token', function (): void {
     $page = Livewire::test(ListApiTokens::class)->mountAction('mcpGuide');
 
     expect($page->getMountedActionModalHtml())->not->toContain($secret);
+});
+
+/*
+ * The facts of the modal: who may connect, with which abilities, the limits and the error answers.
+ */
+
+/**
+ * The abilities the ability gate of the registered POST /mcp route names, sorted.
+ *
+ * @return list<string>
+ */
+function mcpGuideRouteAbilities(): array
+{
+    $route = collect(Route::getRoutes()->getRoutes())
+        ->sole(static fn ($route): bool => $route->uri() === 'mcp' && in_array('POST', $route->methods(), true));
+
+    $gates = array_values(array_filter(
+        $route->gatherMiddleware(),
+        static fn ($middleware): bool => is_string($middleware) && str_starts_with($middleware, 'ability:'),
+    ));
+
+    expect($gates)->toHaveCount(1);
+
+    $abilities = explode(',', substr($gates[0], strlen('ability:')));
+    sort($abilities);
+
+    return $abilities;
+}
+
+it('names the four MCP abilities in declaration order', function (): void {
+    expect(ApiAbility::mcp())->toBe([
+        ApiAbility::KnowledgeRead,
+        ApiAbility::KnowledgeWrite,
+        ApiAbility::CrmRead,
+        ApiAbility::CrmWrite,
+    ]);
+});
+
+it('keeps the MCP abilities equal to the ability gate of the endpoint', function (): void {
+    $values = array_map(static fn (ApiAbility $ability): string => $ability->value, ApiAbility::mcp());
+    sort($values);
+
+    expect($values)->toBe(mcpGuideRouteAbilities());
+});
+
+it('lists each MCP ability with its label and description and no other ability', function (): void {
+    $expected = [];
+
+    foreach (ApiAbility::mcp() as $ability) {
+        $expected[] = $ability->getLabel();
+        $expected[] = __('kokpit.api_tokens.ability_descriptions.'.str_replace(':', '_', $ability->value));
+    }
+
+    expect($expected)->toContain('Čtení znalostí', 'Zápis znalostí', 'Čtení klientů, projektů a úkolů', 'Zápis úkolů');
+
+    Livewire::test(ListApiTokens::class)
+        ->mountAction('mcpGuide')
+        ->assertMountedActionModalSee($expected)
+        ->assertMountedActionModalDontSee(['Čtení času', 'Zápis času', 'Čtení financí', 'Zápis financí', 'Čtení kontaktů']);
+});
+
+it('states how a client signs in and what it gets', function (): void {
+    Livewire::test(ListApiTokens::class)
+        ->mountAction('mcpGuide')
+        ->assertMountedActionModalSee([
+            'Klient posílá API token v hlavičce Authorization jako Bearer token. Přihlášení přes OAuth server nenabízí, klient proto musí umět poslat vlastní hlavičku.',
+            'Připojit se lze jen tokenem aktivního administrátora, který má alespoň jedno z těchto oprávnění. Token vytvoříte tlačítkem Nový API token.',
+            'Klient uvidí a smí volat jen nástroje oprávnění, která token má. Citlivé a archivované články znalostí přes MCP dostupné nejsou.',
+        ]);
+});
+
+it('states the limits the instance is configured with', function (): void {
+    config()->set('kokpit.api.rate_limit.read', 117);
+    config()->set('kokpit.api.rate_limit.write', 59);
+
+    $limits = __('kokpit.api_tokens.mcp_guide.limits.body', ['read' => 117, 'write' => 59]);
+
+    expect($limits)->toContain('117', '59');
+
+    Livewire::test(ListApiTokens::class)
+        ->mountAction('mcpGuide')
+        ->assertMountedActionModalSee($limits);
+});
+
+it('states the error answers of the endpoint', function (): void {
+    Livewire::test(ListApiTokens::class)
+        ->mountAction('mcpGuide')
+        ->assertMountedActionModalSee([
+            '401: token chybí, je neplatný, vypršel nebo byl zneplatněn, případně nepatří aktivnímu administrátorovi.',
+            '403: token nemá žádné z oprávnění pro MCP.',
+            '429: limit je vyčerpaný; hlavička Retry-After uvádí, za kolik sekund to lze zkusit znovu.',
+            'Chyby jednotlivých nástrojů vrací server česky v odpovědi nástroje.',
+        ]);
+});
+
+it('refuses to open the guide for a Partner', function (): void {
+    $partner = Canary::partnerFor(ApiFixtures::client()->id);
+
+    // The page was mounted while the Admin was signed in; the guide is asked for as a Partner.
+    $this->actingAs($this->admin);
+    $page = Livewire::test(ListApiTokens::class);
+    $this->actingAs($partner);
+
+    $page->call('mountAction', 'mcpGuide')->assertForbidden();
 });
