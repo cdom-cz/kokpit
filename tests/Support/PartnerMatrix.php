@@ -401,7 +401,7 @@ final class PartnerMatrix
             'list_projects' => ['ability' => 'crm:read', 'write' => false, 'admin' => true, 'partner' => false, 'reason' => 'Lookup of projects without rates or prices.'],
             'get_project' => ['ability' => 'crm:read', 'write' => false, 'admin' => true, 'partner' => false, 'reason' => 'Lookup of one project without rates or prices.'],
             'list_tasks' => ['ability' => 'crm:read', 'write' => false, 'admin' => true, 'partner' => false, 'reason' => 'Lookup of tasks without descriptions, dates or people.'],
-            'get_task' => ['ability' => 'crm:read', 'write' => false, 'admin' => true, 'partner' => false, 'reason' => 'Lookup of one task without descriptions, dates or people.'],
+            'get_task' => ['ability' => 'crm:read', 'write' => false, 'admin' => true, 'partner' => false, 'reason' => 'Lookup of one task with its description, without dates, people or prices.'],
 
             // ability crm:write
             'create_task' => ['ability' => 'crm:write', 'write' => true, 'admin' => true, 'partner' => false, 'reason' => 'Creates a task through the action of the panel.'],
