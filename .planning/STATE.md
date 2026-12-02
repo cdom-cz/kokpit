@@ -5,17 +5,17 @@ milestone_name: Knowledge Center
 current_phase: 23
 current_phase_name: Client Sharing and AI Export
 status: verifying
-stopped_at: Phase 22 complete, ready to verify Phase 23
-last_updated: "2026-12-01T20:36:16.089Z"
+stopped_at: Phase 24 context gathered
+last_updated: "2026-12-02T04:16:56.938Z"
 last_activity: 2026-12-01
 last_activity_desc: Phase 22 complete, transitioned to Phase 23
-state_head: d73457b73f5e6f68256da75f7871031d1d3a7171
+state_head: dc0d41cc90ca5d41656268e0961620a021423123
 progress:
-  total_phases: 6
+  total_phases: 7
   completed_phases: 5
   total_plans: 73
   completed_plans: 73
-  percent: 83
+  percent: 71
 ---
 
 # Project State
@@ -34,7 +34,7 @@ Plan: 10
 Status: Phase complete — ready for verification
 Last activity: 2026-12-01 — Phase 22 complete, transitioned to Phase 23
 
-Progress: [████████░░] 83%
+Progress: [███████░░░] 71%
 
 
 ## Performance Metrics
@@ -966,6 +966,7 @@ Housekeeping: `.planning/codebase/` was committed before hygiene tooling and is 
 - Phase 14 edited: edited fields: title, goal (payment method switchable between bank transfer and online; currency independent of method and bank account; account preselected by matching currency, separately selectable)
 - Phase 17.1 inserted after Phase 17: Close gap: G1/G2 — release time on full partial credit and reject payments on converted proformas (URGENT)
 - Milestone v1.1 Knowledge Center roadmap created 2026-11-25: Phases 18-23, 45 requirements mapped (backlog 999.1 unchanged)
+- Phase 24 added: Knowledge Center MCP Server: MCP server exposing the knowledge center to MCP clients
 
 ## Deferred Items
 
@@ -992,9 +993,9 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-29T10:58:32.099Z
-Stopped at: Phase 22 complete, ready to verify Phase 23
-Resume file: .planning/phases/23-client-sharing-and-ai-export/23-UI-SPEC.md
+Last session: 2026-12-02T04:16:56.440Z
+Stopped at: Phase 24 context gathered
+Resume file: .planning/phases/24-knowledge-center-mcp-server/24-CONTEXT.md
 
 ## Operator Next Steps
 
