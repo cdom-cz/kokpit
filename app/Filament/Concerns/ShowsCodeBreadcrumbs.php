@@ -18,7 +18,7 @@ trait ShowsCodeBreadcrumbs
 {
     abstract public function getRecord(): Model;
 
-    abstract public function getBreadcrumb(): ?string;
+    abstract public function getBreadcrumb(): string;
 
     /**
      * The code shown as the record crumb.
@@ -74,7 +74,7 @@ trait ShowsCodeBreadcrumbs
             ...$this->getResourceBreadcrumbs(),
             ...$this->breadcrumbParents(),
             ...$own,
-            ...($screen === null ? [] : [$screen]),
+            $screen,
         ];
     }
 }
