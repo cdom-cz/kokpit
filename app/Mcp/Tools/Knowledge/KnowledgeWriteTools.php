@@ -27,5 +27,6 @@ final class KnowledgeWriteTools
     public const array CLASSES = [
         CreateArticleTool::class,
         UpdateArticleTool::class,
+        CreateTagTool::class,
     ];
 }

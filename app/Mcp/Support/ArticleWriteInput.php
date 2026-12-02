@@ -6,6 +6,7 @@ namespace App\Mcp\Support;
 
 use App\Domain\Knowledge\Actions\ArticleClassification;
 use App\Domain\Knowledge\Actions\ArticleInput;
+use App\Domain\Knowledge\Actions\CreateKnowledgeTag;
 use App\Domain\Knowledge\Actions\IncidentDetails;
 use App\Domain\Knowledge\Enums\ArticleKind;
 use App\Domain\Knowledge\Enums\IncidentSeverity;
@@ -27,8 +28,9 @@ use Illuminate\Validation\ValidationException;
  * it, and the manual clear of the sensitive flag is always false, so no argument can clear it (D-11, D-14). A secret-guard
  * acknowledgment is not part of the input at all (D-15): the tool passes it to the Action as a constant false.
  *
- * The tag names are written as given to SaveArticle, which trims, de-duplicates and limits them; a tag name that does not
- * exist yet is created as a knowledge tag by the save.
+ * The tag names are resolved to the stored spelling of an existing knowledge tag (ignoring case and diacritics) and then
+ * written to SaveArticle, which trims, de-duplicates and limits them; a tag name that does not exist yet is created as a
+ * knowledge tag by the save.
  */
 final class ArticleWriteInput
 {
@@ -357,7 +359,7 @@ final class ArticleWriteInput
         $given = $validated['tags'] ?? null;
 
         $tags = is_array($given)
-            ? array_values(array_filter($given, is_string(...)))
+            ? CreateKnowledgeTag::canonicalNames(array_values(array_filter($given, is_string(...))))
             : $stored->tagsWithType(TagType::Knowledge->value)->map(static fn (Tag $tag): string => (string) $tag->name)->values()->all();
 
         return ArticleClassification::from(
@@ -366,6 +368,30 @@ final class ArticleWriteInput
             array_key_exists('project_id', $validated) ? $validated['project_id'] : $stored->project_id,
             $tags,
         );
+    }
+
+    /**
+     * The given tag names resolved to the stored spelling of the existing knowledge tags (ignoring case and diacritics),
+     * so an attach never creates a variant of a tag that exists (D-26, PD-24-9). Anything that is not a list of strings
+     * is left to the classification to refuse.
+     */
+    private static function canonicalTags(mixed $tags): mixed
+    {
+        if (! is_array($tags)) {
+            return $tags;
+        }
+
+        $names = [];
+
+        foreach ($tags as $tag) {
+            if (! is_string($tag)) {
+                return $tags;
+            }
+
+            $names[] = $tag;
+        }
+
+        return CreateKnowledgeTag::canonicalNames($names);
     }
 
     /**
@@ -384,7 +410,7 @@ final class ArticleWriteInput
                 $withFolder ? ($validated['folder_id'] ?? null) : null,
                 $validated['client_id'] ?? null,
                 $validated['project_id'] ?? null,
-                $validated['tags'] ?? [],
+                self::canonicalTags($validated['tags'] ?? []),
             ),
         );
     }
