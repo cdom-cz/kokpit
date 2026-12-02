@@ -1,8 +1,8 @@
 ---
 phase: 24-knowledge-center-mcp-server
-verified: 2026-12-02T13:00:00Z
-status: gaps_found
-score: 8/9 must-haves verified
+verified: 2026-12-02T18:00:00Z
+status: human_needed
+score: 9/9 must-haves verified
 covered_files:
   - ".planning/phases/24-knowledge-center-mcp-server/24-01-PLAN.md"
   - ".planning/phases/24-knowledge-center-mcp-server/24-01-SUMMARY.md"
@@ -24,18 +24,21 @@ covered_files:
   - ".planning/phases/24-knowledge-center-mcp-server/24-09-SUMMARY.md"
   - ".planning/phases/24-knowledge-center-mcp-server/24-10-PLAN.md"
   - ".planning/phases/24-knowledge-center-mcp-server/24-10-SUMMARY.md"
+  - ".planning/phases/24-knowledge-center-mcp-server/24-11-PLAN.md"
+  - ".planning/phases/24-knowledge-center-mcp-server/24-11-SUMMARY.md"
+  - ".planning/phases/24-knowledge-center-mcp-server/24-12-PLAN.md"
+  - ".planning/phases/24-knowledge-center-mcp-server/24-12-SUMMARY.md"
+  - ".planning/phases/24-knowledge-center-mcp-server/24-13-PLAN.md"
+  - ".planning/phases/24-knowledge-center-mcp-server/24-13-SUMMARY.md"
+  - ".planning/phases/24-knowledge-center-mcp-server/24-14-PLAN.md"
+  - ".planning/phases/24-knowledge-center-mcp-server/24-14-SUMMARY.md"
+  - ".planning/phases/24-knowledge-center-mcp-server/24-15-PLAN.md"
+  - ".planning/phases/24-knowledge-center-mcp-server/24-15-SUMMARY.md"
+  - "app/Domain/Api/Idempotency/IdempotencyStore.php"
   - "app/Domain/Audit/ActivitySourceLabel.php"
   - "app/Domain/Audit/KokpitLogActivityAction.php"
   - "app/Domain/Identity/ApiAbility.php"
   - "app/Domain/Knowledge/Actions/CreateKnowledgeTag.php"
-  - "app/Domain/Knowledge/Queries/ArticleImages.php"
-  - "app/Domain/Knowledge/Queries/FolderTree.php"
-  - "app/Domain/Knowledge/Queries/KnowledgeSearch.php"
-  - "app/Domain/Knowledge/Queries/KnowledgeTagCounts.php"
-  - "app/Domain/Knowledge/Queries/SearchFilters.php"
-  - "app/Domain/Knowledge/Queries/SearchHeadlines.php"
-  - "app/Domain/Knowledge/Queries/SearchHit.php"
-  - "app/Domain/Knowledge/Queries/SearchQuery.php"
   - "app/Http/Middleware/LabelMcpActivitySource.php"
   - "app/Http/Middleware/ThrottleMcpCalls.php"
   - "app/Mcp/Servers/KokpitServer.php"
@@ -46,6 +49,7 @@ covered_files:
   - "app/Mcp/Support/KnowledgeHits.php"
   - "app/Mcp/Support/KokpitTool.php"
   - "app/Mcp/Support/LookupPage.php"
+  - "app/Mcp/Support/PlainTextFromHtml.php"
   - "app/Mcp/Support/PlainTextToHtml.php"
   - "app/Mcp/Support/ToolErrors.php"
   - "app/Mcp/Tools/Crm/AddTaskCommentTool.php"
@@ -86,10 +90,15 @@ covered_files:
   - "tests/Audit/McpAccessTest.php"
   - "tests/Audit/McpCanaryAuditTest.php"
   - "tests/Concurrency/McpIdempotencyConcurrencyTest.php"
+  - "tests/Concurrency/McpIdempotencyTakeoverConcurrencyTest.php"
+  - "tests/Concurrency/McpIncidentRowConcurrencyTest.php"
+  - "tests/Concurrency/mcp-idempotency-takeover-worker.php"
   - "tests/Concurrency/mcp-idempotency-worker.php"
+  - "tests/Concurrency/mcp-incident-row-worker.php"
   - "tests/Feature/Mcp/CreateArticleToolTest.php"
   - "tests/Feature/Mcp/CrmReadToolsTest.php"
   - "tests/Feature/Mcp/GetArticleToolTest.php"
+  - "tests/Feature/Mcp/IdempotentToolCallTest.php"
   - "tests/Feature/Mcp/IncidentToolsTest.php"
   - "tests/Feature/Mcp/KnowledgeReadToolsTest.php"
   - "tests/Feature/Mcp/KnowledgeTagToolsTest.php"
@@ -100,158 +109,185 @@ covered_files:
   - "tests/Feature/Mcp/ToolErrorsTest.php"
   - "tests/Feature/Mcp/UpdateArticleToolTest.php"
   - "tests/Support/McpHttp.php"
-covered_digest: "v4:sha256:33297af27785bcc3b9b868cffdbe04a8a5eb0cd9b9311d41ed3306111222596f"
+  - "tests/Unit/Mcp/PlainTextFromHtmlTest.php"
+covered_digest: "v4:sha256:249c61015f1371186f26aa824f54fbd0cb13a5f87be53ccbf3671867c5f43cb3"
 behavior_unverified: 0
 overrides_applied: 0
-gaps:
-  - truth: "Sensitive articles are hidden everywhere through MCP as not found; their existence is never revealed (D-14, phase goal 'sensitive articles are never exposed')"
-    status: failed
-    reason: "open_retrospective answers not found only for a project whose live retrospective is sensitive. The project itself resolves for the same token (get_project, list_projects), and every other project answers success (or creates a retrospective). A client can walk the project list and learn exactly which projects hold a sensitive retrospective. The plan's own threat T-24-42 calls this an 'existence oracle' (severity high, mitigate) and the chosen mitigation (same text) does not remove the differential. Content, title and id are not leaked; the leaked bit is existence. (Review finding WR-02, confirmed by reading the code.)"
-    artifacts:
-      - path: "app/Mcp/Tools/Knowledge/OpenRetrospectiveTool.php"
-        issue: "Lines 76-88: after CreateRetrospective::handle, `if ($article->sensitive) return ToolErrors::notFound();` while the project resolved. Not indistinguishable from the success path for other projects."
-      - path: "tests/Feature/Mcp/PageRetrospectiveToolsTest.php"
-        issue: "Test at line 339 asserts the not-found answer for a sensitive retrospective, so it encodes the oracle instead of catching it."
-    missing:
-      - "Make the sensitive-retrospective answer indistinguishable from the answer for every project that has no retrospective problem, or refuse for a resolvable project with a neutral text that is documented as revealing only what the Admin already controls (owner decision), or look the live retrospective up through ArticleReader::base() first and return a created:false shape without an id."
-      - "Run CreateRetrospective only after the visibility decision, so the call does no work for a project that holds a hidden retrospective."
-      - "Adjust the test at PageRetrospectiveToolsTest.php:339 to the chosen contract."
+re_verification:
+  previous_status: gaps_found
+  previous_score: 8/9
+  gaps_closed:
+    - "Sensitive articles are hidden everywhere through MCP as not found; their existence is never revealed (D-14): open_retrospective existence oracle (24-11, review WR-02)"
+  gaps_remaining: []
+  regressions: []
+gaps: []
 deferred: []
-advisory: []
+advisory:
+  - finding: "update_task advertises 'null clears description / start_date / due_date' but the JSON schema type is a plain string (new review WR-01)"
+    category: other
+    reason: "A client that validates arguments against the schema cannot send null, so clearing is unreachable for it. Clearing works over raw HTTP (tests). No must-have asks for clearing through a schema-validating client. Fix: add ->nullable() to the three properties and a tools/list assertion."
+    evidence_status: "code read (UpdateTaskTool.php lines 84-97); not a failing test"
+  - finding: "Partner-written task text flows unmarked through get_task into an AI client that holds write tools (new review WR-02, owner decision R-24-15-1)"
+    category: security
+    reason: "The owner chose to expose the description; the resulting prompt-injection channel from a Partner to the Admin's agent is not marked as untrusted in the answer or the tool description. Owner call: rename the field, add a notice, or restrict to Admin-authored text."
+    evidence_status: "code read (GetTaskTool.php lines 67-71); design risk, not a failing test"
+  - finding: "PlainTextFromHtml drops link targets and ordered-list numbers, so a read-edit-write cycle of a description loses them (new review WR-03)"
+    category: other
+    reason: "Loss is disclosed in the update_task parameter text; the fingerprint then matches the client's own read, so there is no warning. Fix is cheap (render 'text (url)')."
+    evidence_status: "code read (PlainTextFromHtml.php lines 27-32); not covered by a failing test"
+human_verification:
+  - test: "Smoke test with a real MCP client against a running instance"
+    expected: "All 22 tools listed; get_article returns the canonical export; create_article returns an id and version 1 and the article appears in the panel with the source MCP in its history; list_projects returns the REST lookup fields; get_task returns description and description_fingerprint and update_task with description_based_on writes the description"
+    why_human: "Third-party client compatibility (protocol era, static Authorization header, no OAuth discovery) and schema-validating client behavior cannot be asserted in Pest (research assumption A3)"
 ---
 
-# Phase 24: Knowledge Center MCP Server Verification Report
+# Phase 24: Knowledge Center MCP Server Verification Report (re-verification)
 
 **Phase Goal:** An Admin's MCP client can search, read, create and update knowledge articles of every kind (general, incident, sub-page, retrospective) and create and attach knowledge tags, and can read clients, projects and tasks, create and update tasks and write internal comments on them, through a remote HTTP MCP server with Sanctum token abilities (`knowledge:read`, `knowledge:write`, `crm:read`, `crm:write`), bound to the same visibility, sensitivity, secret-guard, versioning and Partner-isolation rules as the web panel; sensitive articles are never exposed, sharing is never set, no files or images are handled
-**Verified:** 2026-12-02T13:00:00Z
-**Status:** gaps_found
-**Re-verification:** No, initial verification
+**Verified:** 2026-12-02T18:00:00Z
+**Status:** human_needed
+**Re-verification:** Yes, after gap closure plans 24-11 to 24-15 (previous status gaps_found, 8/9)
+
+## Re-verification Summary
+
+The previous report found one gap (truth 9, `open_retrospective` existence oracle) and carried five review warnings (WR-01 to WR-05) that did not contradict a must-have. The gap closure plans 24-11 to 24-15 were checked against the code, not against their SUMMARY files. The ROADMAP entry defines no numbered success criteria, so the must-haves stay the eight requirements MCP-01 to MCP-08 plus the goal clause on sensitive articles (decision D-14).
+
+| Earlier item | Plan | Result | Evidence read in code |
+| ------------ | ---- | ------ | --------------------- |
+| Gap: truth 9, `open_retrospective` existence oracle (review WR-02) | 24-11 | CLOSED (accepted residual) | `OpenRetrospectiveTool::run` no longer reads the sensitive flag. Only a call that created the retrospective answers with `article_id`, `version`, `redaction_no`, and that id is re-resolved through `ArticleReader::visible()`. Every other case (project already holds a live retrospective, visible or sensitive) answers the same four keys `kind, project_id, created false, sections`. Tests at `PageRetrospectiveToolsTest.php:342` (a project with a sensitive live retrospective answers exactly like one with a visible retrospective, no id) and `:366` (nothing written); the canary audit seeds a project whose retrospective is sensitive and scans the `open_retrospective` response (`McpCanaryAuditTest.php:236-291, 523`). The inference "open says created false but list_recent shows nothing" remains; the class comment documents it as accepted by the owner in chat on 2026-12-02. |
+| WR-01 idempotency not exactly-once | 24-12 | CLOSED | `IdempotentToolCall::run` wraps the work and `IdempotencyStore::complete()` in one `DB::transaction`; `complete()` now returns bool and a false result throws, rolling the work back. `release()` is guarded by `owned()` (completed_at null and unchanged `locked_at`), so an overtaken call cannot free the claim of the call that took it. Class comment states what is and is not covered (REST middleware unchanged, no-token path test-only). Tests: `IdempotentToolCallTest`, `McpIdempotencyTakeoverConcurrencyTest` (real-process takeover), `McpIdempotencyConcurrencyTest` (8 processes). |
+| WR-03 `update_incident_row` lost update | 24-13 | CLOSED | `IncidentRows::update()` takes the hub row lock through `ArticleReader::base()->lockForUpdate()`, reads the stored row and merges omitted fields in the same transaction, then calls the Action. A hub hidden since resolution throws `ModelNotFoundException`. Test: `McpIncidentRowConcurrencyTest` (real workers) and `IncidentToolsTest`. |
+| WR-04 blind `update_task` description overwrite | 24-15 (owner decision) | CLOSED | `UpdateTaskTool` writes the description only through `UpdateTaskDescription` with `description_based_on`; missing fingerprint is a validation error; a stale fingerprint rolls back the whole call in one transaction. `GetTaskTool` returns `description` (plain text via `PlainTextFromHtml`) and `description_fingerprint`. REQUIREMENTS.md MCP-05 wording was updated to match. Tests: `TaskWriteToolsTest`, `CrmReadToolsTest`, `PlainTextFromHtmlTest`. |
+| WR-05 `update_article` ignores `tags: null` | 24-14 | CLOSED | `ArticleWriteInput::classificationForUpdate` branches on `array_key_exists('tags', ...)`: present null gives the empty list (removes all tags), absent keeps stored tags; schema marks it nullable and the description, docblocks and code agree. Tests in `KnowledgeTagToolsTest`. |
+
+All five earlier review warnings and the one verifier gap are closed. The fresh review (`24-REVIEW.md`) finds 0 critical and 3 new warnings (all in the new `description` read/write path), recorded below as advisory.
 
 ## Goal Achievement
-
-The ROADMAP entry for Phase 24 defines no numbered success criteria, and no PLAN frontmatter `must_haves` list reduces scope. The must-haves are therefore the eight requirements MCP-01 to MCP-08 (REQUIREMENTS.md) plus the goal clause "sensitive articles are never exposed" (decision D-14, kept as its own truth because it is the one that fails).
 
 ### Observable Truths
 
 | #   | Truth | Status | Evidence |
 | --- | ----- | ------ | -------- |
-| 1 | MCP-01: `/mcp` answers only the bearer token of an active Admin with at least one of the four abilities; guest, malformed, revoked, expired, deactivated-Admin and Partner tokens get 401; the four abilities are issuable; each tool is listed and callable only with its own ability; per-token read and write limiters | VERIFIED | `routes/ai.php` wraps `Mcp::web('/mcp', KokpitServer::class)` in `auth:sanctum` + `ability:` any-of the four values + `LabelMcpActivitySource` + `ThrottleMcpCalls`. `ddev exec php artisan route:list --path=mcp -v` shows GET, DELETE and POST all with `Authenticate:sanctum`, `CheckForAnyAbility:knowledge:read,knowledge:write,crm:read,crm:write`, the label and the throttle middleware. `ApiAbility` holds the four cases. `KokpitTool::shouldRegister()` and `handle()` both check `tokenCan(requiredAbility())`. `ThrottleMcpCalls` maps a `tools/call` of a write tool to `api-write`, everything else to `api-read`. Tests: `McpAccessTest` (401 on every refused token state on GET, POST, DELETE; 403 without MCP ability; Partner 401 per ability; each ability lists exactly its tools; refused call changes nothing), `McpServerTest`, `McpWriteChannelTest` ("rate limits per call"). Orchestrator full suite green. |
-| 2 | MCP-02: search (query, kind, tag, folder, client, project filters, pages of 20, plain snippet), recent list, folder tree and tag counts of visible articles only, `get_article` as the canonical export with version and redaction number, hub rows beside it; sensitive, archived and sub-pages of sensitive or archived hubs never returned, counted or snippeted | VERIFIED | `ArticleReader::base()` is the one visibility base (sensitive = false; a sub-page only under a live non-sensitive hub, via `whereHas('parent', ...)`); search, recent, folder counts and tag counts clone it (confirmed independently in 24-REVIEW.md, no top-level `orWhere` escapes the predicate). `KokpitServer` registers `search_knowledge`, `list_recent`, `list_folders_and_tags`, `get_article` in `KnowledgeReadTools`. Tests: `KnowledgeReadToolsTest`, `GetArticleToolTest` (20 cases incl. sub-page of sensitive hub, archived hub, malformed id), `McpCanaryAuditTest` (exact visible counts, no hidden needle in any raw response). |
-| 3 | MCP-03: create and update general articles, incident hubs with rows (create, add, change, remove), sub-pages and retrospectives through SaveArticle and the existing Actions; stale version / redaction number, any secret-guard finding and invalid input refused in Czech naming no value; sensitive set but never cleared; sharing never set or shown; creates idempotent by key | VERIFIED (with advisory, see WR-01/WR-03) | `CreateArticleTool` calls `SaveArticle::create(..., acknowledge: false)`; `McpSeamTest` forbids any acknowledge other than literal false, forbids the share-flag column name anywhere in `app/Mcp`, forbids direct column writes and raw DB calls. `ArticleWriteInput::forUpdate` takes `base_version` and `base_redaction_no`, `mark_sensitive` only marks. Incident tools in `IncidentWriteTools` and `PageRetrospectiveWriteTools` (22 tools in six registries, asserted by `McpAccessTest`). `IdempotentToolCall` rides the REST `IdempotencyStore`; `McpIdempotencyConcurrencyTest` runs 8 real processes with one key and asserts exactly one article. Tests: `CreateArticleToolTest`, `UpdateArticleToolTest`, `IncidentToolsTest`, `PageRetrospectiveToolsTest`, `ToolErrorsTest` (every exception class mapped to the exact Czech text, never the exception message). |
-| 4 | MCP-04: knowledge tags created (unique ignoring case and diacritics; duplicate returns existing) and attached or detached through create and update on general articles and hubs; client tags never listed, created or attached | VERIFIED (with advisory, see WR-05, IN-01) | `CreateKnowledgeTag::handle` (advisory lock, accent-insensitive compare, returns existing with `created: false`); `CreateKnowledgeTag::canonicalNames` maps given names to stored spelling. `update_article` with an explicit empty list detaches all. Test: `KnowledgeTagToolsTest`. Caveat: `tags: null` is silently treated as "keep" although the schema says nullable (WR-05, contract mismatch, not a must-have break because detaching with `[]` works). |
-| 5 | MCP-05: list and read clients, projects and tasks with exactly the REST lookup fields, filters name/client/project/status; archived clients and projects and their tasks not returned; malformed and unknown references give the same Czech not-found | VERIFIED | The six tools in `CrmReadTools` render through the REST resources (`TaskResource` etc.), so no rate, price or contact field exists. `ListTasksTool` starts from `Project::query()->selectable()`, so archived projects and children of archived clients are excluded; unknown project reference narrows to an empty list; `ToolErrors::notFound()` is the single text. Test: `CrmReadToolsTest`, plus the CRM canaries of `McpCanaryAuditTest` (archived client, project and task). |
-| 6 | MCP-06: create and update tasks and add comments through CreateTask, UpdateTask, AddTaskComment; comments always internal; task creates and comments idempotent by key; billing values and board-hidden flag never reachable | VERIFIED (with advisory, see WR-04) | `UpdateTaskTool` allowlists `title, description, status, priority, start_date, due_date, assignee_id, requester_id, tags` and calls `UpdateTask`; no billing or hide-on-board field exists in any schema. `McpSeamTest` asserts the task comment call passes `internal: true`, `escalation: false` as literals. Idempotency through `IdempotentToolCall`. Test: `TaskWriteToolsTest`. Caveat: description is a blind full replacement by owner-accepted decision PD-24-12 (WR-04), documented in the tool description. |
-| 7 | MCP-07: every MCP write logged with source `mcp`, token owner as causer and the token id, metadata only; tool errors Czech and never contain a sensitive value or reveal a hidden article | VERIFIED | Migration `2026_12_02_000100_add_mcp_to_activity_log_source_check` extends the CHECK with `mcp`; `LabelMcpActivitySource` sets the label from the execution context only; `KokpitLogActivityAction` adds the token key for source `mcp`. `ToolErrors::from()` maps known exceptions to Czech text and reports unknown throwables with a generic answer. Tests: `McpWriteChannelTest` ("activity rows of an MCP request"), `ToolErrorsTest`, canary scan of every error response in `McpCanaryAuditTest`. |
-| 8 | MCP-08: endpoint and every tool declared Admin-only in the Partner permission matrix and proven by forged-token, missing-ability, sensitive, archived and other-client canary tests; Partner audit stays green | VERIFIED | `McpAccessTest` asserts the matrix declares the endpoint and all 22 tools without a problem, walks the route table (methods, guard, gate, label, limit), walks the registered tools against the matrix (ability and write flag), and proves 401 for Partner tokens of each ability. `McpCanaryAuditTest` seeds two clients' canaries and hidden rows, runs every read tool, aims every write tool at hidden rows (not found, row hash unchanged) and repeats one call per tool with a Partner token (401). Orchestrator: Audit suite 782 passed. |
-| 9 | Sensitive articles are hidden everywhere through MCP as not found, and their existence is never revealed (D-14; goal clause "sensitive articles are never exposed") | FAILED | Every read, `update_article`, the incident row tools and `add_incident_page` answer one not-found for sensitive targets (verified by `ArticleReader` and the canary audit). `open_retrospective` does not: see Gaps. |
+| 1 | MCP-01: `/mcp` answers only the bearer token of an active Admin with at least one of the four abilities; refused token states get 401; abilities issuable; each tool listed and callable only with its own ability; per-token read and write limiters | VERIFIED | `routes/ai.php` group with `auth:sanctum`, any-of ability gate, `LabelMcpActivitySource`, `ThrottleMcpCalls` on GET, POST, DELETE; `KokpitTool` checks the ability in `shouldRegister()` and again in `handle()`. Re-run in this verification: `McpAccessTest` (401 on every refused state, 403 without MCP ability, per-ability tool lists, refused call changes nothing), `McpServerTest`, `McpWriteChannelTest` all pass. |
+| 2 | MCP-02: search with filters and pages of 20, recent list, folder tree and tag counts of visible articles only, `get_article` canonical export with version and redaction number and hub rows; sensitive, archived and sub-pages of sensitive or archived hubs never returned, counted or snippeted | VERIFIED | One visibility base `ArticleReader::base()` used by every knowledge read and by the row lock of `update_incident_row`; `KnowledgeReadToolsTest`, `GetArticleToolTest`, `McpCanaryAuditTest` (exact counts, hidden needles absent from every raw response) pass. |
+| 3 | MCP-03: create and update of all article kinds and incident rows through `SaveArticle` and the existing Actions; stale base, any secret-guard finding and invalid input refused in Czech naming no value; sensitive set never cleared; sharing never set or shown; creates idempotent by key | VERIFIED | `McpSeamTest` forbids a non-false acknowledge, the share-flag column name and direct writes in `app/Mcp`. Idempotency is now exactly-once by transaction (24-12) and proven with real processes. Row updates are race-safe (24-13). `CreateArticleToolTest`, `UpdateArticleToolTest`, `IncidentToolsTest`, `PageRetrospectiveToolsTest`, `ToolErrorsTest` pass. |
+| 4 | MCP-04: knowledge tags created (unique ignoring case and diacritics) and attached or detached through create and update on general articles and hubs; client tags never listed, created or attached | VERIFIED | `CreateKnowledgeTag` plus `canonicalNames`; `update_article` null or empty tags removes all, absent keeps (24-14). `KnowledgeTagToolsTest` passes. Residual info item IN-01 of the first review (tag vocabulary is global, tag names used only by hidden articles are listed) is unchanged and is not a requirement break (MCP-02 counts visible articles only). |
+| 5 | MCP-05: list and read clients, projects and tasks with the REST lookup fields (plus, by owner decision, `description` and `description_fingerprint` on `get_task`), filtered by name, client, project and status; archived clients and projects and their tasks not returned; malformed and unknown references give the same Czech not-found | VERIFIED | `CrmReadTools` render through the REST resources; the two extra `get_task` fields are the stated exception in REQUIREMENTS.md MCP-05. `CrmReadToolsTest` and the CRM canaries pass. |
+| 6 | MCP-06: create and update tasks and add comments through `CreateTask`, `UpdateTask`, `AddTaskComment`; comments always internal; creates and comments idempotent by key; billing values and board-hidden flag never reachable | VERIFIED | `UpdateTaskTool::FIELDS` allowlist plus the guarded description; `McpSeamTest` pins `internal: true`. The description write is no longer blind (fingerprint required). `TaskWriteToolsTest` passes. |
+| 7 | MCP-07: every write logged with source `mcp`, token owner as causer and the token id, metadata only; Czech errors that never contain a sensitive value or reveal a hidden article | VERIFIED | Migration extends the source CHECK; `LabelMcpActivitySource` and `KokpitLogActivityAction`; `ToolErrors` maps known exceptions to Czech text. `McpWriteChannelTest`, `ToolErrorsTest` and the canary scan of every error response pass. |
+| 8 | MCP-08: endpoint and every tool declared Admin-only in the Partner matrix and proven by forged-token, missing-ability, sensitive, archived and other-client canary tests; Partner audit green | VERIFIED | `McpAccessTest` (matrix declares the endpoint and 22 tools, route walk, tool walk, Partner tokens 401) and `McpCanaryAuditTest` pass; orchestrator full suite includes the Partner audit. |
+| 9 | Sensitive articles are hidden everywhere through MCP as not found and their existence is never revealed (D-14, goal clause) | VERIFIED (accepted residual) | The one differential found earlier is removed (24-11). Every read, `update_article`, the three row tools and `add_incident_page` answer one not-found for a hidden target; `update_incident_row` additionally re-checks visibility under the lock. The remaining inference through `open_retrospective` then `list_recent` is inherent to a get-or-create, is documented in the class comment and was accepted by the owner on 2026-12-02. It reveals one boolean to the Admin's own client and no content, title, id, version or redaction number. |
 
-**Score:** 8/9 truths verified (0 present, behavior-unverified)
+**Score:** 9/9 truths verified (0 present, behavior-unverified)
 
-### Review Warnings Versus Must-Haves
+### Deferred Items
 
-| Finding | Contradicts a must-have? | Assessment |
-| ------- | ------------------------ | ---------- |
-| WR-01 idempotency exactly-once in the stale-lock (120 s) and post-commit-failure windows | No (MCP-03 asks "idempotent by key"; concurrency of retries is proven with 8 real processes). It is an overclaim in the class docblock plus a narrow duplicate window that equals the REST middleware's. | WARNING, not a gap. Confirmed in code: `IdempotentToolCall::run` releases the key for any throwable from `$work()`, and the closures in `CreateArticleTool` and `CreateTaskTool` include `->refresh()` and resource resolution after the Action committed, so a failure there frees the key although the row exists. Correct the docblock or move the post-commit steps out of the guarded closure. If the owner's rule "an idempotency key gives exactly-once creates" is read strictly, promote this to a gap. |
-| WR-02 `open_retrospective` existence oracle | **Yes, D-14 and the goal clause "sensitive articles are never exposed".** | Confirmed by reading `OpenRetrospectiveTool::run`. Recorded as the one gap above. The affected party is the Admin's own AI client, no content or id leaks, so the practical impact is low, but it is a stated must-NOT with an easy fix, and the plan's own threat register rated it high. The owner may accept it as an override (record reason, accepted_by and accepted_at) instead of fixing. |
-| WR-03 `update_incident_row` merges omitted fields outside the hub lock | No (no must-have asks for race-safe partial merges of rows) | WARNING. Lost update of a field is possible under two parallel updates of one row; fix by re-reading under the lock. |
-| WR-04 `update_task` replaces description blind | No (owner-accepted PD-24-12; the tool description says "Replaces the whole description") | WARNING, accepted by design. |
-| WR-05 `update_article` ignores `tags: null` | No (detach by empty list works) | WARNING, contract mismatch between schema (`nullable`), docblock and code. |
-| IN-01 tag names used only by hidden articles still listed | No (MCP-02 requires counts of visible articles only, which holds) | INFO. The tag vocabulary is global; document it or filter. Same family as WR-02 (a name can be sensitive), owner call. |
-| IN-02 to IN-05 | No | INFO (unused import, config comment, unreachable batch branch, idempotency fail-open when no token id, only reachable in tests). |
+None. No gap was moved to a later phase.
+
+### Advisory (New Scope, Unevidenced)
+
+These are the three new warnings of the fresh review. None contradicts a must-have, none has a failing test, so they are reported, not blocking.
+
+| # | Finding | Category | Why Advisory |
+| - | ------- | -------- | ------------ |
+| 1 | `update_task` schema types `description`, `start_date`, `due_date` as non-nullable strings while the text and the validation say "null clears" (review WR-01) | other | Clearing works over raw HTTP and in tests; a schema-validating client cannot send null. No requirement asks for clearing. |
+| 2 | Partner-written task description reaches the Admin's AI agent unmarked via `get_task` (review WR-02, owner decision R-24-15-1) | security | Design consequence of an owner decision; needs an owner call (mark the field as untrusted, or restrict). |
+| 3 | `PlainTextFromHtml` drops link targets and list numbers; a read-edit-write cycle loses them (review WR-03) | other | Disclosed in the tool text; cheap fix; no must-have. |
+
+The six info items of the review (IN-01 to IN-06: `update_task` marked idempotent although a retry of a description write fails, `add`/`remove` row paths not given the lock-time visibility re-check, stale-description detection by translated text, simplified converter test markup, unused `Tag` import in `ArticleWriteInput.php`, idempotency fail-open without a token id) are informational and do not change the verdict.
 
 ### Required Artifacts
 
 | Artifact | Expected | Status | Details |
 | -------- | -------- | ------ | ------- |
-| `routes/ai.php` | one /mcp route group with credential, ability, label, limit | VERIFIED | 43 lines, matches the live route list (GET, POST, DELETE) |
-| `app/Mcp/Servers/KokpitServer.php` | tools-only server, six registries | VERIFIED | 141 lines, resources/prompts/completion removed from the method map |
-| `app/Mcp/Support/KokpitTool.php` | per-tool ability, Czech errors | VERIFIED | `final handle()` re-checks the ability, maps throwables via `ToolErrors` |
-| `app/Mcp/Support/ArticleReader.php` | single visibility base | VERIFIED | used by all knowledge tools |
-| 22 tool classes in `app/Mcp/Tools/{Knowledge,Crm}` | 4 + 3 + 4 + 2 knowledge, 6 + 3 CRM | VERIFIED | each in exactly one registry (`McpSeamTest`, `McpAccessTest`) |
-| `ApiAbility` four MCP abilities | issuable on token screen | VERIFIED | enum cases present, labels from `lang/cs` |
-| activity source `mcp` migration | CHECK includes `mcp` | VERIFIED | run by the orchestrator after the wave 3 merge |
-| `config/kokpit.php`, `lang/cs/mcp.php` | MCP config and Czech texts | VERIFIED | |
-| `composer.json` `laravel/mcp ^1.3` | AGPL-compatible dependency | VERIFIED | locked v1.3.0 (MIT); `composer check-licenses` 228 packages allowed |
-| Tests: McpSeamTest, McpAccessTest, McpCanaryAuditTest, McpIdempotencyConcurrencyTest, Feature/Mcp/* | proof layer | VERIFIED | all present; passed in the orchestrator's DDEV run |
+| `routes/ai.php` | one /mcp route group with credential, ability, label, limit | VERIFIED | unchanged since the first verification |
+| `app/Mcp/Servers/KokpitServer.php`, `app/Mcp/Support/KokpitTool.php`, `ArticleReader.php` | server, tool base, single visibility base | VERIFIED | wired; used by all tools |
+| 22 tool classes in `app/Mcp/Tools/{Knowledge,Crm}` | 4 + 3 + 4 + 2 knowledge, 6 + 3 CRM | VERIFIED | `McpAccessTest` asserts exactly 22, each in one registry |
+| `app/Mcp/Tools/Knowledge/OpenRetrospectiveTool.php` | same answer for hidden and visible retrospectives | VERIFIED | read in full; two answer shapes only |
+| `app/Mcp/Support/IdempotentToolCall.php`, `app/Domain/Api/Idempotency/IdempotencyStore.php` | work and stored result commit together; owned release | VERIFIED | read in full |
+| `app/Mcp/Support/IncidentRows.php` | locked read-merge for row updates | VERIFIED | `update()` lines 160-215 |
+| `app/Mcp/Support/ArticleWriteInput.php` | tags null contract | VERIFIED | lines 348-376 |
+| `app/Mcp/Tools/Crm/UpdateTaskTool.php`, `GetTaskTool.php`, `app/Mcp/Support/PlainTextFromHtml.php` | guarded description write and plain-text read | VERIFIED | substantive and wired; see advisory 1 and 3 |
+| `database/migrations/2026_12_02_000100_add_mcp_to_activity_log_source_check.php` | CHECK includes `mcp` | VERIFIED | unchanged |
+| `composer.json` `laravel/mcp` | AGPL-compatible dependency | VERIFIED | unchanged; license check cited green by the orchestrator |
+| Proof layer: `McpSeamTest`, `McpAccessTest`, `McpCanaryAuditTest`, three Concurrency tests, `tests/Feature/Mcp/*`, `PlainTextFromHtmlTest` | tests | VERIFIED | all present; see spot-checks |
 
 ### Key Link Verification
 
 | From | To | Via | Status | Details |
 | ---- | -- | --- | ------ | ------- |
-| `/mcp` routes | `KokpitServer` | `Mcp::web()` inside the guarded group | WIRED | route:list shows middleware stack |
-| `KokpitServer` | 22 tools | six registry `CLASSES` constants spread into `$tools` | WIRED | walked by `McpAccessTest` |
-| write tools | `SaveArticle` / incident Actions / `CreateTask` / `UpdateTask` / `AddTaskComment` | direct Action calls with `acknowledge: false` | WIRED | `McpSeamTest` enforces |
-| knowledge tools | `ArticleReader::base()` | resolution and listing | WIRED | no table query in tools |
-| `ThrottleMcpCalls` | `api-read` / `api-write` limiters | `KokpitServer::writeToolNames()` | WIRED | `McpWriteChannelTest` |
-| `LabelMcpActivitySource` | `ActivitySource` scope | wraps `$next` | WIRED | no generator tool can detach it |
-| create tools | `IdempotencyStore` | `IdempotentToolCall` | WIRED | concurrency test, 8 processes |
+| `/mcp` routes | `KokpitServer` | `Mcp::web()` in the guarded group | WIRED | unchanged |
+| write tools | panel Actions | direct Action calls, `acknowledge: false` | WIRED | `McpSeamTest` |
+| create tools | `IdempotencyStore` | `IdempotentToolCall::run` with transaction around work and `complete()` | WIRED | `IdempotentToolCallTest`, takeover concurrency test |
+| `update_incident_row` | hub row lock | `ArticleReader::base()->lockForUpdate()` then row Action | WIRED | `McpIncidentRowConcurrencyTest` |
+| `update_task` | `UpdateTaskDescription` | `description_based_on` fingerprint from `get_task` | WIRED | `TaskWriteToolsTest` |
+| `open_retrospective` | `CreateRetrospective`, `ArticleReader::visible` | only a created result is resolved for an id | WIRED | `PageRetrospectiveToolsTest`, canary audit |
 
 ### Data-Flow Trace (Level 4)
 
 | Artifact | Data Variable | Source | Produces Real Data | Status |
 | -------- | ------------- | ------ | ------------------ | ------ |
-| `ListTasksTool` | task page | `Task::query()` through `Project::selectable()` and `TaskResource` | Yes | FLOWING |
-| `GetArticleTool` | export text | `ArticleMarkdownExport` via `ArticleReader::visible()` | Yes | FLOWING |
-| `SearchKnowledgeTool` | hits | `KnowledgeSearch` on the `ArticleReader::base()` clone | Yes | FLOWING |
-| `CreateArticleTool` | result | `SaveArticle::create` then `refresh()` | Yes | FLOWING |
+| `GetTaskTool` | description, fingerprint | `$task->description` through `PlainTextFromHtml` and `UpdateTaskDescription::fingerprint` | Yes | FLOWING |
+| `UpdateTaskTool` | description write | `PlainTextToHtml` into `UpdateTaskDescription` | Yes | FLOWING |
+| `OpenRetrospectiveTool` | result | `CreateRetrospective` result, id resolved via visibility base | Yes | FLOWING |
+| `IncidentRows::update` | merged row | stored row read under the lock | Yes | FLOWING |
 
 ### Behavioral Spot-Checks
 
+Run through DDEV, one process at a time, never `--parallel`, on the current branch.
+
 | Behavior | Command | Result | Status |
 | -------- | ------- | ------ | ------ |
-| `/mcp` registered on three methods behind the guard stack | `ddev exec php artisan route:list --path=mcp -v` | GET, DELETE, POST, each with sanctum, any-of ability, label, throttle | PASS |
-| Full suite after the final merge | cited from the orchestrator (not re-run here) | 9726 passed, 3 skipped; Audit 782 passed; PHPStan, Pint, license check, route:cache clean | PASS (cited) |
+| Retrospective same-answer, canary audit, idempotent call, tags, task writes, incident tools, converter unit tests, seam arch test, access audit | `ddev exec php -d memory_limit=1G vendor/bin/pest tests/Feature/Mcp/PageRetrospectiveToolsTest.php tests/Audit/McpCanaryAuditTest.php tests/Feature/Mcp/IdempotentToolCallTest.php tests/Feature/Mcp/KnowledgeTagToolsTest.php tests/Feature/Mcp/TaskWriteToolsTest.php tests/Feature/Mcp/IncidentToolsTest.php tests/Unit/Mcp tests/Arch/McpSeamTest.php tests/Audit/McpAccessTest.php` | 168 passed (59479 assertions) | PASS |
+| Real-process concurrency (takeover, incident row, 8-process idempotency) plus CRM reads and update_article | `ddev exec php -d memory_limit=1G vendor/bin/pest tests/Concurrency/McpIdempotencyTakeoverConcurrencyTest.php tests/Concurrency/McpIncidentRowConcurrencyTest.php tests/Concurrency/McpIdempotencyConcurrencyTest.php tests/Feature/Mcp/CrmReadToolsTest.php tests/Feature/Mcp/UpdateArticleToolTest.php` | 50 passed (554 assertions) | PASS |
+| Full suite after the final merge | cited from the orchestrator (not re-run here) | 9762 passed, 3 skipped, 0 failed; PHPStan and Pint clean | PASS (cited) |
 
 ### Probe Execution
 
-Step 7c: SKIPPED (no probe scripts declared by any plan; `find scripts -path '*/tests/probe-*.sh'` is not part of this phase).
+Step 7c: SKIPPED (no plan declares a probe script).
 
 ### Requirements Coverage
 
-Requirement IDs declared across PLAN frontmatter: 24-01 {MCP-01, MCP-02}; 24-02 {MCP-01, MCP-02, MCP-08}; 24-03 {MCP-02}; 24-04 {MCP-01, MCP-03, MCP-04, MCP-07}; 24-05 {MCP-05}; 24-06 {MCP-03, MCP-04, MCP-07}; 24-07 {MCP-06, MCP-07}; 24-08 {MCP-02, MCP-03, MCP-07}; 24-09 {MCP-03, MCP-07}; 24-10 {MCP-01, MCP-02, MCP-07, MCP-08}. Union = MCP-01 to MCP-08. REQUIREMENTS.md lists exactly MCP-01 to MCP-08 for Phase 24. No orphaned requirement.
+Requirement IDs declared across PLAN frontmatter: 24-01 {MCP-01, MCP-02}; 24-02 {MCP-01, MCP-02, MCP-08}; 24-03 {MCP-02}; 24-04 {MCP-01, MCP-03, MCP-04, MCP-07}; 24-05 {MCP-05}; 24-06 {MCP-03, MCP-04, MCP-07}; 24-07 {MCP-06, MCP-07}; 24-08 {MCP-02, MCP-03, MCP-07}; 24-09 {MCP-03, MCP-07}; 24-10 {MCP-01, MCP-02, MCP-07, MCP-08}; 24-11 {MCP-02, MCP-03}; 24-12 {MCP-03, MCP-06}; 24-13 {MCP-03}; 24-14 {MCP-04}; 24-15 {MCP-05, MCP-06}. Union = MCP-01 to MCP-08. REQUIREMENTS.md maps exactly MCP-01 to MCP-08 to Phase 24. No orphaned and no unclaimed requirement.
 
-| Requirement | Source Plans | Description | Status | Evidence |
-| ----------- | ------------ | ----------- | ------ | -------- |
-| MCP-01 | 24-01, 24-02, 24-04, 24-10 | endpoint auth, abilities, limiters | SATISFIED | Truth 1 |
-| MCP-02 | 24-01, 24-02, 24-03, 24-08, 24-10 | knowledge reads, visible-only | SATISFIED | Truth 2 (the single `open_retrospective` differential is tracked under Truth 9) |
-| MCP-03 | 24-04, 24-06, 24-08, 24-09 | article and incident writes | SATISFIED | Truth 3 |
-| MCP-04 | 24-04, 24-06 | knowledge tags | SATISFIED | Truth 4 |
-| MCP-05 | 24-05 | CRM reads | SATISFIED | Truth 5 |
-| MCP-06 | 24-07 | task writes and comments | SATISFIED | Truth 6 |
-| MCP-07 | 24-04, 24-06, 24-07, 24-08, 24-09, 24-10 | activity log and Czech errors | SATISFIED | Truth 7 |
-| MCP-08 | 24-02, 24-10 | Partner matrix and canaries | SATISFIED | Truth 8 |
+| Requirement | Source Plans | Status | Evidence |
+| ----------- | ------------ | ------ | -------- |
+| MCP-01 | 24-01, 24-02, 24-04, 24-10 | SATISFIED | Truth 1 |
+| MCP-02 | 24-01, 24-02, 24-03, 24-08, 24-10, 24-11 | SATISFIED | Truth 2, 9 |
+| MCP-03 | 24-04, 24-06, 24-08, 24-09, 24-11, 24-12, 24-13 | SATISFIED | Truth 3 |
+| MCP-04 | 24-04, 24-06, 24-14 | SATISFIED | Truth 4 |
+| MCP-05 | 24-05, 24-15 | SATISFIED | Truth 5 |
+| MCP-06 | 24-07, 24-12, 24-15 | SATISFIED | Truth 6 |
+| MCP-07 | 24-04, 24-06, 24-07, 24-08, 24-09, 24-10 | SATISFIED | Truth 7 |
+| MCP-08 | 24-02, 24-10 | SATISFIED | Truth 8 |
 
-Bookkeeping: REQUIREMENTS.md still shows MCP-01 to MCP-08 as `[ ]` / Pending and the ROADMAP Phase 24 line is unchecked. These are updated by the orchestrator after the phase closes.
+Bookkeeping for the orchestrator: REQUIREMENTS.md still shows MCP-01 to MCP-08 as `[ ]` / Pending, and the ROADMAP Phase 24 entry still reads "10/15 plans executed" with plans 24-11 to 24-15 unchecked. Both must be updated when the phase closes.
 
 ### Anti-Patterns Found
 
 | File | Line | Pattern | Severity | Impact |
 | ---- | ---- | ------- | -------- | ------ |
-| `app/Mcp/Tools/Knowledge/OpenRetrospectiveTool.php` | 76-88 | differential not-found for a resolvable project | Blocker (gap above) | existence oracle, D-14 |
-| `app/Mcp/Support/IdempotentToolCall.php` | 82-100 | release on any throwable incl. post-commit; docblock overclaims | Warning | duplicate create in a narrow window (WR-01) |
-| `app/Mcp/Support/IncidentRows.php` | 127-166 | read-merge outside the hub lock | Warning | lost update (WR-03) |
-| `app/Mcp/Tools/Crm/UpdateTaskTool.php` | 116-130 | blind description replace | Warning | accepted by PD-24-12 (WR-04) |
-| `app/Mcp/Support/ArticleWriteInput.php` | 140-142, 372-376; line 15 | `tags: null` ignored; unused `Tag` import | Warning / Info | WR-05, IN-02 |
+| `app/Mcp/Tools/Crm/UpdateTaskTool.php` | 84-97 | nullable semantics advertised, schema not nullable | Warning (advisory 1) | clearing unreachable for schema-validating clients |
+| `app/Mcp/Tools/Crm/GetTaskTool.php` | 67-71 | Partner-controlled text returned unmarked | Warning (advisory 2) | prompt-injection channel, owner call |
+| `app/Mcp/Support/PlainTextFromHtml.php` | 27-32 | link targets and list numbers dropped | Warning (advisory 3) | lossy read-edit-write |
+| `app/Mcp/Support/ArticleWriteInput.php` | 16 | unused `Tag` import | Info | none |
+| `app/Mcp/Support/IdempotentToolCall.php` | 70-74, 90-94 | fail-open without token id, dead `$row === null` branch | Info | only reachable in tests |
 
-No `TBD`, `FIXME` or `XXX` debt markers were introduced in the covered `app/Mcp`, `routes/ai.php` and middleware files (checked as part of the review scan; the reviewer found none and the 24-10 acceptance greps passed).
+No `TBD`, `FIXME` or `XXX` markers in `app/Mcp`, `routes/ai.php` or `app/Domain/Api/Idempotency` (grep returned nothing).
 
 ### Human Verification Required
 
-The plan's end-of-phase human check (24-10-PLAN.md, task with `<human-check>`) was not done and is outstanding regardless of the gap above. It must be carried into the human sign-off after the gap is closed (the overall status stays `gaps_found` now because a gap outranks it in the status order).
-
 #### 1. Smoke test with a real MCP client against a running instance
 
-**Test:** In the DDEV instance, issue a token with the four MCP abilities on the API token screen. Add the server to Claude Code as a remote HTTP server with the URL of `/mcp` and a static header `Authorization: Bearer <token>`. List the tools, call `get_article` on a fictional article, call `create_article` with a fictional title, and call `list_projects`.
-**Expected:** All tools listed (the plan text says "Nineteen tools", but the registries, `McpAccessTest` and the roadmap all say twenty-two: the plan wording is stale, expect 22); `get_article` returns the canonical export; `create_article` returns an id and version 1 and the article appears in the panel with the source MCP in its history; `list_projects` returns the REST lookup fields.
-**Why human:** Third-party client compatibility (protocol era, static headers, no OAuth discovery) cannot be asserted in Pest (research Assumption A3).
+**Test:** In the DDEV instance, issue a token with the four MCP abilities on the API token screen. Add the server to Claude Code as a remote HTTP server with the URL of `/mcp` and a static header `Authorization: Bearer <token>`. List the tools, call `get_article` on a fictional article, call `create_article` with a fictional title, call `list_projects`, then call `get_task` and `update_task` with a description and the returned `description_fingerprint`.
+**Expected:** All 22 tools are listed (the 24-10 plan text says "Nineteen tools"; that wording is stale, the registries, `McpAccessTest` and the roadmap say twenty-two). `get_article` returns the canonical export. `create_article` returns an id and version 1 and the article appears in the panel with the source MCP in its history. `list_projects` returns the REST lookup fields. `update_task` writes the description and is refused with a Czech message when the fingerprint is stale. Note whether the client lets you send `null` for a description (advisory 1).
+**Why human:** Third-party client compatibility (protocol era, static headers, no OAuth discovery) and the behavior of a schema-validating client cannot be asserted in Pest (research assumption A3). This end-of-phase check of plan 24-10 has never been done.
 
 ### Gaps Summary
 
-One gap blocks a clean pass. `open_retrospective` is an existence oracle for sensitive retrospectives: it is the only MCP path where a sensitive article's presence can be inferred, because the project resolves while the retrospective answers not found. This contradicts D-14 ("existence is never revealed") and the phase goal clause "sensitive articles are never exposed". The leak is a single boolean per project to the Admin's own AI client, with no content, title or id, so the owner may prefer to accept it as an override; otherwise the fix is a small change in `OpenRetrospectiveTool` plus the test at `PageRetrospectiveToolsTest.php:339`.
-
-Everything else in MCP-01 to MCP-08 is present, wired and covered by tests that passed in the orchestrator's DDEV run (full suite 9726 passed, Audit 782 passed, PHPStan, Pint, licenses and route caching clean). The remaining review warnings (WR-01 idempotency docblock overclaim and post-commit release, WR-03 row-merge lost update, WR-04 accepted blind description replace, WR-05 `tags: null`) do not contradict a stated must-have, but WR-01 and WR-03 are worth fixing in the same closure round. The real-client smoke test is still outstanding.
+No gaps. The single verifier gap of the first report (`open_retrospective` existence oracle) and the five review warnings are closed in code and covered by tests that pass in this run, including real-process concurrency proofs for idempotent takeover and row updates. The status is `human_needed` only because the real-client smoke test of plan 24-10 is outstanding. The three new review warnings are advisory and need owner decisions (clearing semantics in the schema, marking Partner-written text as untrusted, lossless link rendering); none contradicts MCP-01 to MCP-08 as written.
 
 ---
 
-_Verified: 2026-12-02T13:00:00Z_
+_Verified: 2026-12-02T18:00:00Z_
 _Verifier: Claude (gsd-verifier)_
