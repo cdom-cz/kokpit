@@ -343,9 +343,16 @@ final class ProjectResource extends Resource
                     ->relationship('client', 'name', static fn (Builder $query): Builder => $query->withoutGlobalScopes([SoftDeletingScope::class]))
                     ->searchable()
                     ->preload(),
+                // Several states at once; Done is left out by default, so finished projects stay out of
+                // the way until picked. An empty selection lists every state.
                 SelectFilter::make('status')
                     ->label(__('kokpit.projects.filters.status'))
-                    ->options(ProjectStatus::class),
+                    ->options(ProjectStatus::class)
+                    ->multiple()
+                    ->default(array_map(
+                        static fn (ProjectStatus $status): string => $status->value,
+                        array_filter(ProjectStatus::cases(), static fn (ProjectStatus $status): bool => $status !== ProjectStatus::Done),
+                    )),
                 SelectFilter::make('priority')
                     ->label(__('kokpit.projects.filters.priority'))
                     ->options(ProjectPriority::class),
