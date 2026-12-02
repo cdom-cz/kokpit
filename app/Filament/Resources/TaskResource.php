@@ -750,11 +750,25 @@ final class TaskResource extends Resource
     }
 
     /**
-     * The project of a task, an archived one included.
+     * The project of a task, an archived one included. Also read by the task page for its breadcrumb and its
+     * project entry, so an archived project still names and links its tasks.
      */
-    private static function projectOf(?Task $task): ?Project
+    public static function projectOf(?Task $task): ?Project
     {
         return $task === null ? null : Project::query()->withTrashed()->find($task->project_id);
+    }
+
+    /**
+     * The address of the Admin project page, or null. The link is built only for a viewer who may open the
+     * project (the resource access rule and the policy), so a link never gives anybody access (PR-04).
+     */
+    public static function projectUrl(?Project $project): ?string
+    {
+        if ($project === null || ! ProjectResource::canAccess() || ! ProjectResource::canView($project)) {
+            return null;
+        }
+
+        return ProjectResource::getUrl('view', ['record' => $project]);
     }
 
     /**
