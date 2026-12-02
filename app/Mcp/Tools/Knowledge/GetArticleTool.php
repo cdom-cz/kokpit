@@ -60,7 +60,9 @@ final class GetArticleTool extends KokpitTool
 
         $reader = app(ArticleReader::class);
 
-        if (! $reader->visible($id) instanceof KnowledgeArticle) {
+        $visibleBefore = $reader->visible($id);
+
+        if (! $visibleBefore instanceof KnowledgeArticle) {
             return ToolErrors::notFound();
         }
 
@@ -69,7 +71,7 @@ final class GetArticleTool extends KokpitTool
         // The export reads archived rows, so the article is resolved once more: it may have changed in between.
         $article = $reader->visible($id);
 
-        if ($article === null) {
+        if (! $article instanceof KnowledgeArticle) {
             return ToolErrors::notFound();
         }
 
