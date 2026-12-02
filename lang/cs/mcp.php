@@ -15,6 +15,7 @@ return [
         'write_failed' => 'Zápis se nepodařil. Zkuste to znovu.',
         'failed' => 'Nástroj selhal. Zkuste to znovu.',
         'article_too_large' => 'Článek je pro přenos přes MCP příliš velký. Otevřete ho v panelu.',
+        'secret_guard' => 'Text obsahuje možný tajný údaj, nic se neuložilo (:findings). Přes MCP nelze nález potvrdit: údaj odstraňte, nebo článek uložte v panelu Kokpitu.',
     ],
 
 ];

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Domain\Identity\ApiAbility;
+use App\Http\Middleware\LabelMcpActivitySource;
 use App\Mcp\Servers\KokpitServer;
 use Illuminate\Support\Facades\Route;
 use Laravel\Mcp\Facades\Mcp;
@@ -14,6 +15,7 @@ use Laravel\Mcp\Facades\Mcp;
  * an active Admin only, a Partner is answered 401), the any-of ability gate over the four MCP abilities and a
  * limit. Mcp::web() registers POST, GET and DELETE on the URI; wrapping the call in the group gives all three
  * the same checks, so no /mcp route exists without a credential check, an ability check and a limit (PD-24-1).
+ * LabelMcpActivitySource gives every activity row written during a request the source "mcp" (PD-24-8).
  *
  * There is one endpoint, not one group per ability (the rule of routes/api.php), because an MCP client talks to
  * one URL. The tool is the authorisation unit instead: every tool class extends App\Mcp\Support\KokpitTool, declares
@@ -31,6 +33,7 @@ Route::middleware([
         ApiAbility::CrmRead->value,
         ApiAbility::CrmWrite->value,
     ]),
+    LabelMcpActivitySource::class,
     'throttle:api-read',
 ])->group(static function (): void {
     Mcp::web('/mcp', KokpitServer::class);

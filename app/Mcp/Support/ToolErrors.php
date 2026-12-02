@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace App\Mcp\Support;
 
 use App\Domain\Knowledge\Exceptions\ArticleWriteFailed;
+use App\Domain\Knowledge\Exceptions\IncidentEntryGuardRefused;
+use App\Domain\Knowledge\Exceptions\SecretGuardRefused;
+use App\Domain\Knowledge\Guard\SecretFinding;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Validation\ValidationException;
@@ -31,6 +34,14 @@ final class ToolErrors
             return Response::error(__('mcp.errors.invalid_input', ['errors' => self::fieldErrors($e)]));
         }
 
+        if ($e instanceof SecretGuardRefused) {
+            return self::guardRefused($e->findings);
+        }
+
+        if ($e instanceof IncidentEntryGuardRefused) {
+            return self::guardRefused(array_merge(...array_values($e->findings)));
+        }
+
         if ($e instanceof ArticleWriteFailed) {
             return Response::error(__('mcp.errors.write_failed'));
         }
@@ -46,6 +57,27 @@ final class ToolErrors
     public static function notFound(): Response
     {
         return Response::error(__('api.errors.not_found'));
+    }
+
+    /**
+     * The refusal of the secret guard (D-15, D-20): the rule label and the line of every finding, never the matched
+     * value, and no way to confirm the finding over MCP.
+     *
+     * @param  list<SecretFinding>  $findings
+     */
+    private static function guardRefused(array $findings): Response
+    {
+        $lines = [];
+
+        foreach ($findings as $finding) {
+            $rule = __('knowledge.guard.rules.'.$finding->rule->value);
+
+            $lines[] = $finding->line > 0
+                ? __('knowledge.guard.finding', ['rule' => $rule, 'line' => $finding->line])
+                : __('knowledge.guard.finding_without_line', ['rule' => $rule]);
+        }
+
+        return Response::error(__('mcp.errors.secret_guard', ['findings' => implode(', ', $lines)]));
     }
 
     /**
