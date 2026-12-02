@@ -82,6 +82,7 @@ final class UpdateTaskTool extends KokpitTool
                 ->max(255)
                 ->description('The new title.'),
             'description' => $schema->string()
+                ->nullable()
                 ->description('The new description as plain text, or null to clear it. Replaces the whole description: read it with get_task first and send its description_fingerprint as description_based_on. Panel formatting (lists, links, emphasis) becomes plain paragraphs.'),
             'description_based_on' => $schema->string()
                 ->description('Required with description: the description_fingerprint from the get_task answer. Nothing is written when the description changed since.'),
@@ -92,8 +93,10 @@ final class UpdateTaskTool extends KokpitTool
                 ->enum(array_column(ProjectPriority::cases(), 'value'))
                 ->description('The new priority.'),
             'start_date' => $schema->string()
+                ->nullable()
                 ->description('The new start date as Y-m-d, or null to clear it.'),
             'due_date' => $schema->string()
+                ->nullable()
                 ->description('The new due date as Y-m-d, or null to clear it. Not before the start date.'),
             'assignee_id' => $schema->string()
                 ->description('The UUID of the new assignee: the Admin or an active user of the project client.'),
