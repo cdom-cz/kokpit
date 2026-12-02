@@ -21,6 +21,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
@@ -35,7 +36,8 @@ use InvalidArgumentException;
  * unambiguous and an ambiguous finding both refuse the change and no argument can confirm one (D-15).
  *
  * The stored row of an update or a removal is always read through the hub's own relation, so a row of another hub is not
- * found. A change keeps the fields it omits. A read never returns the task a follow-up was turned into (D-22).
+ * found. A change keeps the fields it omits: an update reads and merges them under the hub row lock (WR-03), and a hub
+ * hidden since its resolution is not found. A read never returns the task a follow-up was turned into (D-22).
  */
 final class IncidentRows
 {
@@ -142,51 +144,68 @@ final class IncidentRows
      * Changes one row of the hub. A field that is not given keeps its stored value; a nullable field given as null is
      * cleared.
      *
+     * The stored row is read and the omitted fields are merged inside one transaction that holds the hub row lock the row
+     * Actions take (hub first, then the row, the order of every panel change), so two parallel changes of different
+     * fields of one row both survive (WR-03). The hub is locked through {@see ArticleReader::base()}: a hub that turned
+     * sensitive or archived after the tool resolved it is not found and nothing is written or returned (D-14).
+     *
      * @param  array<string, mixed>  $given  the validated fields that were sent
      *
-     * @throws ModelNotFoundException a row id that is no row of this hub, or no UUID
+     * @throws ModelNotFoundException a hub that is no longer visible, a row id that is no row of this hub, or no UUID
      */
     public function update(User $actor, KnowledgeArticle $hub, string $list, string $rowId, array $given): Model
     {
-        $stored = $this->stored($hub, $list, $rowId);
+        return DB::transaction(function () use ($actor, $hub, $list, $rowId, $given): Model {
+            $locked = ArticleReader::base()
+                ->where('knowledge_articles.kind', ArticleKind::Incident->value)
+                ->whereKey($hub->getKey())
+                ->lockForUpdate()
+                ->first();
 
-        return match (true) {
-            $stored instanceof IncidentCause => app(ChangeIncidentCauses::class)->update(
-                $actor,
-                $hub,
-                $rowId,
-                $given['state'] ?? $stored->state,
-                $given['text'] ?? $stored->text,
-                false,
-            ),
-            $stored instanceof IncidentTimelineEntry => app(ChangeIncidentTimeline::class)->update(
-                $actor,
-                $hub,
-                $rowId,
-                array_key_exists('occurred_at', $given) ? self::instant($given['occurred_at']) : $stored->occurred_at,
-                $given['text'] ?? $stored->text,
-                false,
-            ),
-            $stored instanceof IncidentAction => app(ChangeIncidentActions::class)->update(
-                $actor,
-                $hub,
-                $rowId,
-                $given['text'] ?? $stored->text,
-                array_key_exists('taken_at', $given) ? self::instant($given['taken_at']) : $stored->taken_at,
-                false,
-            ),
-            $stored instanceof IncidentFollowUp => app(ChangeIncidentFollowUps::class)->update(
-                $actor,
-                $hub,
-                $rowId,
-                $given['title'] ?? $stored->title,
-                array_key_exists('details', $given) ? $given['details'] : $stored->details,
-                $given['due_date'] ?? $stored->due_date,
-                $given['status'] ?? $stored->status,
-                false,
-            ),
-            default => throw new InvalidArgumentException('Unknown incident row list.'),
-        };
+            if (! $locked instanceof KnowledgeArticle) {
+                throw new ModelNotFoundException;
+            }
+
+            $stored = $this->stored($locked, $list, $rowId);
+
+            return match (true) {
+                $stored instanceof IncidentCause => app(ChangeIncidentCauses::class)->update(
+                    $actor,
+                    $locked,
+                    $rowId,
+                    $given['state'] ?? $stored->state,
+                    $given['text'] ?? $stored->text,
+                    false,
+                ),
+                $stored instanceof IncidentTimelineEntry => app(ChangeIncidentTimeline::class)->update(
+                    $actor,
+                    $locked,
+                    $rowId,
+                    array_key_exists('occurred_at', $given) ? self::instant($given['occurred_at']) : $stored->occurred_at,
+                    $given['text'] ?? $stored->text,
+                    false,
+                ),
+                $stored instanceof IncidentAction => app(ChangeIncidentActions::class)->update(
+                    $actor,
+                    $locked,
+                    $rowId,
+                    $given['text'] ?? $stored->text,
+                    array_key_exists('taken_at', $given) ? self::instant($given['taken_at']) : $stored->taken_at,
+                    false,
+                ),
+                $stored instanceof IncidentFollowUp => app(ChangeIncidentFollowUps::class)->update(
+                    $actor,
+                    $locked,
+                    $rowId,
+                    $given['title'] ?? $stored->title,
+                    array_key_exists('details', $given) ? $given['details'] : $stored->details,
+                    $given['due_date'] ?? $stored->due_date,
+                    $given['status'] ?? $stored->status,
+                    false,
+                ),
+                default => throw new InvalidArgumentException('Unknown incident row list.'),
+            };
+        });
     }
 
     /**

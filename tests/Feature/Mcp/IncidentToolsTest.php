@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Domain\Identity\ApiAbility;
 use App\Domain\Identity\Models\User;
+use App\Domain\Knowledge\Actions\ArchiveArticle;
 use App\Domain\Knowledge\Actions\ChangeIncidentActions;
 use App\Domain\Knowledge\Actions\ChangeIncidentCauses;
 use App\Domain\Knowledge\Actions\ChangeIncidentFollowUps;
@@ -22,8 +23,10 @@ use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Shared\Auth\PartnerContext;
 use App\Domain\Shared\Models\Tag;
 use App\Domain\Tasks\Models\Task;
+use App\Mcp\Support\IncidentRows;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\Support\ApiFixtures;
@@ -590,6 +593,44 @@ it('clears the details of a follow-up and the time of an action when they are se
         ->and($action['row']['text'])->toBe('Ukázkový původní zásah.')
         ->and($followUp['row']['details'])->toBeNull()
         ->and($followUp['row']['title'])->toBe('Ukázkový původní úkol');
+});
+
+it('does not write a row of a hub that turned sensitive after the tool resolved it', function (): void {
+    [$admin] = incidentToolsToken();
+    $this->actingAs($admin);
+    $seed = incidentToolsSeed($admin);
+    $hubId = (string) $seed['hub']->getKey();
+    $causeId = (string) $seed['cause']->getKey();
+    $hub = IncidentRows::visibleHub($hubId);
+
+    incidentToolsSystem(static fn (): int => KnowledgeArticle::query()->whereKey($hubId)->update(['sensitive' => true]));
+
+    $update = static fn (): Model => app(IncidentRows::class)->update($admin, $hub, 'causes', $causeId, ['text' => 'Ukázkový text po zneviditelnění.']);
+    $stored = incidentToolsRows(IncidentCause::class, $hubId)[0];
+
+    expect($hub)->toBeInstanceOf(KnowledgeArticle::class)
+        ->and($update)->toThrow(ModelNotFoundException::class)
+        ->and($stored->text)->toBe('Ukázková původní hypotéza.')
+        ->and(incidentToolsActivity($hubId, 'incident_entry_changed'))->toHaveCount(0);
+});
+
+it('does not write a row of a hub that was archived after the tool resolved it', function (): void {
+    [$admin] = incidentToolsToken();
+    $this->actingAs($admin);
+    $seed = incidentToolsSeed($admin);
+    $hubId = (string) $seed['hub']->getKey();
+    $rowId = (string) $seed['follow_up']->getKey();
+    $hub = IncidentRows::visibleHub($hubId);
+
+    app(ArchiveArticle::class)->handle($admin, $seed['hub']);
+
+    $update = static fn (): Model => app(IncidentRows::class)->update($admin, $hub, 'follow_ups', $rowId, ['title' => 'Ukázkový název po archivaci']);
+    $stored = incidentToolsRows(IncidentFollowUp::class, $hubId)[0];
+
+    expect($hub)->toBeInstanceOf(KnowledgeArticle::class)
+        ->and($update)->toThrow(ModelNotFoundException::class)
+        ->and($stored->title)->toBe('Ukázkový původní úkol')
+        ->and(incidentToolsActivity($hubId, 'incident_entry_changed'))->toHaveCount(0);
 });
 
 it('logs a change without any row text', function (): void {
