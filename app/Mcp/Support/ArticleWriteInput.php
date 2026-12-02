@@ -6,10 +6,17 @@ namespace App\Mcp\Support;
 
 use App\Domain\Knowledge\Actions\ArticleClassification;
 use App\Domain\Knowledge\Actions\ArticleInput;
+use App\Domain\Knowledge\Actions\IncidentDetails;
+use App\Domain\Knowledge\Enums\ArticleKind;
+use App\Domain\Knowledge\Enums\IncidentSeverity;
+use App\Domain\Knowledge\Enums\IncidentStatus;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
+use App\Domain\Knowledge\Support\RetrospectiveSections;
 use App\Domain\Shared\Models\Tag;
 use App\Domain\Shared\Tags\TagType;
+use Carbon\CarbonImmutable;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Validation\ValidationException;
 
 /**
  * The one place that turns the arguments of an MCP write tool into the domain input of SaveArticle (Phase 24, D-11,
@@ -25,6 +32,16 @@ use Illuminate\Contracts\JsonSchema\JsonSchema;
  */
 final class ArticleWriteInput
 {
+    /**
+     * The arguments that classify an article: the folder, the two links and the tags.
+     */
+    private const array CLASSIFICATION_KEYS = ['folder_id', 'client_id', 'project_id', 'tags'];
+
+    /**
+     * The arguments that change the metadata of an incident hub.
+     */
+    private const array INCIDENT_KEYS = ['occurred_at', 'occurred_timezone', 'severity', 'incident_status', 'affected_system'];
+
     /**
      * The JSON schema of the shared arguments, for the AI client; every description is English.
      *
@@ -139,6 +156,18 @@ final class ArticleWriteInput
                 ->description('General articles and incidents only: the complete list of knowledge tag names, at most 20 of at most 40 characters; an empty list removes all tags, omit keeps them. A name equal to an existing tag ignoring case and accents uses that tag.'),
             'mark_sensitive' => $schema->boolean()
                 ->description('true marks the article sensitive and hides it from this server; there is no way to clear the mark here.'),
+            'occurred_at' => $schema->string()
+                ->description('Incident hubs only: when the incident happened, ISO-8601 with a UTC offset, for example 2026-03-01T09:30:00+01:00.'),
+            'occurred_timezone' => $schema->string()
+                ->description('Incident hubs only: the IANA time zone the time is shown in, for example Europe/Prague.'),
+            'severity' => $schema->string()
+                ->enum(array_column(IncidentSeverity::cases(), 'value'))
+                ->description('Incident hubs only: the severity.'),
+            'incident_status' => $schema->string()
+                ->enum(array_column(IncidentStatus::cases(), 'value'))
+                ->description('Incident hubs only: the status.'),
+            'affected_system' => $schema->string()
+                ->description('Incident hubs only: the affected system, 1 to 200 characters.'),
         ];
     }
 
@@ -166,6 +195,11 @@ final class ArticleWriteInput
             'tags' => ['nullable', 'array', 'max:'.ArticleClassification::MAX_TAGS],
             'tags.*' => ['string'],
             'mark_sensitive' => ['nullable', 'boolean'],
+            'occurred_at' => ['nullable', 'string', 'date_format:Y-m-d\TH:i:sP'],
+            'occurred_timezone' => ['nullable', 'string'],
+            'severity' => ['nullable', 'string', 'in:'.implode(',', array_column(IncidentSeverity::cases(), 'value'))],
+            'incident_status' => ['nullable', 'string', 'in:'.implode(',', array_column(IncidentStatus::cases(), 'value'))],
+            'affected_system' => ['nullable', 'string'],
         ];
     }
 
@@ -179,12 +213,11 @@ final class ArticleWriteInput
      */
     public static function forUpdate(KnowledgeArticle $stored, array $validated): ArticleInput
     {
-        $title = $validated['title'] ?? $stored->title;
-        $body = $validated['body'] ?? $stored->body_md;
+        self::assertKindAllows($stored->kind, $validated);
 
         return ArticleInput::from(
-            $title,
-            $body,
+            $validated['title'] ?? $stored->title,
+            self::bodyForUpdate($stored, $validated),
             filter_var($validated['mark_sensitive'] ?? false, FILTER_VALIDATE_BOOLEAN),
             false,
             self::classificationForUpdate($stored, $validated),
@@ -192,13 +225,132 @@ final class ArticleWriteInput
     }
 
     /**
+     * The metadata of an incident hub with every given field applied over the stored one, or null when the article is no
+     * incident hub or no hub field is given. The time is read with its offset and stored in UTC.
+     *
+     * @param  array<string, mixed>  $validated
+     *
+     * @throws ValidationException a field error of the incident metadata
+     */
+    public static function incidentDetails(KnowledgeArticle $hub, array $validated): ?IncidentDetails
+    {
+        if ($hub->kind !== ArticleKind::Incident || ! self::anyGiven($validated, self::INCIDENT_KEYS)) {
+            return null;
+        }
+
+        $occurredAt = $validated['occurred_at'] ?? null;
+
+        return IncidentDetails::from(
+            is_string($occurredAt) ? CarbonImmutable::parse($occurredAt)->utc() : $hub->occurred_at,
+            $validated['occurred_timezone'] ?? $hub->occurred_timezone,
+            $validated['severity'] ?? $hub->severity,
+            $validated['incident_status'] ?? $hub->incident_status,
+            $validated['affected_system'] ?? $hub->affected_system,
+        );
+    }
+
+    /**
+     * The rules of each kind, by the stored kind and never by an argument (D-09, PD-24-9, PD-24-10): a sub-page or a
+     * retrospective takes no classification, a retrospective is changed by sections and not by its body, the sections
+     * belong to a retrospective and the incident fields to an incident hub. A null value counts as not given.
+     *
+     * @param  array<string, mixed>  $validated
+     *
+     * @throws ValidationException
+     */
+    private static function assertKindAllows(ArticleKind $kind, array $validated): void
+    {
+        if (($kind === ArticleKind::IncidentPage || $kind === ArticleKind::Retrospective) && self::anyGiven($validated, self::CLASSIFICATION_KEYS)) {
+            throw ValidationException::withMessages(['classification' => __('mcp.errors.classification_not_allowed')]);
+        }
+
+        if ($kind === ArticleKind::Retrospective && self::anyGiven($validated, ['body'])) {
+            throw ValidationException::withMessages(['body' => __('mcp.errors.retrospective_body_not_allowed')]);
+        }
+
+        if ($kind !== ArticleKind::Retrospective && self::givenSections($validated) !== []) {
+            throw ValidationException::withMessages(['sections' => __('mcp.errors.sections_only_retrospective')]);
+        }
+
+        if ($kind !== ArticleKind::Incident && self::anyGiven($validated, self::INCIDENT_KEYS)) {
+            throw ValidationException::withMessages(['incident' => __('mcp.errors.incident_fields_not_allowed')]);
+        }
+    }
+
+    /**
+     * The body of an update: the given text, the stored one, or for a retrospective the four sections composed with the
+     * given ones laid over the stored ones (a retrospective without a given section keeps its stored body as it is).
+     *
+     * @param  array<string, mixed>  $validated
+     */
+    private static function bodyForUpdate(KnowledgeArticle $stored, array $validated): string
+    {
+        if ($stored->kind === ArticleKind::Retrospective) {
+            $sections = self::givenSections($validated);
+
+            return $sections === []
+                ? $stored->body_md
+                : RetrospectiveSections::compose(array_merge(RetrospectiveSections::parse($stored->body_md), $sections));
+        }
+
+        $body = $validated['body'] ?? null;
+
+        return is_string($body) ? $body : $stored->body_md;
+    }
+
+    /**
+     * The sections of a retrospective that were given (a null section is not given).
+     *
+     * @param  array<string, mixed>  $validated
+     * @return array<string, string>
+     */
+    private static function givenSections(array $validated): array
+    {
+        $sections = $validated['sections'] ?? null;
+
+        if (! is_array($sections)) {
+            return [];
+        }
+
+        $given = [];
+
+        foreach (RetrospectiveSections::KEYS as $key) {
+            if (isset($sections[$key]) && is_string($sections[$key])) {
+                $given[$key] = $sections[$key];
+            }
+        }
+
+        return $given;
+    }
+
+    /**
+     * Whether any of the keys is given with a value other than null.
+     *
+     * @param  array<string, mixed>  $validated
+     * @param  list<string>  $keys
+     */
+    private static function anyGiven(array $validated, array $keys): bool
+    {
+        foreach ($keys as $key) {
+            if (($validated[$key] ?? null) !== null) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * @param  array<string, mixed>  $validated
      */
     private static function classificationForUpdate(KnowledgeArticle $stored, array $validated): ?ArticleClassification
     {
-        $keys = ['folder_id', 'client_id', 'project_id', 'tags'];
+        // A sub-page and a retrospective take none (a null link sent to them is ignored, a given one was refused above).
+        if ($stored->kind === ArticleKind::IncidentPage || $stored->kind === ArticleKind::Retrospective) {
+            return null;
+        }
 
-        if (array_intersect($keys, array_keys($validated)) === []) {
+        if (array_intersect(self::CLASSIFICATION_KEYS, array_keys($validated)) === []) {
             return null;
         }
 

@@ -5,15 +5,22 @@ declare(strict_types=1);
 use App\Domain\Identity\ApiAbility;
 use App\Domain\Identity\Models\User;
 use App\Domain\Knowledge\Actions\RedactVersion;
+use App\Domain\Knowledge\Enums\IncidentSeverity;
+use App\Domain\Knowledge\Enums\IncidentStatus;
 use App\Domain\Knowledge\Enums\RedactionScope;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Knowledge\Models\KnowledgeArticleVersion;
 use App\Domain\Knowledge\Support\MarkdownNormaliser;
+use App\Domain\Knowledge\Support\RetrospectiveSections;
 use App\Domain\Shared\Auth\PartnerContext;
+use App\Domain\Shared\Models\Tag;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use Tests\Support\ApiFixtures;
 use Tests\Support\KnowledgeFixtures;
 use Tests\Support\McpHttp;
+use Tests\Support\SecretFixtures;
 
 /*
  * update_article over POST /mcp (Phase 24, MCP-03, MCP-07; D-09, D-10, D-11, D-14, D-15, D-19, D-20, PD-24-10): an
@@ -97,6 +104,43 @@ function updateArticleToolArguments(string $id, array $read, array $changes): ar
     ];
 }
 
+/**
+ * The numbers a client would have read from get_article for a freshly fixtured article.
+ *
+ * @return array{version: int, redaction_no: int}
+ */
+function updateArticleToolFresh(KnowledgeArticle $article): array
+{
+    $stored = updateArticleToolStored((string) $article->getKey());
+
+    return ['version' => $stored->version_no, 'redaction_no' => $stored->redaction_no];
+}
+
+/**
+ * The knowledge tag names of an article, sorted.
+ *
+ * @return list<string>
+ */
+function updateArticleToolTags(string $id): array
+{
+    return updateArticleToolSystem(static function () use ($id): array {
+        $names = updateArticleToolStored($id)->tagsWithType('knowledge')->map(static fn (Tag $tag): string => (string) $tag->name)->all();
+        sort($names);
+
+        return array_values($names);
+    });
+}
+
+/**
+ * Calls update_article with the numbers of the stored article and the given changes.
+ *
+ * @param  array<string, mixed>  $changes
+ */
+function updateArticleToolCall(string $token, KnowledgeArticle $article, array $changes): TestResponse
+{
+    return McpHttp::call($token, 'update_article', updateArticleToolArguments((string) $article->getKey(), updateArticleToolFresh($article), $changes));
+}
+
 it('updates the body with the version it read, creates the next version and reads it back', function (): void {
     [, $token] = updateArticleToolToken();
     $article = KnowledgeFixtures::article(['title' => 'Ukázkový postup', 'body_md' => updateArticleToolBody('Původní text.')]);
@@ -110,7 +154,8 @@ it('updates the body with the version it read, creates the next version and read
     $reread = McpHttp::call($token, 'get_article', ['article_id' => $id]);
 
     expect(McpHttp::isError($response))->toBeFalse()
-        ->and(array_keys($structured))->toBe(['article_id', 'kind', 'outcome', 'version', 'redaction_no', 'sensitive'])
+        ->and(array_keys($structured))->toBe(['article_id', 'kind', 'outcome', 'details_changed', 'version', 'redaction_no', 'sensitive'])
+        ->and($structured['details_changed'])->toBeFalse()
         ->and($structured['kind'])->toBe('general')
         ->and($structured['outcome'])->toBe('updated')
         ->and($structured['version'])->toBe($read['version'] + 1)
@@ -223,4 +268,342 @@ it('hides update_article from a knowledge:read-only token and refuses its call',
     expect(McpHttp::toolNames(McpHttp::list($token)))->not->toContain('update_article')
         ->and(McpHttp::isError($call))->toBeTrue()
         ->and(updateArticleToolStored((string) $article->getKey())->version_no)->toBe(1);
+});
+
+it('changes the folder, the client and the project of a general article, keeps omitted tags and never returns the share flag', function (): void {
+    [, $token] = updateArticleToolToken();
+    $folder = KnowledgeFixtures::folder('Example folder');
+    $oldClient = ApiFixtures::client();
+    $newClient = ApiFixtures::client();
+    $newProject = ApiFixtures::project($newClient);
+    $article = KnowledgeFixtures::taggedArticle(['Ukázka', 'Postup'], [
+        'title' => 'Ukázkový postup',
+        'body_md' => updateArticleToolBody('Původní text.'),
+        'folder_id' => $folder->getKey(),
+        'client_id' => $oldClient->getKey(),
+    ]);
+    $id = (string) $article->getKey();
+
+    $response = updateArticleToolCall($token, $article, [
+        'folder_id' => null,
+        'client_id' => $newClient->getKey(),
+        'project_id' => $newProject->getKey(),
+    ]);
+
+    $structured = McpHttp::structured($response);
+    $stored = updateArticleToolStored($id);
+
+    expect(McpHttp::isError($response))->toBeFalse()
+        ->and($structured)->not->toHaveKey('client_visible')
+        ->and($structured['outcome'])->toBe('classification_changed')
+        ->and($stored->folder_id)->toBeNull()
+        ->and($stored->client_id)->toBe($newClient->getKey())
+        ->and($stored->project_id)->toBe($newProject->getKey())
+        ->and($stored->version_no)->toBe(1)
+        ->and(updateArticleToolTags($id))->toBe(['Postup', 'Ukázka']);
+});
+
+it('withdraws the sharing of a shared article when the client changes and keeps it when only the body changes', function (): void {
+    [, $token] = updateArticleToolToken();
+    $client = ApiFixtures::client();
+    $otherClient = ApiFixtures::client();
+    $article = KnowledgeFixtures::shared($client->getKey(), ['title' => 'Ukázkový sdílený postup', 'body_md' => updateArticleToolBody('Původní text.')]);
+    $id = (string) $article->getKey();
+
+    $bodyOnly = updateArticleToolCall($token, $article, ['body' => 'Změněný text sdíleného postupu.']);
+    $keptShared = updateArticleToolStored($id)->client_visible;
+
+    $moved = updateArticleToolCall($token, $article, ['client_id' => $otherClient->getKey()]);
+    $stored = updateArticleToolStored($id);
+
+    expect(McpHttp::isError($bodyOnly))->toBeFalse()
+        ->and($keptShared)->toBeTrue()
+        ->and(McpHttp::isError($moved))->toBeFalse()
+        ->and($stored->client_id)->toBe($otherClient->getKey())
+        ->and($stored->client_visible)->toBeFalse()
+        ->and(McpHttp::structured($moved))->not->toHaveKey('client_visible')
+        ->and(McpHttp::text($moved))->not->toContain('client_visible');
+});
+
+it('changes the client, the project and the tags of an incident hub and refuses a folder', function (): void {
+    [, $token] = updateArticleToolToken();
+    $client = ApiFixtures::client();
+    $project = ApiFixtures::project($client);
+    $folder = KnowledgeFixtures::folder('Example folder');
+    $hub = KnowledgeFixtures::incident(['body_md' => updateArticleToolBody('Popis ukázkového incidentu.')]);
+    $id = (string) $hub->getKey();
+
+    $refused = updateArticleToolCall($token, $hub, ['folder_id' => $folder->getKey()]);
+    $changed = updateArticleToolCall($token, $hub, [
+        'client_id' => $client->getKey(),
+        'project_id' => $project->getKey(),
+        'tags' => ['výpadek', 'síť'],
+    ]);
+
+    $stored = updateArticleToolStored($id);
+
+    expect(McpHttp::isError($refused))->toBeTrue()
+        ->and(McpHttp::errorText($refused))->toContain(__('knowledge.incidents.errors.folder_not_allowed'))
+        ->and(McpHttp::isError($changed))->toBeFalse()
+        ->and(McpHttp::structured($changed)['kind'])->toBe('incident')
+        ->and($stored->folder_id)->toBeNull()
+        ->and($stored->client_id)->toBe($client->getKey())
+        ->and($stored->project_id)->toBe($project->getKey())
+        ->and(updateArticleToolTags($id))->toBe(['síť', 'výpadek']);
+});
+
+it('changes only the given incident fields of a hub without a new version', function (): void {
+    [, $token] = updateArticleToolToken();
+    $hub = KnowledgeFixtures::incident(['title' => 'Ukázkový incident', 'body_md' => updateArticleToolBody('Popis ukázkového incidentu.')]);
+    $before = updateArticleToolStored((string) $hub->getKey());
+
+    $response = updateArticleToolCall($token, $hub, [
+        'severity' => 'sev2',
+        'incident_status' => 'resolved',
+        'occurred_at' => '2026-03-01T09:30:00+01:00',
+    ]);
+
+    $structured = McpHttp::structured($response);
+    $stored = updateArticleToolStored((string) $hub->getKey());
+
+    expect(McpHttp::isError($response))->toBeFalse()
+        ->and($structured['details_changed'])->toBeTrue()
+        ->and($structured['outcome'])->toBe('unchanged')
+        ->and($structured['version'])->toBe(1)
+        ->and($stored->severity)->toBe(IncidentSeverity::Sev2)
+        ->and($stored->incident_status)->toBe(IncidentStatus::Resolved)
+        ->and($stored->occurred_at?->utc()->format('Y-m-d H:i'))->toBe('2026-03-01 08:30')
+        ->and($stored->occurred_timezone)->toBe($before->occurred_timezone)
+        ->and($stored->affected_system)->toBe($before->affected_system)
+        ->and($stored->title)->toBe('Ukázkový incident')
+        ->and($stored->body_md)->toBe($before->body_md)
+        ->and(updateArticleToolVersions((string) $hub->getKey()))->toBe(1);
+});
+
+it('stores a hub body change and its incident fields together as one new version', function (): void {
+    [, $token] = updateArticleToolToken();
+    $hub = KnowledgeFixtures::incident(['body_md' => updateArticleToolBody('Popis ukázkového incidentu.')]);
+    $id = (string) $hub->getKey();
+
+    $response = updateArticleToolCall($token, $hub, [
+        'body' => 'Nový popis ukázkového incidentu.',
+        'affected_system' => 'Ukázkový systém',
+    ]);
+
+    $structured = McpHttp::structured($response);
+    $stored = updateArticleToolStored($id);
+
+    expect(McpHttp::isError($response))->toBeFalse()
+        ->and($structured['outcome'])->toBe('updated')
+        ->and($structured['details_changed'])->toBeTrue()
+        ->and($stored->version_no)->toBe(2)
+        ->and($stored->affected_system)->toBe('Ukázkový systém')
+        ->and($stored->body_md)->toContain('Nový popis ukázkového incidentu.')
+        ->and(updateArticleToolVersions($id))->toBe(2);
+});
+
+it('refuses an invalid incident field in Czech and changes nothing', function (): void {
+    [, $token] = updateArticleToolToken();
+    $hub = KnowledgeFixtures::incident(['body_md' => updateArticleToolBody('Popis ukázkového incidentu.')]);
+
+    $zone = updateArticleToolCall($token, $hub, ['occurred_timezone' => 'Example/Nowhere']);
+    $severity = updateArticleToolCall($token, $hub, ['severity' => 'sev9']);
+    $stored = updateArticleToolStored((string) $hub->getKey());
+
+    expect(McpHttp::isError($zone))->toBeTrue()
+        ->and(McpHttp::errorText($zone))->toContain(__('knowledge.incidents.errors.timezone_unknown'))
+        ->and(McpHttp::isError($severity))->toBeTrue()
+        ->and(McpHttp::errorText($severity))->toContain('severity')
+        ->and($stored->severity)->toBe(IncidentSeverity::Sev3);
+});
+
+it('changes the title and body of an incident sub-page', function (): void {
+    [, $token] = updateArticleToolToken();
+    $hub = KnowledgeFixtures::incident();
+    $page = KnowledgeFixtures::incidentPage($hub, attributes: ['body_md' => updateArticleToolBody('Původní shrnutí.')]);
+
+    $response = updateArticleToolCall($token, $page, ['title' => 'Nové shrnutí', 'body' => 'Nový text shrnutí.']);
+
+    $stored = updateArticleToolStored((string) $page->getKey());
+
+    expect(McpHttp::isError($response))->toBeFalse()
+        ->and(McpHttp::structured($response)['kind'])->toBe('incident_page')
+        ->and($stored->title)->toBe('Nové shrnutí')
+        ->and($stored->body_md)->toContain('Nový text shrnutí.')
+        ->and($stored->version_no)->toBe(2);
+});
+
+it('refuses folder, client, project and tags on a sub-page and on a retrospective in Czech and changes nothing', function (): void {
+    [, $token] = updateArticleToolToken();
+    $client = ApiFixtures::client();
+    $project = ApiFixtures::project($client);
+    $page = KnowledgeFixtures::incidentPage(KnowledgeFixtures::incident(), attributes: ['body_md' => updateArticleToolBody('Původní shrnutí.')]);
+    $retrospective = KnowledgeFixtures::retrospective($project, ['body_md' => RetrospectiveSections::compose([])]);
+
+    $arguments = [
+        ['tags' => ['ukázka']],
+        ['client_id' => $client->getKey()],
+        ['folder_id' => KnowledgeFixtures::folder()->getKey()],
+    ];
+
+    foreach ([$page, $retrospective] as $article) {
+        foreach ($arguments as $changes) {
+            $response = updateArticleToolCall($token, $article, [...$changes, 'title' => 'Změněný název']);
+
+            expect(McpHttp::isError($response))->toBeTrue()
+                ->and(McpHttp::errorText($response))->toContain(__('mcp.errors.classification_not_allowed'))
+                ->and(updateArticleToolStored((string) $article->getKey())->title)->not->toBe('Změněný název');
+        }
+    }
+
+    expect(updateArticleToolTags((string) $page->getKey()))->toBe([]);
+});
+
+it('changes one section of a retrospective and keeps the other three', function (): void {
+    [, $token] = updateArticleToolToken();
+    $project = ApiFixtures::project(ApiFixtures::client());
+    $retrospective = KnowledgeFixtures::retrospective($project, ['body_md' => RetrospectiveSections::compose([
+        'description' => 'Ukázkový popis.',
+        'went_well' => 'Původní text o tom, co se povedlo.',
+        'learned' => 'Ukázkové poučení.',
+        'do_better' => 'Ukázkový nápad na zlepšení.',
+    ])]);
+
+    $response = updateArticleToolCall($token, $retrospective, ['sections' => ['went_well' => 'Nový text o tom, co se povedlo.']]);
+
+    $stored = updateArticleToolStored((string) $retrospective->getKey());
+    $sections = RetrospectiveSections::parse($stored->body_md);
+
+    expect(McpHttp::isError($response))->toBeFalse()
+        ->and(McpHttp::structured($response)['kind'])->toBe('retrospective')
+        ->and($sections['went_well'])->toBe('Nový text o tom, co se povedlo.')
+        ->and($sections['description'])->toBe('Ukázkový popis.')
+        ->and($sections['learned'])->toBe('Ukázkové poučení.')
+        ->and($sections['do_better'])->toBe('Ukázkový nápad na zlepšení.')
+        ->and($stored->version_no)->toBe(2);
+});
+
+it('refuses a retrospective body, a section with a heading line, sections on a general article and incident fields on a general article', function (): void {
+    [, $token] = updateArticleToolToken();
+    $project = ApiFixtures::project(ApiFixtures::client());
+    $retrospective = KnowledgeFixtures::retrospective($project, ['body_md' => RetrospectiveSections::compose([])]);
+    $general = KnowledgeFixtures::article(['title' => 'Ukázkový postup', 'body_md' => updateArticleToolBody('Původní text.')]);
+
+    $body = updateArticleToolCall($token, $retrospective, ['body' => 'Celý nový text.']);
+    $heading = updateArticleToolCall($token, $retrospective, ['sections' => ['went_well' => "Úvod\n\n## Co se povedlo\nDruhý nadpis"]]);
+    $sections = updateArticleToolCall($token, $general, ['sections' => ['went_well' => 'Text sekce.']]);
+    $incident = updateArticleToolCall($token, $general, ['severity' => 'sev1']);
+
+    expect(McpHttp::errorText($body))->toContain(__('mcp.errors.retrospective_body_not_allowed'))
+        ->and(McpHttp::errorText($heading))->toBe(__('mcp.errors.retrospective_section', [
+            'section' => 'went_well',
+            'reason' => __('mcp.errors.retrospective_reasons.heading'),
+        ]))
+        ->and(McpHttp::errorText($sections))->toContain(__('mcp.errors.sections_only_retrospective'))
+        ->and(McpHttp::errorText($incident))->toContain(__('mcp.errors.incident_fields_not_allowed'))
+        ->and(updateArticleToolStored((string) $retrospective->getKey())->version_no)->toBe(1)
+        ->and(updateArticleToolStored((string) $general->getKey())->version_no)->toBe(1);
+});
+
+it('marks an article sensitive without a new version and then answers not found for every later read and update', function (): void {
+    [, $token] = updateArticleToolToken();
+    $article = KnowledgeFixtures::article(['title' => 'Ukázkový postup', 'body_md' => updateArticleToolBody('Původní text.')]);
+    $id = (string) $article->getKey();
+
+    $marked = updateArticleToolCall($token, $article, ['mark_sensitive' => true]);
+    $read = McpHttp::call($token, 'get_article', ['article_id' => $id]);
+    $again = McpHttp::call($token, 'update_article', updateArticleToolArguments($id, ['version' => 1, 'redaction_no' => 0], ['mark_sensitive' => false]));
+
+    $structured = McpHttp::structured($marked);
+
+    expect($structured['outcome'])->toBe('sensitivity_changed')
+        ->and($structured['sensitive'])->toBeTrue()
+        ->and($structured['version'])->toBe(1)
+        ->and(updateArticleToolStored($id)->sensitive)->toBeTrue()
+        ->and(McpHttp::errorText($read))->toBe(__('api.errors.not_found'))
+        ->and(McpHttp::errorText($again))->toBe(__('api.errors.not_found'))
+        ->and(updateArticleToolStored($id)->sensitive)->toBeTrue();
+});
+
+it('answers the one not-found text for a sensitive, archived, unknown or malformed article and changes nothing', function (): void {
+    [, $token] = updateArticleToolToken();
+    $sensitive = KnowledgeFixtures::article(['title' => 'Citlivý ukázkový článek', 'sensitive' => true]);
+    $archived = KnowledgeFixtures::archived(['title' => 'Archivovaný ukázkový článek']);
+
+    $targets = [
+        (string) $sensitive->getKey(),
+        (string) $archived->getKey(),
+        (string) Str::uuid(),
+        'not-a-uuid',
+    ];
+
+    foreach ($targets as $target) {
+        $response = McpHttp::call($token, 'update_article', updateArticleToolArguments($target, ['version' => 1, 'redaction_no' => 0], ['title' => 'Změněný název']));
+
+        expect(McpHttp::isError($response))->toBeTrue()
+            ->and(McpHttp::errorText($response))->toBe(__('api.errors.not_found'));
+    }
+
+    expect(updateArticleToolStored((string) $sensitive->getKey())->title)->toBe('Citlivý ukázkový článek')
+        ->and(updateArticleToolStored((string) $archived->getKey())->title)->toBe('Archivovaný ukázkový článek');
+});
+
+it('answers not found for a sub-page of an archived hub and for a plain sub-page of a sensitive hub', function (): void {
+    [, $token] = updateArticleToolToken();
+    $archivedHub = KnowledgeFixtures::incident();
+    $archivedPage = KnowledgeFixtures::incidentPage($archivedHub, attributes: ['title' => 'Podstránka archivovaného incidentu']);
+    updateArticleToolSystem(static function () use ($archivedHub): void {
+        $archivedHub->delete();
+    });
+    $sensitiveHub = KnowledgeFixtures::incident(['sensitive' => true]);
+    $sensitivePage = KnowledgeFixtures::incidentPage($sensitiveHub, attributes: ['title' => 'Podstránka citlivého incidentu']);
+
+    foreach ([$archivedPage, $sensitivePage] as $page) {
+        $response = updateArticleToolCall($token, $page, ['title' => 'Změněný název']);
+
+        expect(McpHttp::isError($response))->toBeTrue()
+            ->and(McpHttp::errorText($response))->toBe(__('api.errors.not_found'))
+            ->and(updateArticleToolStored((string) $page->getKey())->title)->not->toBe('Změněný název');
+    }
+});
+
+it('refuses a body with a possible secret naming the rule and the line but never the value, and marks nothing sensitive', function (): void {
+    [, $token] = updateArticleToolToken();
+    $article = KnowledgeFixtures::article(['title' => 'Ukázkový postup', 'body_md' => updateArticleToolBody('Původní text.')]);
+    $id = (string) $article->getKey();
+    $secret = SecretFixtures::passwordAssignment();
+
+    $response = updateArticleToolCall($token, $article, ['body' => SecretFixtures::bodyWith($secret, 2)]);
+
+    $text = McpHttp::errorText($response);
+    $stored = updateArticleToolStored($id);
+
+    expect(McpHttp::isError($response))->toBeTrue()
+        ->and($text)->toContain(__('knowledge.guard.rules.password_assignment'))
+        ->and($text)->toContain('řádek 2')
+        ->and($stored->sensitive)->toBeFalse()
+        ->and($stored->version_no)->toBe(1)
+        ->and($stored->body_md)->toContain('Původní text.');
+
+    foreach (SecretFixtures::needles($secret) as $needle) {
+        expect($response->getContent())->not->toContain($needle);
+    }
+});
+
+it('offers no argument that acknowledges a finding or clears the share flag: extra arguments change nothing', function (): void {
+    [, $token] = updateArticleToolToken();
+    $client = ApiFixtures::client();
+    $article = KnowledgeFixtures::article(['title' => 'Ukázkový postup', 'body_md' => updateArticleToolBody('Původní text.'), 'client_id' => $client->getKey()]);
+
+    $response = updateArticleToolCall($token, $article, [
+        'body' => SecretFixtures::bodyWith(SecretFixtures::passwordAssignment(), 2),
+        'acknowledge' => true,
+        'client_visible' => true,
+    ]);
+
+    $stored = updateArticleToolStored((string) $article->getKey());
+
+    expect(McpHttp::isError($response))->toBeTrue()
+        ->and($stored->version_no)->toBe(1)
+        ->and($stored->client_visible)->toBeFalse();
 });

@@ -7,12 +7,15 @@ namespace App\Mcp\Tools\Knowledge;
 use App\Domain\Identity\ApiAbility;
 use App\Domain\Identity\Models\User;
 use App\Domain\Knowledge\Actions\SaveArticle;
+use App\Domain\Knowledge\Actions\SaveResult;
+use App\Domain\Knowledge\Actions\UpdateIncidentDetails;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Mcp\Support\ArticleReader;
 use App\Mcp\Support\ArticleWriteInput;
 use App\Mcp\Support\KokpitTool;
 use App\Mcp\Support\ToolErrors;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Support\Facades\DB;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
@@ -29,6 +32,10 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  * The client sends the version and the redaction number it read; a newer stored version or a redaction since then
  * refuses the change and writes nothing (D-10, KB-08). No idempotency key is needed: a retried call carries the same
  * base version, so it is stale after the first one succeeded.
+ *
+ * Every kind is served by its stored kind (D-09, PD-24-9, PD-24-10): a general article changes folder, links and tags, an
+ * incident hub its links, tags and incident metadata (stored by {@see UpdateIncidentDetails} in the same transaction as
+ * the versioned save), a sub-page its title and body, a retrospective its title and sections. See {@see ArticleWriteInput}.
  *
  * The article is resolved through {@see ArticleReader}, so a sensitive, archived, unknown or malformed id answers the one
  * not-found text (D-14). The secret-guard acknowledgment is a constant false and no argument maps to it (D-15); the
@@ -68,16 +75,25 @@ final class UpdateArticleTool extends KokpitTool
             return ToolErrors::notFound();
         }
 
+        // Every refusal of the kind rules and of the input comes before any write.
         $input = ArticleWriteInput::forUpdate($article, $validated);
+        $details = ArticleWriteInput::incidentDetails($article, $validated);
 
-        $result = app(SaveArticle::class)->update(
-            $actor,
-            $article,
-            $input,
-            (int) $validated['base_version'],
-            (int) $validated['base_redaction_no'],
-            acknowledge: false,
-        );
+        // The versioned save and the hub metadata are one change: both are stored or neither is.
+        [$result, $detailsChanged] = DB::transaction(/** @return array{0: SaveResult, 1: bool} */ static function () use ($actor, $article, $input, $details, $validated): array {
+            $result = app(SaveArticle::class)->update(
+                $actor,
+                $article,
+                $input,
+                (int) $validated['base_version'],
+                (int) $validated['base_redaction_no'],
+                acknowledge: false,
+            );
+
+            $changed = $details !== null && app(UpdateIncidentDetails::class)->handle($actor, $result->article->refresh(), $details);
+
+            return [$result, $changed];
+        });
 
         $article = $result->article->refresh();
 
@@ -85,6 +101,7 @@ final class UpdateArticleTool extends KokpitTool
             'article_id' => $article->getKey(),
             'kind' => $article->kind->value,
             'outcome' => $result->outcome->value,
+            'details_changed' => $detailsChanged,
             'version' => $article->version_no,
             'redaction_no' => $article->redaction_no,
             'sensitive' => $article->sensitive,
