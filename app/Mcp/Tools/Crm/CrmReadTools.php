@@ -23,6 +23,8 @@ final class CrmReadTools
      * @var list<class-string<KokpitTool>>
      */
     public const array CLASSES = [
+        ListClientsTool::class,
+        GetClientTool::class,
         ListProjectsTool::class,
         GetProjectTool::class,
     ];

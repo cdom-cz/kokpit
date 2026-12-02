@@ -6,10 +6,12 @@ use App\Domain\Clients\Models\Client;
 use App\Domain\Identity\ApiAbility;
 use App\Domain\Projects\Models\Project;
 use App\Domain\Shared\Auth\PartnerContext;
+use App\Domain\Shared\Money\Money;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\Support\ApiFixtures;
+use Tests\Support\FictionalCompanyId;
 use Tests\Support\McpHttp;
 
 /*
@@ -211,4 +213,89 @@ it('hides list_projects and refuses its call for a token with only the knowledge
 
     expect(McpHttp::toolNames($listed))->not->toContain('list_projects')
         ->and(McpHttp::isError($called))->toBeTrue();
+});
+
+/**
+ * A client with the given name, created as a system run.
+ *
+ * @param  array<string, mixed>  $attributes
+ */
+function crmReadToolsClient(string $name, array $attributes = []): Client
+{
+    return app(PartnerContext::class)->runAsSystem(
+        static fn (): Client => Client::factory()->create(['name' => $name, ...$attributes]),
+    );
+}
+
+it('lists the clients with exactly id and name in the REST order and never an archived one', function (): void {
+    $tokens = crmReadToolsTokens();
+    $oldest = crmReadToolsClient('Example client one');
+    $newest = crmReadToolsClient('Example client two');
+    crmReadToolsArchive(crmReadToolsClient('Example client archived'));
+
+    $items = crmReadToolsItems($tokens['mcp'], 'list_clients');
+
+    expect($items)->toBe(crmReadToolsRest($tokens['rest'], '/api/v1/clients'))
+        ->and(crmReadToolsIds($items))->toBe([$newest->id, $oldest->id])
+        ->and(array_keys($items[0]))->toBe(['id', 'name']);
+});
+
+it('reads one client by its uuid exactly as the REST lookup returns it', function (): void {
+    $tokens = crmReadToolsTokens();
+    $client = crmReadToolsClient('Example client one');
+
+    $response = McpHttp::call($tokens['mcp'], 'get_client', ['client' => $client->id]);
+    $response->assertOk();
+
+    expect(McpHttp::isError($response))->toBeFalse()
+        ->and(McpHttp::structured($response))->toBe(crmReadToolsRest($tokens['rest'], '/api/v1/clients/'.$client->id))
+        ->and(McpHttp::structured($response))->toBe(['id' => $client->id, 'name' => 'Example client one']);
+});
+
+it('answers not found for an archived client, an unknown uuid and a malformed value', function (): void {
+    $tokens = crmReadToolsTokens();
+    $archived = crmReadToolsClient('Example client archived');
+    crmReadToolsArchive($archived);
+
+    foreach ([$archived->id, (string) Str::uuid(), 'not-a-uuid'] as $reference) {
+        $response = McpHttp::call($tokens['mcp'], 'get_client', ['client' => $reference]);
+
+        expect(McpHttp::isError($response))->toBeTrue()
+            ->and(McpHttp::errorText($response))->toBe(crmReadToolsNotFound());
+    }
+});
+
+it('filters clients by a name that ignores case and diacritics and matches a percent sign literally', function (): void {
+    $tokens = crmReadToolsTokens();
+    $diacritics = crmReadToolsClient('Fiktivní klient');
+    $percent = crmReadToolsClient('Example 50% off');
+    crmReadToolsClient('Example other');
+
+    expect(crmReadToolsIds(crmReadToolsItems($tokens['mcp'], 'list_clients', ['name' => 'FIKTIVNI KL'])))->toBe([$diacritics->id])
+        ->and(crmReadToolsIds(crmReadToolsItems($tokens['mcp'], 'list_clients', ['name' => 'fiktivní'])))->toBe([$diacritics->id])
+        ->and(crmReadToolsIds(crmReadToolsItems($tokens['mcp'], 'list_clients', ['name' => '%'])))->toBe([$percent->id])
+        ->and(crmReadToolsItems($tokens['mcp'], 'list_clients', ['name' => 'nothing-like-this']))->toBe([]);
+});
+
+it('never lets a company number, an invoice address or a rate of a client reach the answer', function (): void {
+    $tokens = crmReadToolsTokens();
+    $companyNumber = FictionalCompanyId::valid();
+    $invoiceEmail = implode('', ['billing-', bin2hex(random_bytes(3)), '@example', '.com']);
+    $client = crmReadToolsClient('Example client one', [
+        'company_number' => $companyNumber,
+        'invoice_email' => $invoiceEmail,
+        'hourly_rate' => Money::ofMinor(7777700, 'CZK'),
+    ]);
+
+    $list = McpHttp::call($tokens['mcp'], 'list_clients');
+    $one = McpHttp::call($tokens['mcp'], 'get_client', ['client' => $client->id]);
+
+    foreach ([$list, $one] as $response) {
+        $text = McpHttp::text($response).json_encode(McpHttp::structured($response));
+
+        expect($text)->not->toContain($companyNumber)
+            ->and($text)->not->toContain($invoiceEmail)
+            ->and($text)->not->toContain('rate')
+            ->and($text)->not->toContain('email');
+    }
 });
