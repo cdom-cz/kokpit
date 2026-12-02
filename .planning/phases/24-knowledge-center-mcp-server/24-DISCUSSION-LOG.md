@@ -74,6 +74,13 @@
 
 ---
 
+## Tasks and comments (added mid-discussion)
+
+**User's request:** MCP can create tasks and write comments on them.
+**User's choice:** create and update tasks plus comments (widened beyond the recommended create-only); comments always internal; author is the token's Admin with normal notifications; new `crm:write` ability with idempotency.
+
+---
+
 ## Claude's Discretion
 
 MCP package choice, tool and argument names, pagination mechanics, body ceiling value, idempotency key transport, incident row input shape.

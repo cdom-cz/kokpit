@@ -53,7 +53,7 @@ The milestone is built schema and write seam first, guard before content, sharin
 - [x] **Phase 21: Incidents and Retrospectives** - Numbered incident hubs with causes, timeline, follow-ups and hidden sub-pages, and one fixed-format retrospective per project with an Admin-only time overview (completed 2026-12-01)
 - [x] **Phase 22: Knowledge Search** - Dedicated diacritics-insensitive full-text search with ranking, safe snippets, filters and the viewer's visibility rules (completed 2026-12-01)
 - [ ] **Phase 23: Client Sharing and AI Export** - Per-article client sharing, read-only Partner view proven by the Partner audit, and the canonical AI-readable export with Copy as Markdown for AI
-- [ ] **Phase 24: Knowledge Center MCP Server** - Admin-only MCP server that searches, reads, creates and updates knowledge articles of every kind (with knowledge tags) and reads clients, projects and tasks, under the same visibility, sensitivity, secret-guard and Partner-isolation rules as the panel
+- [ ] **Phase 24: Knowledge Center MCP Server** - Admin-only MCP server that searches, reads, creates and updates knowledge articles of every kind (with knowledge tags) and reads clients, projects and tasks, creates and updates tasks and writes internal task comments, under the same visibility, sensitivity, secret-guard and Partner-isolation rules as the panel
 
 **Mapping notes** (how the 45 v1.1 requirements were assigned, each to exactly one phase):
 
@@ -323,8 +323,8 @@ v1 phases (1-17.1) are complete; their progress is in [milestones/v1-ROADMAP.md]
 
 ### Phase 24: Knowledge Center MCP Server
 
-**Goal:** An Admin's MCP client can search, read, create and update knowledge articles of every kind (general, incident, sub-page, retrospective) and create and attach knowledge tags, and can read clients, projects and tasks, through a remote HTTP MCP server with Sanctum token abilities (`knowledge:read`, `knowledge:write`, `crm:read`), bound to the same visibility, sensitivity, secret-guard, versioning and Partner-isolation rules as the web panel; sensitive articles are never exposed, sharing is never set, no files or images are handled
-**Context:** `.planning/phases/24-knowledge-center-mcp-server/24-CONTEXT.md` (decisions D-01 to D-27; REQUIREMENTS.md `API-01` is the v2 REST and MCP line, requirement IDs for this phase are defined by the planner)
+**Goal:** An Admin's MCP client can search, read, create and update knowledge articles of every kind (general, incident, sub-page, retrospective) and create and attach knowledge tags, and can read clients, projects and tasks, create and update tasks and write internal comments on them, through a remote HTTP MCP server with Sanctum token abilities (`knowledge:read`, `knowledge:write`, `crm:read`, `crm:write`), bound to the same visibility, sensitivity, secret-guard, versioning and Partner-isolation rules as the web panel; sensitive articles are never exposed, sharing is never set, no files or images are handled
+**Context:** `.planning/phases/24-knowledge-center-mcp-server/24-CONTEXT.md` (decisions D-01 to D-31; REQUIREMENTS.md `API-01` is the v2 REST and MCP line, requirement IDs for this phase are defined by the planner)
 **Requirements**: TBD
 **Depends on:** Phase 23
 **Plans:** 0 plans

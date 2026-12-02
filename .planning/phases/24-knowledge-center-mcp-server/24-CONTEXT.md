@@ -10,9 +10,9 @@ A remote MCP server, served by the Kokpit Laravel application over HTTP, through
 
 **Scope amendment (owner decision, 2026-12-02):** the ROADMAP goal of Phase 24 says "search and read". The owner extended it during discuss-phase to **create and update** of every article kind (no file or image upload). The ROADMAP goal and `Requirements: TBD` for Phase 24 must be amended to match, and the planner must define requirement IDs (the v2 line `API-01` in REQUIREMENTS.md covers "REST API and MCP"; this phase delivers only the MCP part, and the REST API for knowledge stays deferred).
 
-**Second scope addition (owner decision, 2026-12-02):** the MCP server also **reads clients, projects and tasks** (read only), because knowledge work refers to them (article client and project links).
+**Second scope addition (owner decision, 2026-12-02):** the MCP server also **reads clients, projects and tasks**, because knowledge work refers to them (article client and project links). **Third scope addition (same day):** it can also **create and update tasks and write comments on tasks**.
 
-Out of this phase: writing clients, projects or tasks over MCP, a REST API for knowledge, Partner access through MCP, sharing a article with a client through MCP, image/file upload or download, version history, archive and restore, deletion, MCP resources and prompts, OAuth.
+Out of this phase: writing clients or projects over MCP, task move, archive, restore, escalation, checklist and timer over MCP, a REST API for knowledge, Partner access through MCP, sharing a article with a client through MCP, image/file upload or download, version history, archive and restore, deletion, MCP resources and prompts, OAuth.
 
 </domain>
 
@@ -47,11 +47,16 @@ Out of this phase: writing clients, projects or tasks over MCP, a REST API for k
 - **D-19:** The **activity log records writes** (create, update) like the panel, with the channel marked as MCP and the token identity, and **metadata only, never a title or a body**. Reads are not logged.
 - **D-20:** Tool errors (not found, secret guard, version conflict, rate limit, invalid input) are **Czech messages from `lang/cs`** and never contain a sensitive value or reveal a hidden article. Tool and parameter descriptions for the AI client remain English (D-05).
 
-### Clients, projects and tasks (read only)
-- **D-21:** MCP offers read tools **`list_clients`, `get_client`, `list_projects`, `get_project`, `list_tasks`, `get_task`**. Filters follow the REST lookups (projects by client and status, tasks by project and status). Archived clients and projects are not returned. **No write tool** for these entities.
-- **D-22:** They sit behind a **new ability `crm:read`**, separate from `knowledge:read` and `knowledge:write`, in their own route group with `auth:sanctum` + `abilities:` + `throttle:api-read`. A token for knowledge alone cannot read CRM data and the reverse.
+### Clients, projects and tasks (read; tasks also write)
+- **D-21:** MCP offers read tools **`list_clients`, `get_client`, `list_projects`, `get_project`, `list_tasks`, `get_task`**. Filters follow the REST lookups (projects by client and status, tasks by project and status). Archived clients and projects are not returned. Clients and projects have **no write tool**; the task write tools are D-28 to D-31.
+- **D-22:** Reads sit behind a **new ability `crm:read`**, separate from `knowledge:read` and `knowledge:write`, in their own route group with `auth:sanctum` + `abilities:` + `throttle:api-read`. A token for knowledge alone cannot read CRM data and the reverse.
 - **D-23:** Results **reuse the REST lookup resources and fields** of `/api/v1` (`ClientController`, `ProjectController`, `TaskController` and their resources), with no new projection, so the two surfaces cannot diverge. Any field the REST lookups hide (rates, prices, finance, contacts as personal data) stays hidden over MCP; the planner must confirm this field by field. Admin only, Partner token refused 401 (D-03), and the new routes and tools are declared in the Partner matrix.
 - **D-24:** The read tools return the same **Czech not-found message** for unknown and malformed references as the REST lookups (D-20).
+
+- **D-28:** Write tools **`create_task`** and **`update_task`**, plus **`add_task_comment`**, sit behind a **new ability `crm:write`** (route group with `auth:sanctum`, `abilities:crm:write`, `throttle:api-write`). Task writes call the existing Actions **`CreateTask`**, **`UpdateTask`** (and **`UpdateTaskDescription`** where it applies) and **`AddTaskComment`**, so the KEY-N numbering (gap-free under concurrency), RichText cleaning, project and people rules, subtasks, task tags, validation errors and policies behave exactly as in the panel. No second write path. No move, archive, restore, escalation, checklist toggle or timer over MCP.
+- **D-29:** The acting user is the **Admin who owns the token**, so the author, the requester or assignee defaults and the notifications are those of an Admin in the panel (`TaskNotifier` runs normally).
+- **D-30:** A comment written over MCP is **always internal** (`is_internal = true`, never an escalation): the Partner never sees it and receives no notification. The tool has no argument to change that. Comments are append-only, as in the panel; no edit or delete.
+- **D-31:** `create_task` and `add_task_comment` honour an **idempotency key** like D-12, so a retry creates neither a duplicate task nor a duplicate comment. `update_task` follows the Action's own conflict rules (planner to check whether UpdateTask has a concurrency guard and, if not, whether MCP needs an expected-state argument). Tool errors are Czech, `lang/cs` (D-20). Activity log: writes of tasks are logged as the panel logs them with channel MCP; comments are never written to the activity log (as `AddTaskComment` states).
 
 ### Tags
 - **D-25:** MCP offers a write tool **`create_tag`** for **knowledge tags only** (`TagType::Knowledge`; client tags are never listed, created or attached). The name is unique ignoring case and diacritics, so a duplicate request returns the existing tag instead of a second one. It sits behind `knowledge:write`. **No rename and no delete** over MCP (and none exist in the panel, Phase 19 D-04).
@@ -84,6 +89,7 @@ Out of this phase: writing clients, projects or tasks over MCP, a REST API for k
 - `.planning/phases/12-*/` — Partner permission matrix and audit (`PartnerMatrix`, `RouteRules`), decision that a guest without `Accept` gets a JSON 401 on `/api`
 
 ### Existing API pattern
+- `app/Domain/Tasks/Actions/CreateTask.php`, `UpdateTask.php`, `AddTaskComment.php`, `app/Domain/Tasks/TaskInput.php`, `TaskPeople.php` — the task write path reused by D-28
 - `app/Http/Controllers/Api/V1/ClientController.php`, `ProjectController.php`, `TaskController.php` and their resources — the lookup fields reused by D-21 to D-23
 - `routes/api.php` — group-per-ability pattern, `auth:sanctum`, `abilities:`, throttles, `EnsureIdempotency`
 - `app/Domain/Identity/ApiAbility.php` — ability enum to extend
@@ -135,7 +141,8 @@ External: the MCP specification (Streamable HTTP transport, tool definitions) �
 - Override of an ambiguous secret-guard finding over MCP.
 - Logging of reads in the activity log.
 - Renaming and deleting tags over MCP (no such function in the panel either).
-- Writing clients, projects or tasks over MCP (task create and update, timer); would be its own phase.
+- Writing clients or projects over MCP; task move, archive, escalation, checklist and timer over MCP.
+- Visible (client-facing) comments over MCP.
 
 </deferred>
 
