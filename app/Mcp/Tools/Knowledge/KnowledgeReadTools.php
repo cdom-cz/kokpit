@@ -25,5 +25,8 @@ final class KnowledgeReadTools
      */
     public const array CLASSES = [
         GetArticleTool::class,
+        SearchKnowledgeTool::class,
+        ListRecentTool::class,
+        ListFoldersAndTagsTool::class,
     ];
 }
