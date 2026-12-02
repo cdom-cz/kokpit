@@ -24,5 +24,8 @@ final class IncidentWriteTools
      */
     public const array CLASSES = [
         CreateIncidentTool::class,
+        AddIncidentRowTool::class,
+        UpdateIncidentRowTool::class,
+        RemoveIncidentRowTool::class,
     ];
 }

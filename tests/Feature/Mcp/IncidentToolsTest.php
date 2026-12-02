@@ -4,6 +4,11 @@ declare(strict_types=1);
 
 use App\Domain\Identity\ApiAbility;
 use App\Domain\Identity\Models\User;
+use App\Domain\Knowledge\Actions\ChangeIncidentActions;
+use App\Domain\Knowledge\Actions\ChangeIncidentCauses;
+use App\Domain\Knowledge\Actions\ChangeIncidentFollowUps;
+use App\Domain\Knowledge\Actions\ChangeIncidentTimeline;
+use App\Domain\Knowledge\Enums\ArticleKind;
 use App\Domain\Knowledge\Enums\CauseState;
 use App\Domain\Knowledge\Enums\FollowUpStatus;
 use App\Domain\Knowledge\Enums\IncidentSeverity;
@@ -20,6 +25,7 @@ use App\Domain\Tasks\Models\Task;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Tests\Support\ApiFixtures;
 use Tests\Support\KnowledgeFixtures;
 use Tests\Support\McpHttp;
@@ -454,4 +460,327 @@ it('stores a sensitive incident when mark_sensitive is true and then answers not
     expect($structured['sensitive'])->toBeTrue()
         ->and(McpHttp::isError($read))->toBeTrue()
         ->and(McpHttp::errorText($read))->toBe(__('api.errors.not_found'));
+});
+
+/**
+ * A visible incident hub with one row of each list, written through the row Actions of the panel.
+ *
+ * @return array{hub: KnowledgeArticle, cause: IncidentCause, timeline: IncidentTimelineEntry, action: IncidentAction, follow_up: IncidentFollowUp}
+ */
+function incidentToolsSeed(User $admin): array
+{
+    $hub = KnowledgeFixtures::incident(['title' => 'Ukázkový incident s řádky']);
+
+    return [
+        'hub' => $hub,
+        'cause' => app(ChangeIncidentCauses::class)->add($admin, $hub, 'hypothesis', 'Ukázková původní hypotéza.'),
+        'timeline' => app(ChangeIncidentTimeline::class)->add($admin, $hub, CarbonImmutable::parse('2026-11-30 20:20:00', 'UTC'), 'Ukázková původní událost.'),
+        'action' => app(ChangeIncidentActions::class)->add($admin, $hub, 'Ukázkový původní zásah.', null),
+        'follow_up' => app(ChangeIncidentFollowUps::class)->add($admin, $hub, 'Ukázkový původní úkol', 'Původní podrobnosti.', '2026-12-05'),
+    ];
+}
+
+/**
+ * The activity rows of an event on a hub, oldest first.
+ *
+ * @return list<object>
+ */
+function incidentToolsActivity(string $hubId, string $event): array
+{
+    return DB::table('activity_log')->where('subject_id', $hubId)->where('event', $event)->orderBy('created_at')->get()->all();
+}
+
+it('adds a timeline row to a visible hub and logs it with the source mcp, the token and no row text', function (): void {
+    [$admin, $token] = incidentToolsToken();
+    $this->actingAs($admin);
+    $seed = incidentToolsSeed($admin);
+    $hubId = (string) $seed['hub']->getKey();
+    $text = 'Ukázková nová událost '.bin2hex(random_bytes(4));
+
+    $response = McpHttp::call($token, 'add_incident_row', [
+        'hub_id' => $hubId,
+        'list' => 'timeline',
+        'occurred_at' => '2026-11-30T21:30:00+01:00',
+        'text' => $text,
+    ]);
+    $structured = McpHttp::structured($response);
+    $read = McpHttp::structured(McpHttp::call($token, 'get_article', ['article_id' => $hubId]));
+    $rows = array_values(array_filter(
+        incidentToolsActivity($hubId, 'incident_entry_added'),
+        static fn (object $row): bool => $row->source === 'mcp',
+    ));
+    $last = $rows[0];
+    $properties = (array) json_decode((string) $last->properties, true);
+    $everything = DB::table('activity_log')->get()->map(static fn (object $row): string => json_encode($row, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR))->implode("\n");
+
+    expect(McpHttp::isError($response))->toBeFalse()
+        ->and($structured['hub_id'])->toBe($hubId)
+        ->and($structured['list'])->toBe('timeline')
+        ->and($rows)->toHaveCount(1)
+        ->and($structured['row']['text'])->toBe($text)
+        ->and($structured['row']['occurred_at'])->toBe('2026-11-30T20:30:00+00:00')
+        ->and(array_column($read['incident_rows']['timeline'], 'id'))->toContain($structured['row']['id'])
+        ->and($last->source)->toBe('mcp')
+        ->and($last->causer_id)->toBe($admin->getKey())
+        ->and($properties['token_id'])->toBe(explode('|', $token)[0])
+        ->and($everything)->not->toContain($text);
+});
+
+it('adds a cause, an action and a follow-up to a visible hub', function (): void {
+    [$admin, $token] = incidentToolsToken();
+    $this->actingAs($admin);
+    $hubId = (string) incidentToolsSeed($admin)['hub']->getKey();
+
+    $cause = McpHttp::structured(McpHttp::call($token, 'add_incident_row', ['hub_id' => $hubId, 'list' => 'causes', 'state' => 'ruled_out', 'text' => 'Ukázková vyloučená příčina.']));
+    $action = McpHttp::structured(McpHttp::call($token, 'add_incident_row', ['hub_id' => $hubId, 'list' => 'actions', 'text' => 'Ukázkový nový zásah.', 'taken_at' => '2026-11-30T22:00:00+01:00']));
+    $followUp = McpHttp::structured(McpHttp::call($token, 'add_incident_row', ['hub_id' => $hubId, 'list' => 'follow_ups', 'title' => 'Ukázkový nový úkol', 'due_date' => '2026-12-10', 'status' => 'cancelled']));
+
+    expect($cause['row']['state'])->toBe('ruled_out')
+        ->and($action['row']['taken_at'])->toBe('2026-11-30T21:00:00+00:00')
+        ->and($followUp['row'])->toMatchArray(['title' => 'Ukázkový nový úkol', 'details' => null, 'due_date' => '2026-12-10', 'status' => 'cancelled'])
+        ->and(incidentToolsRows(IncidentCause::class, $hubId))->toHaveCount(2)
+        ->and(incidentToolsRows(IncidentAction::class, $hubId))->toHaveCount(2)
+        ->and(incidentToolsRows(IncidentFollowUp::class, $hubId))->toHaveCount(2);
+});
+
+it('changes only the given fields of a cause and of a follow-up', function (): void {
+    [$admin, $token] = incidentToolsToken();
+    $this->actingAs($admin);
+    $seed = incidentToolsSeed($admin);
+    $hubId = (string) $seed['hub']->getKey();
+
+    $cause = McpHttp::structured(McpHttp::call($token, 'update_incident_row', [
+        'hub_id' => $hubId,
+        'list' => 'causes',
+        'row_id' => (string) $seed['cause']->getKey(),
+        'state' => 'ruled_out',
+    ]));
+    $followUp = McpHttp::structured(McpHttp::call($token, 'update_incident_row', [
+        'hub_id' => $hubId,
+        'list' => 'follow_ups',
+        'row_id' => (string) $seed['follow_up']->getKey(),
+        'status' => 'done',
+    ]));
+    $changed = incidentToolsRows(IncidentFollowUp::class, $hubId)[0];
+
+    expect($cause['row']['state'])->toBe('ruled_out')
+        ->and($cause['row']['text'])->toBe('Ukázková původní hypotéza.')
+        ->and($followUp['row'])->toBe([
+            'id' => (string) $seed['follow_up']->getKey(),
+            'title' => 'Ukázkový původní úkol',
+            'details' => 'Původní podrobnosti.',
+            'due_date' => '2026-12-05',
+            'status' => 'done',
+        ])
+        ->and($changed->status)->toBe(FollowUpStatus::Done)
+        ->and($changed->title)->toBe('Ukázkový původní úkol');
+});
+
+it('clears the details of a follow-up and the time of an action when they are sent as null', function (): void {
+    [$admin, $token] = incidentToolsToken();
+    $this->actingAs($admin);
+    $seed = incidentToolsSeed($admin);
+    $hubId = (string) $seed['hub']->getKey();
+
+    McpHttp::call($token, 'update_incident_row', ['hub_id' => $hubId, 'list' => 'actions', 'row_id' => (string) $seed['action']->getKey(), 'taken_at' => '2026-11-30T22:00:00+01:00']);
+    $action = McpHttp::structured(McpHttp::call($token, 'update_incident_row', ['hub_id' => $hubId, 'list' => 'actions', 'row_id' => (string) $seed['action']->getKey(), 'taken_at' => null]));
+    $followUp = McpHttp::structured(McpHttp::call($token, 'update_incident_row', ['hub_id' => $hubId, 'list' => 'follow_ups', 'row_id' => (string) $seed['follow_up']->getKey(), 'details' => null]));
+
+    expect($action['row']['taken_at'])->toBeNull()
+        ->and($action['row']['text'])->toBe('Ukázkový původní zásah.')
+        ->and($followUp['row']['details'])->toBeNull()
+        ->and($followUp['row']['title'])->toBe('Ukázkový původní úkol');
+});
+
+it('logs a change without any row text', function (): void {
+    [$admin, $token] = incidentToolsToken();
+    $this->actingAs($admin);
+    $seed = incidentToolsSeed($admin);
+    $hubId = (string) $seed['hub']->getKey();
+    $text = 'Ukázkový nový text události '.bin2hex(random_bytes(4));
+
+    $response = McpHttp::call($token, 'update_incident_row', ['hub_id' => $hubId, 'list' => 'timeline', 'row_id' => (string) $seed['timeline']->getKey(), 'text' => $text]);
+    $rows = incidentToolsActivity($hubId, 'incident_entry_changed');
+    $everything = DB::table('activity_log')->get()->map(static fn (object $row): string => json_encode($row, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR))->implode("\n");
+
+    expect(McpHttp::isError($response))->toBeFalse()
+        ->and($rows)->toHaveCount(1)
+        ->and($rows[0]->source)->toBe('mcp')
+        ->and($everything)->not->toContain($text);
+});
+
+it('removes an action with the audited removal and lists the tool as destructive', function (): void {
+    [$admin, $token] = incidentToolsToken();
+    $this->actingAs($admin);
+    $seed = incidentToolsSeed($admin);
+    $hubId = (string) $seed['hub']->getKey();
+    $rowId = (string) $seed['action']->getKey();
+
+    $response = McpHttp::call($token, 'remove_incident_row', ['hub_id' => $hubId, 'list' => 'actions', 'row_id' => $rowId]);
+    $read = McpHttp::structured(McpHttp::call($token, 'get_article', ['article_id' => $hubId]));
+    $rows = incidentToolsActivity($hubId, 'incident_entry_removed');
+    $tools = McpHttp::message(McpHttp::list($token))['result']['tools'];
+    $tool = collect($tools)->firstWhere('name', 'remove_incident_row');
+
+    expect(McpHttp::isError($response))->toBeFalse()
+        ->and(McpHttp::structured($response))->toBe(['hub_id' => $hubId, 'list' => 'actions', 'row_id' => $rowId, 'removed' => true])
+        ->and($read['incident_rows']['actions'])->toBe([])
+        ->and(incidentToolsRows(IncidentAction::class, $hubId))->toBe([])
+        ->and($rows)->toHaveCount(1)
+        ->and($rows[0]->source)->toBe('mcp')
+        ->and(json_encode($rows[0], JSON_UNESCAPED_UNICODE))->not->toContain('původní zásah')
+        ->and($tool['annotations']['destructiveHint'])->toBeTrue()
+        ->and(collect($tools)->firstWhere('name', 'add_incident_row')['annotations']['destructiveHint'] ?? false)->toBeFalse();
+});
+
+it('keeps the task of a removed follow-up', function (): void {
+    [$admin, $token] = incidentToolsToken();
+    $this->actingAs($admin);
+    $seed = incidentToolsSeed($admin);
+    $taskId = incidentToolsSystem(static fn (): string => (string) Task::factory()->create()->getKey());
+
+    incidentToolsSystem(static fn (): bool => $seed['follow_up']->forceFill(['task_id' => $taskId, 'task_linked_at' => CarbonImmutable::parse('2026-12-01 09:00:00', 'UTC')])->save());
+
+    $response = McpHttp::call($token, 'remove_incident_row', ['hub_id' => (string) $seed['hub']->getKey(), 'list' => 'follow_ups', 'row_id' => (string) $seed['follow_up']->getKey()]);
+
+    expect(McpHttp::isError($response))->toBeFalse()
+        ->and(incidentToolsSystem(static fn (): bool => Task::query()->whereKey($taskId)->exists()))->toBeTrue();
+});
+
+it('refuses a secret in a row text on add and on update, names the rule, and changes nothing', function (): void {
+    [$admin, $token] = incidentToolsToken();
+    $this->actingAs($admin);
+    $seed = incidentToolsSeed($admin);
+    $hubId = (string) $seed['hub']->getKey();
+    $blocking = SecretFixtures::stripeLiveSecret();
+    $ambiguous = SecretFixtures::passwordAssignment();
+
+    $addBlocking = McpHttp::call($token, 'add_incident_row', ['hub_id' => $hubId, 'list' => 'actions', 'text' => 'Klíč je '.$blocking]);
+    $addAmbiguous = McpHttp::call($token, 'add_incident_row', ['hub_id' => $hubId, 'list' => 'follow_ups', 'title' => 'Ukázka', 'details' => $ambiguous, 'due_date' => '2026-12-05']);
+    $update = McpHttp::call($token, 'update_incident_row', ['hub_id' => $hubId, 'list' => 'causes', 'row_id' => (string) $seed['cause']->getKey(), 'text' => $ambiguous]);
+
+    expect(McpHttp::errorText($addBlocking))->toContain(__('knowledge.guard.rules.stripe_secret'))
+        ->and(McpHttp::errorText($addAmbiguous))->toContain(__('knowledge.guard.rules.password_assignment'))
+        ->and(McpHttp::errorText($update))->toContain(__('knowledge.guard.rules.password_assignment'))
+        ->and(incidentToolsRows(IncidentAction::class, $hubId))->toHaveCount(1)
+        ->and(incidentToolsRows(IncidentFollowUp::class, $hubId))->toHaveCount(1)
+        ->and(incidentToolsRows(IncidentCause::class, $hubId)[0]->text)->toBe('Ukázková původní hypotéza.')
+        ->and(incidentToolsStored($hubId)->sensitive)->toBeFalse();
+
+    foreach ([$addBlocking, $addAmbiguous, $update] as $response) {
+        foreach ([...SecretFixtures::needles($blocking), ...SecretFixtures::needles($ambiguous)] as $needle) {
+            expect($response->getContent())->not->toContain($needle);
+        }
+    }
+});
+
+it('answers not found for every row tool aimed at a hidden hub, a non-hub or a malformed id and changes nothing', function (): void {
+    [$admin, $token] = incidentToolsToken();
+    $this->actingAs($admin);
+    $seed = incidentToolsSeed($admin);
+    $rowId = (string) $seed['cause']->getKey();
+
+    $targets = [
+        'sensitive' => (string) KnowledgeFixtures::incident(['sensitive' => true])->getKey(),
+        'archived' => (string) KnowledgeFixtures::archived(['kind' => ArticleKind::Incident, 'title' => 'Archivovaný ukázkový incident'])->getKey(),
+        'general' => (string) KnowledgeFixtures::article(['title' => 'Ukázkový obecný článek'])->getKey(),
+        'sub-page' => (string) KnowledgeFixtures::incidentPage($seed['hub'])->getKey(),
+        'unknown' => (string) Str::uuid(),
+        'malformed' => 'ne-uuid',
+    ];
+
+    foreach ($targets as $label => $hubId) {
+        $calls = [
+            McpHttp::call($token, 'add_incident_row', ['hub_id' => $hubId, 'list' => 'causes', 'state' => 'hypothesis', 'text' => 'Ukázková hypotéza.']),
+            McpHttp::call($token, 'update_incident_row', ['hub_id' => $hubId, 'list' => 'causes', 'row_id' => $rowId, 'text' => 'Změněný text.']),
+            McpHttp::call($token, 'remove_incident_row', ['hub_id' => $hubId, 'list' => 'causes', 'row_id' => $rowId]),
+        ];
+
+        foreach ($calls as $call) {
+            expect([$label => McpHttp::isError($call)])->toBe([$label => true])
+                ->and([$label => McpHttp::errorText($call)])->toBe([$label => __('api.errors.not_found')]);
+        }
+    }
+
+    expect(incidentToolsRows(IncidentCause::class, (string) $seed['hub']->getKey()))->toHaveCount(1)
+        ->and(incidentToolsRows(IncidentCause::class, (string) $seed['hub']->getKey())[0]->text)->toBe('Ukázková původní hypotéza.')
+        ->and(incidentToolsSystem(static fn (): int => IncidentCause::query()->count()))->toBe(1);
+});
+
+it('does not touch a row of another hub, an unknown row or a malformed row id', function (): void {
+    [$admin, $token] = incidentToolsToken();
+    $this->actingAs($admin);
+    $seed = incidentToolsSeed($admin);
+    $other = incidentToolsSeed($admin);
+    $hubId = (string) $seed['hub']->getKey();
+    $foreign = (string) $other['cause']->getKey();
+
+    foreach ([$foreign, (string) Str::uuid(), 'ne-uuid'] as $rowId) {
+        $update = McpHttp::call($token, 'update_incident_row', ['hub_id' => $hubId, 'list' => 'causes', 'row_id' => $rowId, 'text' => 'Změněný text.']);
+        $remove = McpHttp::call($token, 'remove_incident_row', ['hub_id' => $hubId, 'list' => 'causes', 'row_id' => $rowId]);
+
+        expect(McpHttp::isError($update))->toBeTrue()
+            ->and(McpHttp::errorText($update))->toBe(__('api.errors.not_found'))
+            ->and(McpHttp::isError($remove))->toBeTrue()
+            ->and(McpHttp::errorText($remove))->toBe(__('api.errors.not_found'));
+    }
+
+    expect(incidentToolsRows(IncidentCause::class, (string) $other['hub']->getKey())[0]->text)->toBe('Ukázková původní hypotéza.')
+        ->and(incidentToolsRows(IncidentCause::class, $hubId))->toHaveCount(1);
+});
+
+it('adds one row for two add_incident_row calls with the same idempotency key', function (): void {
+    [$admin, $token] = incidentToolsToken();
+    $this->actingAs($admin);
+    $hubId = (string) incidentToolsSeed($admin)['hub']->getKey();
+    $arguments = ['hub_id' => $hubId, 'list' => 'causes', 'state' => 'hypothesis', 'text' => 'Ukázková opakovaná hypotéza.', 'idempotency_key' => 'row-'.bin2hex(random_bytes(4))];
+
+    $first = McpHttp::structured(McpHttp::call($token, 'add_incident_row', $arguments));
+    $second = McpHttp::structured(McpHttp::call($token, 'add_incident_row', $arguments));
+
+    expect($second['row']['id'])->toBe($first['row']['id'])
+        ->and(incidentToolsRows(IncidentCause::class, $hubId))->toHaveCount(2);
+});
+
+it('refuses a list that is nothing and a row without its required fields in Czech', function (): void {
+    [$admin, $token] = incidentToolsToken();
+    $this->actingAs($admin);
+    $seed = incidentToolsSeed($admin);
+    $hubId = (string) $seed['hub']->getKey();
+
+    $nonsense = McpHttp::call($token, 'add_incident_row', ['hub_id' => $hubId, 'list' => 'nonsense', 'text' => 'Ukázka.']);
+    $noState = McpHttp::call($token, 'add_incident_row', ['hub_id' => $hubId, 'list' => 'causes', 'text' => 'Ukázková příčina bez stavu.']);
+    $badStatus = McpHttp::call($token, 'update_incident_row', ['hub_id' => $hubId, 'list' => 'follow_ups', 'row_id' => (string) $seed['follow_up']->getKey(), 'status' => 'paused']);
+
+    expect(McpHttp::isError($nonsense))->toBeTrue()
+        ->and(McpHttp::errorText($nonsense))->toContain('list')
+        ->and(McpHttp::isError($noState))->toBeTrue()
+        ->and(McpHttp::errorText($noState))->toContain('state')
+        ->and(McpHttp::isError($badStatus))->toBeTrue()
+        ->and(McpHttp::errorText($badStatus))->toContain('status')
+        ->and(incidentToolsRows(IncidentCause::class, $hubId))->toHaveCount(1);
+});
+
+it('hides the three row tools from a knowledge:read-only token and refuses their calls', function (): void {
+    [$admin, $token] = incidentToolsToken([ApiAbility::KnowledgeRead]);
+    $this->actingAs($admin);
+    $seed = incidentToolsSeed($admin);
+    $hubId = (string) $seed['hub']->getKey();
+
+    $names = McpHttp::toolNames(McpHttp::list($token));
+    $add = McpHttp::call($token, 'add_incident_row', ['hub_id' => $hubId, 'list' => 'causes', 'state' => 'hypothesis', 'text' => 'Ukázka.']);
+    $remove = McpHttp::call($token, 'remove_incident_row', ['hub_id' => $hubId, 'list' => 'causes', 'row_id' => (string) $seed['cause']->getKey()]);
+
+    expect($names)->not->toContain('add_incident_row')
+        ->and($names)->not->toContain('update_incident_row')
+        ->and($names)->not->toContain('remove_incident_row')
+        ->and(McpHttp::isError($add))->toBeTrue()
+        ->and(McpHttp::isError($remove))->toBeTrue()
+        ->and(incidentToolsRows(IncidentCause::class, $hubId))->toHaveCount(1);
+});
+
+it('lists the four incident tools for a knowledge:write token', function (): void {
+    [, $token] = incidentToolsToken([ApiAbility::KnowledgeWrite]);
+
+    expect(McpHttp::toolNames(McpHttp::list($token)))->toContain('create_incident', 'add_incident_row', 'update_incident_row', 'remove_incident_row');
 });

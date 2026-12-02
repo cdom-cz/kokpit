@@ -9,6 +9,7 @@ use App\Domain\Knowledge\Actions\ChangeIncidentActions;
 use App\Domain\Knowledge\Actions\ChangeIncidentCauses;
 use App\Domain\Knowledge\Actions\ChangeIncidentFollowUps;
 use App\Domain\Knowledge\Actions\ChangeIncidentTimeline;
+use App\Domain\Knowledge\Enums\ArticleKind;
 use App\Domain\Knowledge\Enums\CauseState;
 use App\Domain\Knowledge\Enums\FollowUpStatus;
 use App\Domain\Knowledge\Models\IncidentAction;
@@ -86,27 +87,27 @@ final class IncidentRows
      */
     public static function rowRules(string $list, string $prefix, bool $partial): array
     {
-        $required = $partial ? 'sometimes' : 'required';
+        $required = $partial ? ['sometimes', 'required'] : ['required'];
         $optional = $partial ? ['sometimes', 'nullable'] : ['nullable'];
         $time = 'date_format:'.self::TIME_FORMAT;
 
         $fields = match ($list) {
             'causes' => [
-                'state' => [$required, 'string', 'in:'.implode(',', array_column(CauseState::cases(), 'value'))],
-                'text' => [$required, 'string'],
+                'state' => [...$required, 'string', 'in:'.implode(',', array_column(CauseState::cases(), 'value'))],
+                'text' => [...$required, 'string'],
             ],
             'timeline' => [
-                'occurred_at' => [$required, 'string', $time],
-                'text' => [$required, 'string'],
+                'occurred_at' => [...$required, 'string', $time],
+                'text' => [...$required, 'string'],
             ],
             'actions' => [
-                'text' => [$required, 'string'],
+                'text' => [...$required, 'string'],
                 'taken_at' => [...$optional, 'string', $time],
             ],
             'follow_ups' => [
-                'title' => [$required, 'string'],
+                'title' => [...$required, 'string'],
                 'details' => [...$optional, 'string'],
-                'due_date' => [$required, 'string', 'date_format:Y-m-d'],
+                'due_date' => [...$required, 'string', 'date_format:Y-m-d'],
                 'status' => [...$optional, 'string', 'in:'.implode(',', array_column(FollowUpStatus::cases(), 'value'))],
             ],
             default => throw new InvalidArgumentException('Unknown incident row list.'),
@@ -252,6 +253,17 @@ final class IncidentRows
         }
 
         return $rows;
+    }
+
+    /**
+     * The incident hub the MCP server may see, or null for an unknown, malformed, archived or sensitive hub, for the id
+     * of an article that is no incident hub, and for a sub-page (D-14, PD-24-6, PD-24-15).
+     */
+    public static function visibleHub(mixed $id): ?KnowledgeArticle
+    {
+        $hub = (new ArticleReader)->visible($id);
+
+        return $hub instanceof KnowledgeArticle && $hub->kind === ArticleKind::Incident ? $hub : null;
     }
 
     /**
