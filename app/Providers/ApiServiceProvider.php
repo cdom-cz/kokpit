@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Providers;
 
 use App\Domain\Identity\Models\User;
-use App\Domain\Identity\RoleName;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -30,10 +29,7 @@ final class ApiServiceProvider extends ServiceProvider
         Sanctum::authenticateAccessTokensUsing(static function (PersonalAccessToken $token, bool $isValid): bool {
             $user = $token->tokenable;
 
-            return $isValid
-                && $user instanceof User
-                && $user->deactivated_at === null
-                && $user->hasRole(RoleName::Admin->value);
+            return $isValid && $user instanceof User && $user->isActiveAdmin();
         });
 
         // Reads and writes are separate buckets (D-16), and each token has its own. The limit is read

@@ -20,7 +20,7 @@ function guardDisks(): array
     ];
 }
 
-function guardConfig(bool $requireAdminTwoFactor, bool $canaryHarness = false, mixed $activityLog = true, mixed $queueDefault = 'redis', mixed $mailDefault = 'smtp', mixed $appUrl = 'https://kokpit.example.com', mixed $cacheDefault = 'redis', mixed $temporaryDisk = 's3', mixed $defaultDisk = 'local'): Repository
+function guardConfig(bool $requireAdminTwoFactor, bool $canaryHarness = false, mixed $activityLog = true, mixed $queueDefault = 'redis', mixed $mailDefault = 'smtp', mixed $appUrl = 'https://kokpit.example.com', mixed $cacheDefault = 'redis', mixed $temporaryDisk = 's3', mixed $defaultDisk = 'local', mixed $privateKey = 'example-private-key', mixed $publicKey = 'example-public-key', mixed $redirectDomains = ['https://client.example.com']): Repository
 {
     return new Repository([
         'kokpit' => [
@@ -34,6 +34,8 @@ function guardConfig(bool $requireAdminTwoFactor, bool $canaryHarness = false, m
         'cache' => ['default' => $cacheDefault],
         'filesystems' => ['default' => $defaultDisk, 'disks' => guardDisks()],
         'livewire' => ['temporary_file_upload' => ['disk' => $temporaryDisk]],
+        'passport' => ['private_key' => $privateKey, 'public_key' => $publicKey],
+        'mcp' => ['redirect_domains' => $redirectDomains],
     ]);
 }
 
@@ -74,7 +76,7 @@ it('allows the canary harness outside production', function (): void {
 });
 
 it('treats a missing canary setting as off in production', function (): void {
-    ProductionConfigGuard::check(true, new Repository(['kokpit' => ['require_admin_two_factor' => true], 'activitylog' => ['enabled' => true], 'queue' => ['default' => 'redis'], 'mail' => ['default' => 'smtp'], 'app' => ['url' => 'https://kokpit.example.com'], 'cache' => ['default' => 'redis'], 'filesystems' => ['default' => 'local', 'disks' => guardDisks()], 'livewire' => ['temporary_file_upload' => ['disk' => 's3']]]));
+    ProductionConfigGuard::check(true, new Repository(['kokpit' => ['require_admin_two_factor' => true], 'activitylog' => ['enabled' => true], 'queue' => ['default' => 'redis'], 'mail' => ['default' => 'smtp'], 'app' => ['url' => 'https://kokpit.example.com'], 'cache' => ['default' => 'redis'], 'filesystems' => ['default' => 'local', 'disks' => guardDisks()], 'livewire' => ['temporary_file_upload' => ['disk' => 's3']], 'passport' => ['private_key' => 'example-private-key', 'public_key' => 'example-public-key']]));
 
     expect(true)->toBeTrue();
 });
@@ -243,3 +245,23 @@ it('allows the local temporary upload disk outside production', function (): voi
 it('treats a missing temporary upload setting as not a bucket in production', function (): void {
     ProductionConfigGuard::check(true, new Repository(['kokpit' => ['require_admin_two_factor' => true], 'activitylog' => ['enabled' => true], 'queue' => ['default' => 'redis'], 'mail' => ['default' => 'smtp'], 'app' => ['url' => 'https://kokpit.example.com'], 'cache' => ['default' => 'redis']]));
 })->throws(RuntimeException::class, 'LIVEWIRE_TEMPORARY_FILE_UPLOAD_DISK');
+
+it('throws in production without the OAuth signing keys', function (mixed $privateKey, mixed $publicKey): void {
+    expect(fn () => ProductionConfigGuard::check(true, guardConfig(true, privateKey: $privateKey, publicKey: $publicKey)))
+        ->toThrow(RuntimeException::class, 'PASSPORT_PRIVATE_KEY');
+})->with([
+    'no private key' => [null, 'example-public-key'],
+    'no public key' => ['example-private-key', null],
+    'an empty private key' => ['', 'example-public-key'],
+    'an empty public key' => ['example-private-key', ''],
+]);
+
+it('throws in production when any redirect domain is allowed', function (): void {
+    ProductionConfigGuard::check(true, guardConfig(true, redirectDomains: ['https://client.example.com', '*']));
+})->throws(RuntimeException::class, 'MCP_REDIRECT_DOMAINS');
+
+it('allows missing keys and a wildcard redirect domain outside production', function (): void {
+    ProductionConfigGuard::check(false, guardConfig(true, privateKey: null, publicKey: null, redirectDomains: ['*']));
+
+    expect(true)->toBeTrue();
+});

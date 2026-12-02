@@ -6,6 +6,7 @@ namespace App\Mcp\Support;
 
 use App\Domain\Identity\ApiAbility;
 use App\Domain\Identity\Models\User;
+use App\Domain\Identity\OAuth\McpConnection;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
@@ -15,11 +16,12 @@ use Throwable;
 /**
  * The base of every MCP tool of Kokpit (Phase 24, PD-24-1, D-05, D-20).
  *
- * The tool is the authorisation unit of the one /mcp endpoint, whose route group only checks that the token carries
- * one of the four MCP abilities. A tool declares exactly one ability in {@see self::requiredAbility()}:
+ * The tool is the authorisation unit of the one /mcp endpoint, whose route group checks that the OAuth access token
+ * carries the scope mcp:use. A tool declares exactly one ability in {@see self::requiredAbility()} and re-checks that
+ * the request comes through an OAuth connection that grants it ({@see McpConnection::grants()}):
  *
- * - {@see self::shouldRegister()} hides the tool from the tool list and from call resolution of a token without that
- *   ability, so for such a token the tool does not exist;
+ * - {@see self::shouldRegister()} hides the tool from the tool list and from call resolution without such a
+ *   connection, so the tool does not exist there;
  * - {@see self::handle()} repeats the check before anything runs (defence in depth) and answers a Czech error;
  * - an exception in {@see self::run()} is mapped to a Czech answer by {@see ToolErrors}, never to its own message.
  *
@@ -29,7 +31,7 @@ use Throwable;
 abstract class KokpitTool extends Tool
 {
     /**
-     * The one ability a token needs to see and call this tool.
+     * The one ability a connection needs to see and call this tool.
      */
     abstract public static function requiredAbility(): ApiAbility;
 
@@ -39,7 +41,7 @@ abstract class KokpitTool extends Tool
     abstract public static function isWrite(): bool;
 
     /**
-     * Hides the tool from the list and from call resolution unless the token of an Admin carries its ability.
+     * Hides the tool from the list and from call resolution unless the connection of an Admin grants its ability.
      */
     public function shouldRegister(Request $request): bool
     {
@@ -62,7 +64,7 @@ abstract class KokpitTool extends Tool
     }
 
     /**
-     * The work of the tool for the Admin behind the token; the ability is already checked.
+     * The work of the tool for the Admin behind the connection; the ability is already checked.
      */
     abstract protected function run(Request $request, User $actor): Response|ResponseFactory;
 
@@ -80,6 +82,6 @@ abstract class KokpitTool extends Tool
 
     private function tokenMayUse(mixed $user): bool
     {
-        return $user instanceof User && $user->tokenCan(static::requiredAbility()->value);
+        return McpConnection::of($user)?->grants(static::requiredAbility()) === true;
     }
 }

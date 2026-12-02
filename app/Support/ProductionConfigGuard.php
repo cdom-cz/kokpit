@@ -83,6 +83,22 @@ final class ProductionConfigGuard
                 .'The local disk is allowed for local development only.',
             );
         }
+
+        // The Passport key files in storage/ belong to one container, and a missing pair would only show at the first sign-in.
+        if (blank($config->get('passport.private_key')) || blank($config->get('passport.public_key'))) {
+            throw new RuntimeException(
+                'Refusing to boot in production: PASSPORT_PRIVATE_KEY and PASSPORT_PUBLIC_KEY must be set. '
+                .'Several containers must sign and verify the OAuth tokens of MCP clients with one key pair, and key files in storage/ are per container.',
+            );
+        }
+
+        // Dynamic client registration is anonymous: a wildcard would let anybody register a redirect to their own site.
+        if (in_array('*', (array) $config->get('mcp.redirect_domains'), true)) {
+            throw new RuntimeException(
+                'Refusing to boot in production: MCP_REDIRECT_DOMAINS must not contain "*". '
+                .'Name the domains an AI client may be redirected to after the sign-in.',
+            );
+        }
     }
 
     /**

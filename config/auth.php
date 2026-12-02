@@ -44,6 +44,12 @@ return [
             'driver' => 'session',
             'provider' => 'users',
         ],
+
+        // The guard of the one /mcp endpoint: a Passport access token, resolved only to an active Admin.
+        'mcp' => [
+            'driver' => 'passport',
+            'provider' => 'mcp_admins',
+        ],
     ],
 
     /*
@@ -67,6 +73,13 @@ return [
         'users' => [
             'driver' => 'eloquent',
             'model' => env('AUTH_MODEL', User::class),
+        ],
+
+        // The provider of the mcp guard (App\Domain\Identity\Auth\ActiveAdminUserProvider): a Partner, a user
+        // without a role and a deactivated Admin do not exist for it.
+        'mcp_admins' => [
+            'driver' => 'kokpit-active-admins',
+            'model' => User::class,
         ],
 
         // 'users' => [

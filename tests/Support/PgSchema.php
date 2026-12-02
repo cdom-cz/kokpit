@@ -27,6 +27,10 @@ final class PgSchema
      */
     public const array EXEMPT = [
         'migrations.id' => 'Laravel migrator table, created by the framework with an integer key',
+        'oauth_access_tokens.id' => 'the 80-character identifier league/oauth2-server generates, the jti of the JWT; Passport looks the row up by it',
+        'oauth_auth_codes.id' => 'the 80-character identifier league/oauth2-server generates and carries inside the encrypted authorization code',
+        'oauth_refresh_tokens.id' => 'the 80-character identifier league/oauth2-server generates and carries inside the encrypted refresh token',
+        'oauth_refresh_tokens.access_token_id' => 'foreign key to oauth_access_tokens.id, the league identifier of the access token',
         'failed_jobs.id' => 'framework failed-job store keys rows by its uuid column',
         'sessions.id' => 'opaque session string; sessions.user_id is still checked',
         'password_reset_tokens.email' => 'framework table keyed by e-mail',

@@ -189,7 +189,7 @@ it('refuses to boot the application provider in production with enforcement off'
 
 it('boots the application provider in production with enforcement on', function (): void {
     // The test suite runs with the canary harness on; production must not (D-04).
-    config(['kokpit.require_admin_two_factor' => true, 'kokpit.canary_harness' => false, 'queue.default' => 'redis', 'mail.default' => 'smtp', 'app.url' => 'https://kokpit.example.com', 'cache.default' => 'redis']);
+    config(['kokpit.require_admin_two_factor' => true, 'kokpit.canary_harness' => false, 'queue.default' => 'redis', 'mail.default' => 'smtp', 'app.url' => 'https://kokpit.example.com', 'cache.default' => 'redis', 'passport.private_key' => 'example-private-key', 'passport.public_key' => 'example-public-key']);
     $this->app['env'] = 'production';
 
     (new AppServiceProvider($this->app))->boot();
@@ -230,7 +230,7 @@ it('refuses to start a real production process with enforcement off and starts w
         $process = new Process(
             [PHP_BINARY, 'artisan', '--version'],
             base_path(),
-            ['APP_ENV' => 'production', 'APP_DEBUG' => 'false', 'KOKPIT_REQUIRE_ADMIN_2FA' => $enforcement, 'KOKPIT_CANARY_HARNESS' => 'false', 'QUEUE_CONNECTION' => 'redis', 'CACHE_STORE' => $cacheStore, 'MAIL_MAILER' => 'smtp', 'APP_URL' => 'https://kokpit.example.com'],
+            ['APP_ENV' => 'production', 'APP_DEBUG' => 'false', 'KOKPIT_REQUIRE_ADMIN_2FA' => $enforcement, 'KOKPIT_CANARY_HARNESS' => 'false', 'QUEUE_CONNECTION' => 'redis', 'CACHE_STORE' => $cacheStore, 'MAIL_MAILER' => 'smtp', 'APP_URL' => 'https://kokpit.example.com', 'PASSPORT_PRIVATE_KEY' => 'example-private-key', 'PASSPORT_PUBLIC_KEY' => 'example-public-key'],
         );
         $process->run();
 

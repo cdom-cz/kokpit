@@ -9,6 +9,7 @@ use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\Http;
 use Livewire\Livewire;
 use RuntimeException;
+use Tests\Support\PassportKeys;
 
 abstract class TestCase extends BaseTestCase
 {
@@ -48,6 +49,9 @@ abstract class TestCase extends BaseTestCase
                 $connection,
             ));
         }
+
+        // The /mcp tests sign real access tokens; the keys are generated once and ignored by git.
+        PassportKeys::ensure();
 
         return $app;
     }

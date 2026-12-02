@@ -3,11 +3,24 @@
 declare(strict_types=1);
 
 /*
- * Strings of the MCP layer (/mcp). Only the answers that reach a person live here, the tool errors; the tool and
- * parameter descriptions are English because the AI client reads them (D-05, D-20). No text names a value.
+ * Strings of the MCP layer (/mcp). Only the texts that reach a person live here, the OAuth consent screen and the tool
+ * errors; the tool and parameter descriptions are English because the AI client reads them (D-05, D-20). No text names
+ * a value.
  */
 
 return [
+
+    'oauth' => [
+        'title' => 'Připojení AI klienta',
+        'heading' => 'Povolit přístup klientovi :client?',
+        'redirect' => 'Po potvrzení vás Kokpit přesměruje na',
+        'signed_in' => 'Přihlášený účet: :email',
+        'grants' => 'Připojený klient bude moci vše z tohoto:',
+        'warning' => 'Povolte jen připojení, které jste právě teď sami zahájili. Název si klient zvolil sám a Kokpit ho neověřuje.',
+        'approve' => 'Povolit přístup',
+        'deny' => 'Zamítnout',
+        'forbidden' => 'Připojení AI klienta může povolit jen aktivní správce.',
+    ],
 
     'errors' => [
         'ability_missing' => 'Token nemá oprávnění pro tento nástroj.',

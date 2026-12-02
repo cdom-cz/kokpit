@@ -185,12 +185,31 @@ return [
     |   returns. A longer article is never shortened: the tool answers an error
     |   that sends the person to the panel.
     | page_size: items of one page of a listing or search tool.
+    | oauth: the OAuth sign-in of AI clients (Laravel Passport).
+    |   access_token_minutes: lifetime of an access token; the client renews it
+    |     by itself with its refresh token.
+    |   refresh_token_days: lifetime of a refresh token. Every refresh rotates
+    |     it, so a client unused for this long asks for approval again.
+    |   rate_limit: limits per client address of the anonymous OAuth endpoints:
+    |     register_per_minute and register_per_day for dynamic client
+    |     registration, token_per_minute for the token endpoint,
+    |     metadata_per_minute for the discovery documents.
     |
     */
 
     'mcp' => [
         'max_article_bytes' => 512000,
         'page_size' => 20,
+        'oauth' => [
+            'access_token_minutes' => 60,
+            'refresh_token_days' => 30,
+            'rate_limit' => [
+                'register_per_minute' => 5,
+                'register_per_day' => 50,
+                'token_per_minute' => 30,
+                'metadata_per_minute' => 60,
+            ],
+        ],
     ],
 
     /*
