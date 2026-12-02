@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Domain\Api\Idempotency\IdempotencyClaim;
 use App\Domain\Api\Idempotency\IdempotencyOutcome;
 use App\Domain\Api\Idempotency\IdempotencyStore;
 use App\Domain\Api\Models\IdempotencyKey;
@@ -168,16 +169,26 @@ it('wraps a keyed work in a transaction of its own', function (): void {
 it('rolls back a call that lost its claim, answers the in-progress refusal and leaves the claim to the call that took it', function (): void {
     [$admin, $token] = idempotentToolCallActor();
     $name = idempotentToolCallName();
-    $call = new IdempotentToolCall(app(IdempotencyStore::class));
+
+    // What a takeover by another process does to the claim of a call that went stale: it commits outside the work of this
+    // call, so the change must not sit inside the transaction of the work (that one is rolled back).
+    $store = new class extends IdempotencyStore
+    {
+        public function claim(string $tokenId, string $key, string $requestHash): IdempotencyClaim
+        {
+            $claim = parent::claim($tokenId, $key, $requestHash);
+
+            IdempotencyKey::query()->where('token_id', $tokenId)->update(['locked_at' => now()->addMinute()]);
+
+            return $claim;
+        }
+    };
 
     $thrown = null;
 
     try {
-        $call->run($admin, 'create_example', ['idempotency_key' => 'example-key-1'], static function () use ($name, $token): array {
+        (new IdempotentToolCall($store))->run($admin, 'create_example', ['idempotency_key' => 'example-key-1'], static function () use ($name): array {
             idempotentToolCallWrite($name);
-
-            // What a takeover by another process does to the claim of a call that went stale.
-            IdempotencyKey::query()->where('token_id', (string) $token->getKey())->update(['locked_at' => now()->addMinute()]);
 
             return ['ok' => true];
         });

@@ -237,6 +237,10 @@ function mcpTakeoverResult(Process $process): array
  */
 function mcpTakeoverWaiting(): int
 {
+    // The parent polls inside its own transaction, which caches the statistics snapshot from the first read on:
+    // without clearing it the parent would never see a backend that connected after that first read.
+    DB::select('select pg_stat_clear_snapshot()');
+
     return (int) DB::selectOne(
         "SELECT count(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND wait_event_type = 'Lock' AND wait_event = 'advisory'",
     )->n;
