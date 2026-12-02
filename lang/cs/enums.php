@@ -115,6 +115,7 @@ return [
         'job' => 'Úloha na pozadí',
         'webhook' => 'Webhook',
         'api' => 'API',
+        'mcp' => 'MCP',
     ],
 
     'health_status' => [

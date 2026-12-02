@@ -22,6 +22,9 @@ enum ActivitySourceLabel: string implements HasLabel
     /** A request to /api/v1, labelled by the LabelApiActivitySource middleware of the api route group. */
     case Api = 'api';
 
+    /** A request to /mcp, labelled by the LabelMcpActivitySource middleware of the MCP route group. */
+    case Mcp = 'mcp';
+
     public function getLabel(): string
     {
         return __('enums.activity_source_label.'.$this->value);

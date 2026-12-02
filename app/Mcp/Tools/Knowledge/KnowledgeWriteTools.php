@@ -24,5 +24,7 @@ final class KnowledgeWriteTools
     /**
      * @var list<class-string<KokpitTool>>
      */
-    public const array CLASSES = [];
+    public const array CLASSES = [
+        CreateArticleTool::class,
+    ];
 }
