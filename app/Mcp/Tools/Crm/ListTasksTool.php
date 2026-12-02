@@ -16,7 +16,6 @@ use App\Mcp\Support\LookupPage;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Validation\Rule;
 use Laravel\Mcp\Request;
-use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
 use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
@@ -64,7 +63,7 @@ final class ListTasksTool extends KokpitTool
         ];
     }
 
-    protected function run(Request $request, User $actor): Response|ResponseFactory
+    protected function run(Request $request, User $actor): ResponseFactory
     {
         $input = $request->validate([
             'name' => ['nullable', 'string', 'max:255'],

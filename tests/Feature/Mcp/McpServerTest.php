@@ -155,7 +155,7 @@ it('lists exactly the tools of its ability to a token holding one MCP ability', 
 it('lists get_article to a knowledge:read token and to no other single-ability token', function (): void {
     $admin = ApiFixtures::admin();
 
-    expect(mcpServerListedNames(ApiFixtures::token($admin, [ApiAbility::KnowledgeRead->value])))->toBe(['get_article'])
+    expect(mcpServerListedNames(ApiFixtures::token($admin, [ApiAbility::KnowledgeRead->value])))->toEqualCanonicalizing(['get_article', 'search_knowledge', 'list_recent', 'list_folders_and_tags'])
         ->and(mcpServerListedNames(ApiFixtures::token($admin, [ApiAbility::KnowledgeWrite->value])))->not->toContain('get_article')
         ->and(mcpServerListedNames(ApiFixtures::token($admin, [ApiAbility::CrmRead->value])))->not->toContain('get_article')
         ->and(mcpServerListedNames(ApiFixtures::token($admin, [ApiAbility::CrmWrite->value])))->not->toContain('get_article');
@@ -280,7 +280,7 @@ it('lists get_article to a legacy client after its handshake', function (): void
 
     $response->assertOk();
 
-    expect(McpHttp::toolNames($response))->toBe(['get_article']);
+    expect(McpHttp::toolNames($response))->toEqualCanonicalizing(['get_article', 'search_knowledge', 'list_recent', 'list_folders_and_tags']);
 });
 
 it('answers resources/list and prompts/list with a JSON-RPC error in both protocol eras', function (bool $legacy, string $method): void {

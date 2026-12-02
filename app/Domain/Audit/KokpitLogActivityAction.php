@@ -6,6 +6,7 @@ namespace App\Domain\Audit;
 
 use App\Domain\Identity\Models\User;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Laravel\Sanctum\PersonalAccessToken;
 use Spatie\Activitylog\Actions\LogActivityAction;
@@ -44,7 +45,9 @@ final class KokpitLogActivityAction extends LogActivityAction
         $token = $user instanceof User ? $user->currentAccessToken() : null;
 
         if ($token instanceof PersonalAccessToken) {
-            $activity->setAttribute('properties', collect($activity->getAttribute('properties'))->put('token_id', (string) $token->getKey()));
+            $properties = $activity->getAttribute('properties');
+
+            $activity->setAttribute('properties', ($properties instanceof Collection ? $properties : new Collection)->put('token_id', (string) $token->getKey()));
         }
     }
 }

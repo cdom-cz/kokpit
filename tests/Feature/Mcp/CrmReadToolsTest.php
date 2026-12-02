@@ -104,7 +104,7 @@ function crmReadToolsProjects(): array
         'projects' => [
             ApiFixtures::project($first, 'ALPHA'),
             ApiFixtures::project($first, 'BRAVO'),
-            ApiFixtures::project($second, 'CHARLIE'),
+            ApiFixtures::project($second, 'CHARL'),
         ],
     ];
 }
@@ -352,7 +352,7 @@ it('filters tasks by status and by a title typed without diacritics and refuses 
     $tokens = crmReadToolsTokens();
     [$open, $done, $other] = crmReadToolsTasks()['tasks'];
 
-    DB::table('tasks')->where('id', $done->id)->update(['status' => 'done']);
+    DB::table('tasks')->where('id', $done->id)->update(['status' => 'done', 'completed_at' => now()]);
     DB::table('tasks')->where('id', $other->id)->update(['title' => 'Příliš žluťoučký úkol']);
 
     $invalid = McpHttp::call($tokens['mcp'], 'list_tasks', ['status' => 'nonsense']);

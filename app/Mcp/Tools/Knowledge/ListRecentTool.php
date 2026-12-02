@@ -13,7 +13,6 @@ use App\Mcp\Support\KnowledgeHits;
 use App\Mcp\Support\KokpitTool;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
-use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
 use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
@@ -50,7 +49,7 @@ final class ListRecentTool extends KokpitTool
         return KnowledgeHits::filterSchema($schema);
     }
 
-    protected function run(Request $request, User $actor): Response|ResponseFactory
+    protected function run(Request $request, User $actor): ResponseFactory
     {
         $data = $request->validate(KnowledgeHits::filterRules());
 

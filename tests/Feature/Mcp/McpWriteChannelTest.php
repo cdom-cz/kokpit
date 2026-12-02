@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-use App\Domain\Audit\ActivitySource;
 use App\Domain\Api\Idempotency\IdempotencyOutcome;
 use App\Domain\Api\Idempotency\IdempotencyStore;
 use App\Domain\Api\Models\IdempotencyKey;
+use App\Domain\Audit\ActivitySource;
 use App\Domain\Audit\ActivitySourceLabel;
 use App\Domain\Identity\ApiAbility;
 use App\Domain\Identity\Models\User;

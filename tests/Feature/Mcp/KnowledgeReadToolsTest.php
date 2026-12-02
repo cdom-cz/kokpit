@@ -14,6 +14,7 @@ use App\Domain\Knowledge\Queries\SearchQuery;
 use App\Domain\Shared\Auth\PartnerContext;
 use App\Domain\Shared\Models\Tag;
 use App\Domain\Shared\Tags\TagType;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Tests\Support\ApiFixtures;
@@ -389,7 +390,7 @@ it('lists list_folders_and_tags for knowledge:read only', function (): void {
 });
 
 it('reports the incident reference of a visible hub and the edit time in UTC', function (): void {
-    $hub = KnowledgeFixtures::incident(['title' => 'Viditelný incident', 'edited_at' => '2026-03-04 10:15:00+01']);
+    $hub = KnowledgeFixtures::incident(['title' => 'Viditelný incident', 'edited_at' => Carbon::parse('2026-03-04 10:15:00+01:00')->utc()]);
 
     $response = McpHttp::call(knowledgeReadToolsToken(), 'list_recent', ['kind' => ['incident']]);
 

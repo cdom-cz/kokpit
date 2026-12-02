@@ -11,7 +11,6 @@ use App\Domain\Knowledge\Queries\KnowledgeTagCounts;
 use App\Mcp\Support\ArticleReader;
 use App\Mcp\Support\KokpitTool;
 use Laravel\Mcp\Request;
-use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
 use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
@@ -39,7 +38,7 @@ final class ListFoldersAndTagsTool extends KokpitTool
         return false;
     }
 
-    protected function run(Request $request, User $actor): Response|ResponseFactory
+    protected function run(Request $request, User $actor): ResponseFactory
     {
         $folders = array_map(static fn (array $node): array => [
             'id' => $node['id'],

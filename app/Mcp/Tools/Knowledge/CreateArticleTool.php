@@ -12,7 +12,6 @@ use App\Mcp\Support\IdempotentToolCall;
 use App\Mcp\Support\KokpitTool;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
-use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
 use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
@@ -60,13 +59,13 @@ final class CreateArticleTool extends KokpitTool
         ];
     }
 
-    protected function run(Request $request, User $actor): Response|ResponseFactory
+    protected function run(Request $request, User $actor): ResponseFactory
     {
         $validated = $request->validate([...ArticleWriteInput::rules(true), 'idempotency_key' => ['nullable', 'string']]);
 
         $data = app(IdempotentToolCall::class)->run($actor, 'create_article', $validated, static function () use ($actor, $validated): array {
             $result = app(SaveArticle::class)->create($actor, ArticleWriteInput::forCreate($validated, true), acknowledge: false);
-            $article = $result->article;
+            $article = $result->article->refresh();
 
             return [
                 'article_id' => $article->getKey(),

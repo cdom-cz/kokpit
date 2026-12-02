@@ -14,7 +14,6 @@ use App\Mcp\Support\KnowledgeHits;
 use App\Mcp\Support\KokpitTool;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
-use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
 use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
@@ -56,7 +55,7 @@ final class SearchKnowledgeTool extends KokpitTool
         ];
     }
 
-    protected function run(Request $request, User $actor): Response|ResponseFactory
+    protected function run(Request $request, User $actor): ResponseFactory
     {
         // `present` and not `required`: an empty query is a valid request that returns no hits.
         $data = $request->validate([

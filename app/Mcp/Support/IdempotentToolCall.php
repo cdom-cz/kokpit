@@ -7,6 +7,7 @@ namespace App\Mcp\Support;
 use App\Domain\Api\Idempotency\IdempotencyOutcome;
 use App\Domain\Api\Idempotency\IdempotencyStore;
 use App\Domain\Identity\Models\User;
+use App\Http\Middleware\EnsureIdempotency;
 use Closure;
 use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\PersonalAccessToken;
@@ -14,7 +15,7 @@ use Throwable;
 
 /**
  * The idempotency key of an MCP create tool (Phase 24, MCP-03, D-12, PD-24-7): the same store and the same semantics as
- * the Idempotency-Key header of the REST API ({@see \App\Http\Middleware\EnsureIdempotency}), with the key carried as a
+ * the Idempotency-Key header of the REST API ({@see EnsureIdempotency}), with the key carried as a
  * tool argument, because a tool call has no header the AI client controls.
  *
  * The key belongs to the access token that sent it, so a result is never replayed to another token. The request hash is
