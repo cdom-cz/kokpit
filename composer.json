@@ -24,6 +24,7 @@
         "knuckleswtf/scribe": "^5.11",
         "laravel/framework": "^13.17",
         "laravel/horizon": "^5.50",
+        "laravel/mcp": "^1.3",
         "laravel/sanctum": "^4.3",
         "laravel/tinker": "^3.0",
         "league/commonmark": "^2.10",

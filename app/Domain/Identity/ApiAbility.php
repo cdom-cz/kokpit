@@ -11,6 +11,9 @@ use Filament\Support\Contracts\HasLabel;
  *
  * The backed value is the ability string stored on the token and named in the
  * `abilities:` route middleware, so a route and a token can never drift apart.
+ *
+ * The last four cases are the MCP abilities (Phase 24, D-02, D-22, D-28): one `/mcp` endpoint, and each MCP tool
+ * declares exactly one of them (see App\Mcp\Support\KokpitTool).
  */
 enum ApiAbility: string implements HasLabel
 {
@@ -19,6 +22,10 @@ enum ApiAbility: string implements HasLabel
     case FinanceRead = 'finance:read';
     case FinanceWrite = 'finance:write';
     case ContactsRead = 'contacts:read';
+    case KnowledgeRead = 'knowledge:read';
+    case KnowledgeWrite = 'knowledge:write';
+    case CrmRead = 'crm:read';
+    case CrmWrite = 'crm:write';
 
     /**
      * The Czech label shown on the token screen, one place for the list badges and the create options.

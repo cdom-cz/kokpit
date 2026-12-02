@@ -66,7 +66,8 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->dontReport(InvalidWebhookSignature::class);
         $exceptions->render(static fn (InvalidWebhookSignature $e, Request $request) => response()->json(['message' => 'invalid signature'], 400));
 
+        // /mcp answers JSON too (a 401 for a guest), also for a client whose Accept header lists text/event-stream first.
         $exceptions->shouldRenderJsonWhen(
-            fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
+            fn (Request $request) => $request->is('api/*') || $request->is('mcp') || $request->expectsJson(),
         );
     })->create();
