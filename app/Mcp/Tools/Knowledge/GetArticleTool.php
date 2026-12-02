@@ -6,9 +6,11 @@ namespace App\Mcp\Tools\Knowledge;
 
 use App\Domain\Identity\ApiAbility;
 use App\Domain\Identity\Models\User;
+use App\Domain\Knowledge\Enums\ArticleKind;
 use App\Domain\Knowledge\Export\ArticleMarkdownExport;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Mcp\Support\ArticleReader;
+use App\Mcp\Support\IncidentRows;
 use App\Mcp\Support\KokpitTool;
 use App\Mcp\Support\ToolErrors;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -22,6 +24,9 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 /**
  * get_article (Phase 24, MCP-02, D-07, PD-24-5): one knowledge article as the canonical Markdown export of Phase 23,
  * byte for byte, plus the structured metadata a later update needs (the id, the kind and the two version numbers).
+ *
+ * For an incident hub the structured content also carries `incident_rows`: the id and the values of every cause, timeline
+ * entry, action and follow-up, never the task a follow-up was turned into (PD-24-19, D-22). The text is not changed by it.
  *
  * The article must be visible to the MCP server ({@see ArticleReader::base()}) before the export runs and again
  * after it: the exporter reads archived rows too, so the reader is the gate and the export is only the composer.
@@ -80,11 +85,18 @@ final class GetArticleTool extends KokpitTool
             return Response::error(__('mcp.errors.article_too_large'));
         }
 
-        return $this->result([
+        $data = [
             'article_id' => $article->getKey(),
             'kind' => $article->kind->value,
             'version' => $article->version_no,
             'redaction_no' => $article->redaction_no,
-        ], $text);
+        ];
+
+        // The rows of an incident hub stand beside the export, which stays as it is (D-07, D-08, PD-24-19).
+        if ($article->kind === ArticleKind::Incident) {
+            $data['incident_rows'] = IncidentRows::read($article);
+        }
+
+        return $this->result($data, $text);
     }
 }
