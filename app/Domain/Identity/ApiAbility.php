@@ -44,4 +44,15 @@ enum ApiAbility: string implements HasLabel
     {
         return array_map(static fn (self $ability): string => $ability->value, self::cases());
     }
+
+    /**
+     * The abilities of the one `/mcp` endpoint, in declaration order. A test keeps this list equal to the ability
+     * gate of routes/ai.php.
+     *
+     * @return list<self>
+     */
+    public static function mcp(): array
+    {
+        return [self::KnowledgeRead, self::KnowledgeWrite, self::CrmRead, self::CrmWrite];
+    }
 }
