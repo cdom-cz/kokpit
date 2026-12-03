@@ -3,14 +3,23 @@
 declare(strict_types=1);
 
 use App\Domain\Identity\Models\OAuthClient;
+use App\Domain\Identity\Models\User;
+use App\Domain\Shared\Auth\PartnerContext;
+use App\Domain\Shared\Models\Activity;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
+use Laravel\Passport\Bridge\Client as BridgeClient;
+use Laravel\Passport\Bridge\Scope as BridgeScope;
+use Laravel\Passport\Bridge\User as BridgeUser;
 use Laravel\Passport\ClientRepository;
+use League\OAuth2\Server\RequestTypes\AuthorizationRequest;
 use Tests\Support\ApiFixtures;
 use Tests\Support\Canary;
 
 /*
  * PKCE S256 on the authorization endpoint of the MCP sign-in: every other method and a missing challenge are refused
- * for any client type, before anything is written to the session. Every value is fictional and assembled at runtime.
+ * for any client type, before anything is written to the session. Approve and deny reach the grant only through a
+ * validated request, and approve refuses a pending one without S256. Every value is fictional and assembled at runtime.
  */
 
 /**
@@ -61,6 +70,50 @@ function mcpOAuthPkceAssertRefused(TestResponse $response): void
     expect($response->headers->get('Location'))->toBeNull();
 }
 
+/**
+ * A pending authorization request, built the way league builds it, as the session of the consent screen holds it.
+ */
+function mcpOAuthPkcePending(OAuthClient $client, User $admin, ?string $challenge, ?string $method): AuthorizationRequest
+{
+    $pending = new AuthorizationRequest;
+    $pending->setGrantTypeId('authorization_code');
+    $pending->setClient(new BridgeClient((string) $client->getKey(), $client->name, $client->redirect_uris));
+    $pending->setUser(new BridgeUser((string) $admin->getAuthIdentifier()));
+    $pending->setScopes([new BridgeScope('mcp:use')]);
+    $pending->setRedirectUri(mcpOAuthPkceRedirect());
+    $pending->setState('example-state');
+
+    if ($challenge !== null) {
+        $pending->setCodeChallenge($challenge);
+    }
+
+    if ($method !== null) {
+        $pending->setCodeChallengeMethod($method);
+    }
+
+    return $pending;
+}
+
+/**
+ * The recorded approvals, counted in system context so that no read scope can hide a row.
+ */
+function mcpOAuthPkceApprovals(): int
+{
+    return app(PartnerContext::class)->runAsSystem(
+        static fn (): int => Activity::query()->where('event', 'mcp_connection.approved')->count(),
+    );
+}
+
+/**
+ * Nothing came out of a refused path: no approval of the client, no activity row and no authorization code.
+ */
+function mcpOAuthPkceAssertNothingIssued(OAuthClient $client): void
+{
+    expect($client->refresh()->approved_at)->toBeNull()
+        ->and(mcpOAuthPkceApprovals())->toBe(0)
+        ->and(DB::table('oauth_auth_codes')->count())->toBe(0);
+}
+
 it('refuses an authorization request without PKCE S256', function (Closure $pkce): void {
     $client = ApiFixtures::mcpClient();
 
@@ -108,4 +161,77 @@ it('keeps the consent for an S256 request', function (): void {
         ->assertOk()
         ->assertSee(__('mcp.oauth.approve'))
         ->assertSessionHas('authRequest');
+});
+
+it('refuses approve and deny without a validated authorization request', function (): void {
+    $client = ApiFixtures::mcpClient();
+
+    $this->actingAs(Canary::admin(), 'web');
+
+    $approved = $this->post(route('passport.authorizations.approve'), ['auth_token' => 'example-token']);
+    $approved->assertForbidden();
+
+    $denied = $this->delete(route('passport.authorizations.deny'), ['auth_token' => 'example-token']);
+    $denied->assertForbidden();
+
+    // A refused GET leaves nothing behind that a following approve could use.
+    $refused = $this->get(route('passport.authorizations.authorize', mcpOAuthPkceQuery($client, [
+        'code_challenge' => bin2hex(random_bytes(32)),
+        'code_challenge_method' => 'plain',
+    ])));
+    mcpOAuthPkceAssertRefused($refused);
+
+    $approvedAfterRefusal = $this->post(route('passport.authorizations.approve'), ['auth_token' => 'example-token']);
+    $approvedAfterRefusal->assertForbidden();
+
+    foreach ([$approved, $denied, $approvedAfterRefusal] as $response) {
+        expect($response->headers->get('Location'))->toBeNull();
+    }
+
+    mcpOAuthPkceAssertNothingIssued($client);
+});
+
+it('refuses to approve a pending request that is not bound to S256', function (Closure $pkce): void {
+    $admin = Canary::admin();
+    $client = ApiFixtures::mcpClient();
+    $token = bin2hex(random_bytes(20));
+    [$challenge, $method] = $pkce();
+
+    $response = $this->actingAs($admin, 'web')
+        ->withSession([
+            'authToken' => $token,
+            'authRequest' => serialize(mcpOAuthPkcePending($client, $admin, $challenge, $method)),
+        ])
+        ->post(route('passport.authorizations.approve'), ['auth_token' => $token]);
+
+    // The same answer as on the GET, and both session entries are consumed.
+    mcpOAuthPkceAssertRefused($response);
+    mcpOAuthPkceAssertNothingIssued($client);
+})->with([
+    'plain' => [fn (): array => [bin2hex(random_bytes(32)), 'plain']],
+    'no PKCE' => [fn (): array => [null, null]],
+]);
+
+it('approves a pending S256 request seeded the same way', function (): void {
+    $admin = Canary::admin();
+    $client = ApiFixtures::mcpClient();
+    $token = bin2hex(random_bytes(20));
+
+    $response = $this->actingAs($admin, 'web')
+        ->withSession([
+            'authToken' => $token,
+            'authRequest' => serialize(mcpOAuthPkcePending($client, $admin, mcpOAuthPkceChallenge(), 'S256')),
+        ])
+        ->post(route('passport.authorizations.approve'), ['auth_token' => $token]);
+
+    $response->assertRedirect();
+
+    $location = (string) $response->headers->get('Location');
+    parse_str((string) parse_url($location, PHP_URL_QUERY), $answer);
+
+    expect($location)->toStartWith(mcpOAuthPkceRedirect().'?')
+        ->and($answer['code'] ?? '')->toBeString()->not->toBe('')
+        ->and($client->refresh()->approved_at)->not->toBeNull()
+        ->and(mcpOAuthPkceApprovals())->toBe(1)
+        ->and(DB::table('oauth_auth_codes')->count())->toBe(1);
 });

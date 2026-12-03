@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Concerns;
 
 use Laravel\Passport\Exceptions\OAuthServerException;
 use League\OAuth2\Server\Exception\OAuthServerException as LeagueOAuthServerException;
+use League\OAuth2\Server\RequestTypes\AuthorizationRequestInterface;
 use Psr\Http\Message\ServerRequestInterface;
 
 /**
@@ -33,6 +34,23 @@ trait RequiresS256CodeChallenge
         $challenge = $query['code_challenge'] ?? null;
 
         if (($query['code_challenge_method'] ?? null) === 'S256' && is_string($challenge) && trim($challenge) !== '') {
+            return;
+        }
+
+        $this->refuseWithoutS256();
+    }
+
+    /**
+     * Refuses a pending authorization request that is not bound to PKCE S256.
+     *
+     * The session of the consent screen outlives a deploy, so it can still hold a request that was validated before
+     * the S256 rule.
+     */
+    protected function refuseUnlessS256Bound(AuthorizationRequestInterface $authRequest): void
+    {
+        $challenge = $authRequest->getCodeChallenge();
+
+        if ($authRequest->getCodeChallengeMethod() === 'S256' && $challenge !== null && trim($challenge) !== '') {
             return;
         }
 
