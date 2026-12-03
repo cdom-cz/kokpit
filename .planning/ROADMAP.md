@@ -52,7 +52,7 @@ The milestone is built schema and write seam first, guard before content, sharin
 - [x] **Phase 20: Image Attachments** - Image-only uploads on private storage, re-encoded without EXIF, served through an authorised route, with orphan cleanup that respects stored versions (completed 2026-11-30)
 - [x] **Phase 21: Incidents and Retrospectives** - Numbered incident hubs with causes, timeline, follow-ups and hidden sub-pages, and one fixed-format retrospective per project with an Admin-only time overview (completed 2026-12-01)
 - [x] **Phase 22: Knowledge Search** - Dedicated diacritics-insensitive full-text search with ranking, safe snippets, filters and the viewer's visibility rules (completed 2026-12-01)
-- [ ] **Phase 23: Client Sharing and AI Export** - Per-article client sharing, read-only Partner view proven by the Partner audit, and the canonical AI-readable export with Copy as Markdown for AI
+- [x] **Phase 23: Client Sharing and AI Export** - Per-article client sharing, read-only Partner view proven by the Partner audit, and the canonical AI-readable export with Copy as Markdown for AI (completed 2026-12-03)
 - [ ] **Phase 24: Knowledge Center MCP Server** - Admin-only MCP server that searches, reads, creates and updates knowledge articles of every kind (with knowledge tags) and reads clients, projects and tasks, creates and updates tasks and writes internal task comments, under the same visibility, sensitivity, secret-guard and Partner-isolation rules as the panel
 
 **Mapping notes** (how the 45 v1.1 requirements were assigned, each to exactly one phase):
@@ -272,28 +272,28 @@ Plans:
   3. The Partner audit, extended with knowledge canaries for every visibility state, passes and proves that a Partner never sees a sensitive or unshared article, an incident, sub-page or retrospective, any version history, or another client's article through any screen, search, image, route or component
   4. Every non-sensitive article has a canonical AI-readable export of YAML front matter with its metadata followed by the original Markdown body unchanged, and the Copy as Markdown for AI action copies exactly that text
   5. A sensitive article is left out of every export: its AI export and its Copy as Markdown for AI action cannot be run (the action stays visible but disabled, D-17), and requesting its export directly is refused
-**Plans:** 10 plans (5 waves; no migration in this phase; every Pest, PHPStan and Composer license run happens through DDEV after the merge of its wave into the HEAD branch, one process at a time, never `--parallel`)
+**Plans:** 10/10 plans complete (5 waves; no migration in this phase; every Pest, PHPStan and Composer license run happens through DDEV after the merge of its wave into the HEAD branch, one process at a time, never `--parallel`)
 
 Plans:
 **Wave 1**
-- [ ] 23-01-PLAN.md — Tracer: the one Partner share scope on KnowledgeArticle and KnowledgeArticleImage (client, flag, kind general, not sensitive, not archived, scoped project, client not archived), KnowledgeArticlePolicy and KnowledgeArticleImagePolicy with share and export, the uniform 404 of the image route, the deny-all tests rewritten (wave 1)
-- [ ] 23-02-PLAN.md — Partner audit harness for the opened models (matrix abilities incl. share and export, scene states, shared general canary, route walk and channel cells of the image) and the Czech copy of the whole phase (wave 1)
+- [x] 23-01-PLAN.md — Tracer: the one Partner share scope on KnowledgeArticle and KnowledgeArticleImage (client, flag, kind general, not sensitive, not archived, scoped project, client not archived), KnowledgeArticlePolicy and KnowledgeArticleImagePolicy with share and export, the uniform 404 of the image route, the deny-all tests rewritten (wave 1)
+- [x] 23-02-PLAN.md — Partner audit harness for the opened models (matrix abilities incl. share and export, scene states, shared general canary, route walk and channel cells of the image) and the Czech copy of the whole phase (wave 1)
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 23-03-PLAN.md — Tracer: the Admin share switch (ShareArticle, StopSharingArticle on the locked row, confirmation naming the client, badge and list icon, D-05 archive and restore texts, edit hints) (wave 2)
-- [ ] 23-05-PLAN.md — Tracer: the Partner Znalosti list and detail (flat, read-only, title filter in the URL, empty states, 404 for every non-visible case incl. a Livewire update), matrix, route walk and channel probe rows (wave 2)
+- [x] 23-03-PLAN.md — Tracer: the Admin share switch (ShareArticle, StopSharingArticle on the locked row, confirmation naming the client, badge and list icon, D-05 archive and restore texts, edit hints) (wave 2)
+- [x] 23-05-PLAN.md — Tracer: the Partner Znalosti list and detail (flat, read-only, title filter in the URL, empty states, 404 for every non-visible case incl. a Livewire update), matrix, route walk and channel probe rows (wave 2)
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 23-04-PLAN.md — Tracer: automatic withdrawal on save (saving hook, SaveResult withdrawal reason, persistent warning on the edit screen and the version restore, reviewed writers of client_visible); no kind cause (wave 3)
-- [ ] 23-06-PLAN.md — Tracer: the Czech 5xx load-failure state, distinct from the 404, the Partner navigation tests rewritten to the one Znalosti item, and the access reasons of the Admin Znalosti tabs reworded (wave 3)
-- [ ] 23-07-PLAN.md — Tracer: ArticleMarkdownExport (fixed-order YAML front matter plus the body byte for byte, symfony/yaml promoted to require, export ability before the sensitive refusal) and the Copy as Markdown for AI action on the four view screens, disabled for a sensitive article, its fill aborting 404 for a non-Admin (wave 3)
+- [x] 23-04-PLAN.md — Tracer: automatic withdrawal on save (saving hook, SaveResult withdrawal reason, persistent warning on the edit screen and the version restore, reviewed writers of client_visible); no kind cause (wave 3)
+- [x] 23-06-PLAN.md — Tracer: the Czech 5xx load-failure state, distinct from the 404, the Partner navigation tests rewritten to the one Znalosti item, and the access reasons of the Admin Znalosti tabs reworded (wave 3)
+- [x] 23-07-PLAN.md — Tracer: ArticleMarkdownExport (fixed-order YAML front matter plus the body byte for byte, symfony/yaml promoted to require, export ability before the sensitive refusal) and the Copy as Markdown for AI action on the four view screens, disabled for a sensitive article, its fill aborting 404 for a non-Admin (wave 3)
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 23-08-PLAN.md — Tracer: D-18 on the export path, every non-Admin gets 404 on the four Admin view screens (mount and every Livewire request, the copy-action mount included); route walk, access matrix and the article screen tests that pinned 403 rewritten (wave 4)
-- [ ] 23-10-PLAN.md — Tracer: the incident, sub-page, hub and retrospective screen tests that pinned 403 rewritten to the 404 of their view screens, every other screen keeping 403 (wave 4)
+- [x] 23-08-PLAN.md — Tracer: D-18 on the export path, every non-Admin gets 404 on the four Admin view screens (mount and every Livewire request, the copy-action mount included); route walk, access matrix and the article screen tests that pinned 403 rewritten (wave 4)
+- [x] 23-10-PLAN.md — Tracer: the incident, sub-page, hub and retrospective screen tests that pinned 403 rewritten to the 404 of their view screens, every other screen keeping 403 (wave 4)
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 23-09-PLAN.md — Tracer: knowledge canaries for every visibility state with an image each and the Partner audit walk over every surface and forged call, pinned columns and copy, roadmap criterion 5 amended to D-17, CONTRIBUTING corrected; phase gate (wave 5)
+- [x] 23-09-PLAN.md — Tracer: knowledge canaries for every visibility state with an image each and the Partner audit walk over every surface and forged call, pinned columns and copy, roadmap criterion 5 amended to D-17, CONTRIBUTING corrected; phase gate (wave 5)
 **UI hint**: yes
 
 ## Progress
@@ -308,7 +308,7 @@ Phases execute in numeric order: 18 → 19 → 20 → 21 → 22 → 23
 | 20. Image Attachments | v1.1 | 12/12 | Complete    | 2026-11-30 |
 | 21. Incidents and Retrospectives | v1.1 | 16/16 | Complete    | 2026-12-01 |
 | 22. Knowledge Search | v1.1 | 6/6 | Complete    | 2026-12-01 |
-| 23. Client Sharing and AI Export | v1.1 | 0/10 | Planned | - |
+| 23. Client Sharing and AI Export | v1.1 | 10/10 | Complete    | 2026-12-03 |
 
 v1 phases (1-17.1) are complete; their progress is in [milestones/v1-ROADMAP.md](milestones/v1-ROADMAP.md).
 

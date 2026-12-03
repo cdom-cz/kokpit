@@ -37,7 +37,7 @@
 - [x] **SEC-01**: Every save and every restore scans the content for secrets; the message names the rule and the line, never the value
 - [x] **SEC-02**: Unambiguous secrets block the save; ambiguous findings need acknowledgment and mark the article sensitive
 - [x] **SEC-03**: An override applies to one save only and is logged without the content
-- [ ] **SEC-04**: A sensitive article cannot be shared with a client and is excluded from exports
+- [x] **SEC-04**: A sensitive article cannot be shared with a client and is excluded from exports
 
 ### Images (IMG)
 
@@ -70,16 +70,16 @@
 
 ### Client sharing (SHARE)
 
-- [ ] **SHARE-01**: Admin can share a general article with its client through a switch (only for an article linked to a client; confirmation dialog)
-- [ ] **SHARE-02**: Partner sees only shared articles of their own client, read-only, as a flat list without folders, tags or versions
-- [ ] **SHARE-03**: An article linked to a project is visible to Partner only when the project is visible to the client too
-- [ ] **SHARE-04**: Partner never sees sensitive articles, incidents, retrospectives, version history or another client's data (proven by the Partner audit)
+- [x] **SHARE-01**: Admin can share a general article with its client through a switch (only for an article linked to a client; confirmation dialog)
+- [x] **SHARE-02**: Partner sees only shared articles of their own client, read-only, as a flat list without folders, tags or versions
+- [x] **SHARE-03**: An article linked to a project is visible to Partner only when the project is visible to the client too
+- [x] **SHARE-04**: Partner never sees sensitive articles, incidents, retrospectives, version history or another client's data (proven by the Partner audit)
 
 ### Navigation and AI (NAV, AI)
 
 - [x] **NAV-01**: The left menu has a Knowledge group with General knowledge, Incidents and Retrospectives
-- [ ] **AI-01**: Every article has a canonical AI-readable export (YAML front matter plus the original Markdown)
-- [ ] **AI-02**: A Copy as Markdown for AI action exists
+- [x] **AI-01**: Every article has a canonical AI-readable export (YAML front matter plus the original Markdown)
+- [x] **AI-02**: A Copy as Markdown for AI action exists
 
 ### MCP server (MCP)
 
@@ -146,7 +146,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | SEC-01 | Phase 18 | Complete |
 | SEC-02 | Phase 18 | Complete |
 | SEC-03 | Phase 18 | Complete |
-| SEC-04 | Phase 23 | Pending |
+| SEC-04 | Phase 23 | Complete |
 | IMG-01 | Phase 20 | Complete |
 | IMG-02 | Phase 20 | Complete |
 | IMG-03 | Phase 20 | Complete |
@@ -164,13 +164,13 @@ Which phases cover which requirements. Updated during roadmap creation.
 | RETRO-02 | Phase 21 | Complete |
 | RETRO-03 | Phase 21 | Complete |
 | RETRO-04 | Phase 21 | Complete |
-| SHARE-01 | Phase 23 | Pending |
-| SHARE-02 | Phase 23 | Pending |
-| SHARE-03 | Phase 23 | Pending |
-| SHARE-04 | Phase 23 | Pending |
+| SHARE-01 | Phase 23 | Complete |
+| SHARE-02 | Phase 23 | Complete |
+| SHARE-03 | Phase 23 | Complete |
+| SHARE-04 | Phase 23 | Complete |
 | NAV-01 | Phase 21 | Complete |
-| AI-01 | Phase 23 | Pending |
-| AI-02 | Phase 23 | Pending |
+| AI-01 | Phase 23 | Complete |
+| AI-02 | Phase 23 | Complete |
 | MCP-01 | Phase 24 | Pending |
 | MCP-02 | Phase 24 | Pending |
 | MCP-03 | Phase 24 | Pending |

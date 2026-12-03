@@ -31,13 +31,13 @@
     {
       "number": "23",
       "name": "Client Sharing and AI Export",
-      "status": "in_progress"
+      "status": "complete"
     }
   ],
   "next": {
     "command": "/gsd-progress --next",
-    "label": "Advance to the next step",
-    "reason": "Phase 7 of 7 · 71% · executing"
+    "label": "Advance to the next step (verify)",
+    "reason": "Phase 7 of 7 · 86% · ready to verify"
   },
-  "updated_at": "2026-12-02T12:45:04.146Z"
+  "updated_at": "2026-12-03T13:43:49.022Z"
 }
