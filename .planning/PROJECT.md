@@ -40,7 +40,7 @@ Tracked time turns into an issued, payable invoice in one pass, with no unbilled
 - ✓ Stripe: payment links, signed idempotent webhooks, automatic matching, duplicate and unmatched payment handling — v1
 - ✓ Unified HTML e-mail layout and payment confirmations — v1
 - ✓ Partner-view audit: automated leak and client-isolation tests across all screens and API — v1
-- ✓ Client sharing of general knowledge articles (read-only Partner view, proven by the Partner audit) and canonical Markdown export for AI; sensitive articles are never shared or exported — v1.1, Phase 23
+- ✓ Client sharing of general knowledge articles (read-only Partner view, proven by the Partner audit) and canonical Markdown export for AI; sensitive articles are never shared or exported (amended 2026-12-03, quick 261203-n0y: the Admin may copy sensitive content for AI after confirming a warning; it is still never shared) — v1.1, Phase 23
 
 ### Active
 
