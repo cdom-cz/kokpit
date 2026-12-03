@@ -13,6 +13,7 @@ use App\Http\Controllers\CashReceiptPdfController;
 use App\Http\Controllers\DocumentArchiveFileController;
 use App\Http\Controllers\DocumentFileController;
 use App\Http\Controllers\InvoicePdfController;
+use App\Http\Controllers\KnowledgeAttachmentController;
 use App\Http\Middleware\EnsureAdminHasTwoFactor;
 use App\Http\Middleware\SetNoReferrerPolicy;
 use App\Support\InitialsAvatarProvider;
@@ -21,6 +22,7 @@ use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
+use Filament\Navigation\NavigationGroup;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
@@ -107,12 +109,23 @@ class AdminPanelProvider extends PanelProvider
                 Route::get('/files/cash-receipts/{cashReceipt}', CashReceiptPdfController::class)
                     ->middleware([SetNoReferrerPolicy::class, 'signed', 'throttle:document-files'])
                     ->name('files.cash-receipt');
+
+                // The stored images of the knowledge articles (Phase 20; D-10 to D-12) have a route of their own, and
+                // it is the only way an image reaches a browser. It is NOT signed (D-11): a copied or stored link opens
+                // nothing without a live session. The no-referrer header goes first, then the limiter. The path is
+                // /admin/knowledge/attachments/{uuid}, the one address the renderer accepts for an image
+                // (InternalImageSrcSanitizer::PATTERN); images are img sources, not navigations, so no SPA exception.
+                Route::get('/knowledge/attachments/{attachment}', KnowledgeAttachmentController::class)
+                    ->middleware([SetNoReferrerPolicy::class, 'throttle:knowledge-attachments'])
+                    ->name('knowledge.attachment');
             })
             ->spa()
             // A SPA navigation fetches the link and swaps it into the page, which would swallow a file
             // response. Every route under /files hands the browser a real response instead. The public pay page
             // (/pay/{token}) is a plain request that answers a redirect to Stripe, so it is never fetched in-page.
-            ->spaUrlExceptions(['*/admin/files/*', '*/pay/*'])
+            // The OAuth consent page (/oauth/authorize) is a standalone document too: the redirect back to it after the
+            // login must be a full page load.
+            ->spaUrlExceptions(['*/admin/files/*', '*/pay/*', '*/oauth/*'])
             // The bell shows the Admin alerts of failed background jobs (D-11) and the task
             // notifications of both sides (D-07). Every signed-in account has one, and Filament
             // lists only the notifications of the signed-in user, so nobody reads another
@@ -155,6 +168,14 @@ class AdminPanelProvider extends PanelProvider
             )
             ->colors([
                 'primary' => Color::Amber,
+            ])
+            // The order of the menu groups: the entries without a group come first,
+            // then Signal, Znalosti and Správa. A group that is not listed here would sort behind all of them.
+            // The labels are closures so the language is read when the menu renders, not when the panel boots.
+            ->navigationGroups([
+                NavigationGroup::make(static fn (): string => __('kokpit.signal.navigation_group')),
+                NavigationGroup::make(static fn (): string => __('knowledge.navigation_group')),
+                NavigationGroup::make(static fn (): string => __('kokpit.system.navigation_group')),
             ])
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')
             ->discoverResources(in: app_path('Filament/Partner/Resources'), for: 'App\Filament\Partner\Resources')

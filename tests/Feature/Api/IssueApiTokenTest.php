@@ -107,6 +107,33 @@ it('writes one activity row with the name and abilities and neither the token no
         ->and($encoded)->not->toContain((string) $issued->accessToken->refresh()->token);
 });
 
+it('refuses each MCP ability as the field error abilities and leaves no token behind', function (ApiAbility $ability): void {
+    $admin = ApiFixtures::admin();
+
+    try {
+        app(IssueApiToken::class)->handle($admin, 'Example tool', [ApiAbility::TimeRead, $ability], ApiTokenExpiry::None);
+        $errors = [];
+    } catch (ValidationException $e) {
+        $errors = $e->errors();
+    }
+
+    expect($errors)->toBe(['abilities' => [__('kokpit.api_tokens.errors.ability_not_rest')]])
+        ->and(PersonalAccessToken::query()->count())->toBe(0);
+})->with(fn (): array => ApiAbility::mcp());
+
+it('splits the abilities into the five REST ones and the four MCP ones', function (): void {
+    expect(ApiAbility::rest())->toHaveCount(5)
+        ->and([...ApiAbility::rest(), ...ApiAbility::mcp()])->toBe(ApiAbility::cases());
+});
+
+it('still refuses a Partner a token with MCP abilities and leaves no token behind', function (): void {
+    $partner = Canary::partnerFor(ApiFixtures::client()->id);
+
+    expect(fn () => app(IssueApiToken::class)->handle($partner, 'Example MCP client', [ApiAbility::KnowledgeRead, ApiAbility::CrmWrite], ApiTokenExpiry::None))
+        ->toThrow(AuthorizationException::class)
+        ->and(PersonalAccessToken::query()->count())->toBe(0);
+});
+
 it('computes the status of a token from its expiry', function (): void {
     $now = CarbonImmutable::parse('2026-10-14 10:00:00', 'UTC');
 

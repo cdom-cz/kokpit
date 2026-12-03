@@ -12,6 +12,7 @@ use App\Domain\Documents\Models\DocumentArchive;
 use App\Domain\ExchangeRates\Models\ExchangeRate;
 use App\Domain\Finance\Models\Transaction;
 use App\Domain\Finance\Models\TransactionCategory;
+use App\Domain\Identity\ApiAbility;
 use App\Domain\Invoicing\Models\CashReceipt;
 use App\Domain\Invoicing\Models\Invoice;
 use App\Domain\Invoicing\Models\InvoiceAdmin;
@@ -20,6 +21,17 @@ use App\Domain\Invoicing\Models\InvoiceItem;
 use App\Domain\Invoicing\Models\InvoiceItemSource;
 use App\Domain\Invoicing\Models\InvoicePayment;
 use App\Domain\Invoicing\Models\PaymentConfirmation;
+use App\Domain\Knowledge\Models\IncidentAction;
+use App\Domain\Knowledge\Models\IncidentCause;
+use App\Domain\Knowledge\Models\IncidentFollowUp;
+use App\Domain\Knowledge\Models\IncidentTimelineEntry;
+use App\Domain\Knowledge\Models\KnowledgeArticle;
+use App\Domain\Knowledge\Models\KnowledgeArticleImage;
+use App\Domain\Knowledge\Models\KnowledgeArticleVersion;
+use App\Domain\Knowledge\Models\KnowledgeArticleVersionImage;
+use App\Domain\Knowledge\Models\KnowledgeFolder;
+use App\Domain\Knowledge\Models\KnowledgeVersionRedaction;
+use App\Domain\Knowledge\Models\RetrospectiveTimeOverview;
 use App\Domain\Payments\Models\CardPayment;
 use App\Domain\Payments\Models\PaymentLink;
 use App\Domain\Projects\Models\Project;
@@ -51,6 +63,7 @@ use App\Filament\Pages\Auth\AcceptInvitation;
 use App\Filament\Pages\Auth\RequestPasswordReset;
 use App\Filament\Pages\Dashboard;
 use App\Filament\Pages\FinanceOverviewPage;
+use App\Filament\Pages\KnowledgeSearchPage;
 use App\Filament\Pages\SettingsPage;
 use App\Filament\Pages\Signal\SignalDashboardPage;
 use App\Filament\Pages\Signal\SignalReflectionPage;
@@ -63,6 +76,7 @@ use App\Filament\Pages\TimeReportPage;
 use App\Filament\Pages\TimesheetPage;
 use App\Filament\Partner\Resources\PartnerInvoiceResource;
 use App\Filament\Partner\Resources\PartnerInvoiceResource\RelationManagers\PartnerCashReceiptsRelationManager;
+use App\Filament\Partner\Resources\PartnerKnowledgeResource;
 use App\Filament\Partner\Resources\PartnerProjectResource;
 use App\Filament\Partner\Resources\PartnerProjectResource\RelationManagers\PartnerProjectDocumentsRelationManager;
 use App\Filament\Partner\Resources\PartnerTaskResource;
@@ -73,6 +87,8 @@ use App\Filament\RelationManagers\ClientDocumentsRelationManager;
 use App\Filament\RelationManagers\ClientHistoryRelationManager;
 use App\Filament\RelationManagers\InvoiceDocumentsRelationManager;
 use App\Filament\RelationManagers\InvoiceHistoryRelationManager;
+use App\Filament\RelationManagers\KnowledgeArticleHistoryRelationManager;
+use App\Filament\RelationManagers\KnowledgeArticleImagesRelationManager;
 use App\Filament\RelationManagers\ProjectDocumentsRelationManager;
 use App\Filament\RelationManagers\ProjectHistoryRelationManager;
 use App\Filament\RelationManagers\TaskDocumentsRelationManager;
@@ -85,6 +101,7 @@ use App\Filament\Resources\ApiTokenResource;
 use App\Filament\Resources\CardPaymentResource;
 use App\Filament\Resources\ClientResource;
 use App\Filament\Resources\ClientResource\RelationManagers\ClientInvoicesRelationManager;
+use App\Filament\Resources\ClientResource\RelationManagers\ClientKnowledgeRelationManager;
 use App\Filament\Resources\ClientResource\RelationManagers\ClientProjectsRelationManager;
 use App\Filament\Resources\ClientResource\RelationManagers\ContactsRelationManager;
 use App\Filament\Resources\ClientResource\RelationManagers\InvitationsRelationManager;
@@ -96,16 +113,26 @@ use App\Filament\Resources\DocumentResource\Widgets\DocumentStorageByClient;
 use App\Filament\Resources\DocumentResource\Widgets\DocumentStorageStats;
 use App\Filament\Resources\ExchangeRateResource;
 use App\Filament\Resources\ExchangeRateResource\Widgets\ExchangeRateStats;
+use App\Filament\Resources\IncidentPageResource;
+use App\Filament\Resources\IncidentResource;
+use App\Filament\Resources\IncidentResource\RelationManagers\IncidentActionsRelationManager;
+use App\Filament\Resources\IncidentResource\RelationManagers\IncidentCausesRelationManager;
+use App\Filament\Resources\IncidentResource\RelationManagers\IncidentFollowUpsRelationManager;
+use App\Filament\Resources\IncidentResource\RelationManagers\IncidentTimelineRelationManager;
 use App\Filament\Resources\InvoiceResource;
 use App\Filament\Resources\InvoiceResource\RelationManagers\InvoiceEmailsRelationManager;
 use App\Filament\Resources\InvoiceResource\RelationManagers\InvoiceEntriesRelationManager;
 use App\Filament\Resources\InvoiceResource\RelationManagers\InvoicePaymentsRelationManager;
+use App\Filament\Resources\KnowledgeArticleResource;
+use App\Filament\Resources\McpConnectionResource;
 use App\Filament\Resources\ProjectResource;
 use App\Filament\Resources\ProjectResource\Pages\ProjectBoard;
+use App\Filament\Resources\ProjectResource\RelationManagers\ProjectKnowledgeRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\ProjectTasksTimeRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\ProjectTimeEntriesRelationManager;
 use App\Filament\Resources\ProjectResource\Widgets\ProjectTimeStats;
 use App\Filament\Resources\ReportExportResource;
+use App\Filament\Resources\RetrospectiveResource;
 use App\Filament\Resources\TaskResource;
 use App\Filament\Resources\TaskResource\RelationManagers\SubtasksRelationManager;
 use App\Filament\Resources\TaskResource\RelationManagers\TaskCommentsRelationManager;
@@ -172,6 +199,7 @@ final class PartnerMatrix
             PartnerProjectResource::class => ['admin' => false, 'partner' => true, 'reason' => 'Read-only list of the own client\'s visible projects; opens only for a Partner with a client.'],
             PartnerTaskResource::class => ['admin' => false, 'partner' => true, 'reason' => 'Tasks of the own client\'s visible projects; opens only for a Partner with a client.'],
             PartnerInvoiceResource::class => ['admin' => false, 'partner' => true, 'reason' => 'Issued documents of the own client, read-only; opens only for a Partner with a client.'],
+            PartnerKnowledgeResource::class => ['admin' => false, 'partner' => true, 'reason' => 'Flat read-only list of the own client\'s shared general articles; opens only for a Partner with a client.'],
 
             // Partner relation managers: checked on an own visible project or task, or an own issued invoice
             PartnerCashReceiptsRelationManager::class => ['admin' => false, 'partner' => true, 'reason' => 'Cash receipts of an own issued invoice or proforma, read-only; opens only for a Partner with a client.'],
@@ -190,14 +218,19 @@ final class PartnerMatrix
             // Admin resources
             ActivityResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Audit trail of who changed what.'],
             ApiTokenResource::class => ['admin' => true, 'partner' => false, 'reason' => 'API tokens grant access to time and finance.'],
+            McpConnectionResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Connected MCP clients read and write CRM and knowledge data.'],
             CardPaymentResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Card payments and their Stripe references are finance.'],
             ClientResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Clients carry rates, terms and billing data.'],
             DocumentArchiveResource::class => ['admin' => true, 'partner' => false, 'reason' => 'ZIP archives bundle files of every client.'],
             DocumentResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Central listing of the files of every client.'],
             ExchangeRateResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Exchange rates feed invoice amounts.'],
+            IncidentPageResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Sub-pages of an incident of the Admin; a Partner never sees one.'],
+            IncidentResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Incidents of the Admin and their post-mortem; a Partner never sees one.'],
             InvoiceResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Billing documents carry rates, payments and drafts.'],
+            KnowledgeArticleResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Internal knowledge articles of the Admin; a Partner reads only the shared ones, through the Partner knowledge list.'],
             ProjectResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Projects carry rates, prices and billing terms.'],
             ReportExportResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Report exports hold measured time and rates.'],
+            RetrospectiveResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Retrospectives and their time overview are internal to the Admin; a Partner never sees one.'],
             TaskResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Admin task screens carry people, billing and internal data.'],
             TimeEntryResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Measured time is closed to Partners.'],
             TransactionCategoryResource::class => ['admin' => true, 'partner' => false, 'reason' => 'Categories of the finance module.'],
@@ -205,6 +238,7 @@ final class PartnerMatrix
 
             // Admin pages
             FinanceOverviewPage::class => ['admin' => true, 'partner' => false, 'reason' => 'Income, expense and balance.'],
+            KnowledgeSearchPage::class => ['admin' => true, 'partner' => false, 'reason' => 'Knowledge search covers internal articles, incidents, sub-pages and retrospectives.'],
             SettingsPage::class => ['admin' => true, 'partner' => false, 'reason' => 'Operator settings: supplier data, bank accounts, numbering.'],
             SignalDashboardPage::class => ['admin' => true, 'partner' => false, 'reason' => 'Overview of the personal planner of the Admin.'],
             SignalReflectionPage::class => ['admin' => true, 'partner' => false, 'reason' => 'Personal recaps of the Admin.'],
@@ -241,6 +275,12 @@ final class PartnerMatrix
             ClientHistoryRelationManager::class => ['admin' => true, 'partner' => false, 'reason' => 'Change history of a client.'],
             InvoiceDocumentsRelationManager::class => ['admin' => true, 'partner' => false, 'reason' => 'Files of a billing document, its PDF first.'],
             InvoiceHistoryRelationManager::class => ['admin' => true, 'partner' => false, 'reason' => 'Change history of a billing document.'],
+            IncidentActionsRelationManager::class => ['admin' => true, 'partner' => false, 'reason' => 'Actions taken during an incident, edited in place on its hub.'],
+            IncidentCausesRelationManager::class => ['admin' => true, 'partner' => false, 'reason' => 'Causes of an incident, edited in place on its hub.'],
+            IncidentFollowUpsRelationManager::class => ['admin' => true, 'partner' => false, 'reason' => 'Follow-ups of an incident with due date and status, edited in place on its hub.'],
+            IncidentTimelineRelationManager::class => ['admin' => true, 'partner' => false, 'reason' => 'Timeline of an incident, edited in place on its hub.'],
+            KnowledgeArticleHistoryRelationManager::class => ['admin' => true, 'partner' => false, 'reason' => 'Change history of a knowledge article.'],
+            KnowledgeArticleImagesRelationManager::class => ['admin' => true, 'partner' => false, 'reason' => 'Images of a knowledge article and their deletion for good.'],
             ProjectDocumentsRelationManager::class => ['admin' => true, 'partner' => false, 'reason' => 'Admin management of every project file.'],
             ProjectHistoryRelationManager::class => ['admin' => true, 'partner' => false, 'reason' => 'Change history of a project.'],
             TaskDocumentsRelationManager::class => ['admin' => true, 'partner' => false, 'reason' => 'Admin management of every task file.'],
@@ -249,6 +289,7 @@ final class PartnerMatrix
             TransactionDocumentsRelationManager::class => ['admin' => true, 'partner' => false, 'reason' => 'Receipts of a transaction.'],
             TransactionHistoryRelationManager::class => ['admin' => true, 'partner' => false, 'reason' => 'Change history of a transaction.'],
             ClientInvoicesRelationManager::class => ['admin' => true, 'partner' => false, 'reason' => 'Documents and amounts owed by a client.'],
+            ClientKnowledgeRelationManager::class => ['admin' => true, 'partner' => false, 'reason' => 'Knowledge articles linked to a client.'],
             ClientProjectsRelationManager::class => ['admin' => true, 'partner' => false, 'reason' => 'Unbilled time and billing types of a client.'],
             ContactsRelationManager::class => ['admin' => true, 'partner' => false, 'reason' => 'Personal data of the contacts of a client.'],
             InvitationsRelationManager::class => ['admin' => true, 'partner' => false, 'reason' => 'Invitations that create Partner accounts.'],
@@ -256,6 +297,7 @@ final class PartnerMatrix
             InvoiceEmailsRelationManager::class => ['admin' => true, 'partner' => false, 'reason' => 'Send log with recipients and bodies.'],
             InvoiceEntriesRelationManager::class => ['admin' => true, 'partner' => false, 'reason' => 'Time linked to a document, with rates and amounts.'],
             InvoicePaymentsRelationManager::class => ['admin' => true, 'partner' => false, 'reason' => 'Payments of a document.'],
+            ProjectKnowledgeRelationManager::class => ['admin' => true, 'partner' => false, 'reason' => 'Knowledge articles linked to a project.'],
             ProjectTasksTimeRelationManager::class => ['admin' => true, 'partner' => false, 'reason' => 'Worked time, estimates and billing state per task.'],
             ProjectTimeEntriesRelationManager::class => ['admin' => true, 'partner' => false, 'reason' => 'Measured time of a project.'],
             SubtasksRelationManager::class => ['admin' => true, 'partner' => false, 'reason' => 'Subtasks with the internal task fields.'],
@@ -309,6 +351,69 @@ final class PartnerMatrix
     }
 
     /**
+     * The one MCP endpoint of the AI clients (Phase 24, D-03, PD-24-14, PD-24-20). It is one URI with three HTTP
+     * methods behind the OAuth guard and the scope gate; which tool a connection may call is decided by the tool.
+     * An access token of an active Admin with the scope passes the gate, a Partner token is refused 401.
+     *
+     * @return array{uri: string, methods: list<string>, scope: string, admin: bool, partner: bool, reason: string}
+     */
+    public static function mcpEndpoint(): array
+    {
+        return [
+            'uri' => 'mcp',
+            'methods' => ['GET', 'POST', 'DELETE'],
+            'scope' => 'mcp:use',
+            'admin' => true,
+            'partner' => false,
+            'reason' => 'Admin-only MCP server for AI clients; the OAuth guard resolves no Partner, so a Partner token is refused 401.',
+        ];
+    }
+
+    /**
+     * Every tool of the MCP server, keyed by its MCP name, with the one ability a token needs to see and call it and
+     * whether it writes (Phase 24, D-03, D-22, D-23, PD-24-14, PD-24-20). The tools sit behind the one endpoint of
+     * mcpEndpoint(), so each is Admin-only like the endpoint: a Partner token never reaches the server. The audit
+     * tests/Audit/McpAccessTest.php compares this list with the tools the server registers, in both directions, and
+     * with the ability and the write flag of each tool class.
+     *
+     * @return array<string, array{ability: string, write: bool, admin: bool, partner: bool, reason: string}>
+     */
+    public static function mcpTools(): array
+    {
+        return [
+            // ability knowledge:read
+            'get_article' => ['ability' => 'knowledge:read', 'write' => false, 'admin' => true, 'partner' => false, 'reason' => 'Reads one visible article as Markdown; sensitive and archived articles are not found.'],
+            'search_knowledge' => ['ability' => 'knowledge:read', 'write' => false, 'admin' => true, 'partner' => false, 'reason' => 'Full-text search over the visible knowledge.'],
+            'list_recent' => ['ability' => 'knowledge:read', 'write' => false, 'admin' => true, 'partner' => false, 'reason' => 'Recently edited visible knowledge.'],
+            'list_folders_and_tags' => ['ability' => 'knowledge:read', 'write' => false, 'admin' => true, 'partner' => false, 'reason' => 'Folders and tags with counts of visible articles.'],
+
+            // ability knowledge:write
+            'create_article' => ['ability' => 'knowledge:write', 'write' => true, 'admin' => true, 'partner' => false, 'reason' => 'Creates a general article through the one save path.'],
+            'update_article' => ['ability' => 'knowledge:write', 'write' => true, 'admin' => true, 'partner' => false, 'reason' => 'Changes a visible article through the one save path.'],
+            'create_tag' => ['ability' => 'knowledge:write', 'write' => true, 'admin' => true, 'partner' => false, 'reason' => 'Creates a knowledge tag or returns the existing one.'],
+            'create_incident' => ['ability' => 'knowledge:write', 'write' => true, 'admin' => true, 'partner' => false, 'reason' => 'Creates an incident hub with its rows.'],
+            'add_incident_row' => ['ability' => 'knowledge:write', 'write' => true, 'admin' => true, 'partner' => false, 'reason' => 'Adds a row to a visible incident hub.'],
+            'update_incident_row' => ['ability' => 'knowledge:write', 'write' => true, 'admin' => true, 'partner' => false, 'reason' => 'Changes a row of a visible incident hub.'],
+            'remove_incident_row' => ['ability' => 'knowledge:write', 'write' => true, 'admin' => true, 'partner' => false, 'reason' => 'Removes a row of a visible incident hub for good.'],
+            'add_incident_page' => ['ability' => 'knowledge:write', 'write' => true, 'admin' => true, 'partner' => false, 'reason' => 'Adds a typed sub-page to a visible incident hub.'],
+            'open_retrospective' => ['ability' => 'knowledge:write', 'write' => true, 'admin' => true, 'partner' => false, 'reason' => 'Opens the retrospective of a selectable project.'],
+
+            // ability crm:read
+            'list_clients' => ['ability' => 'crm:read', 'write' => false, 'admin' => true, 'partner' => false, 'reason' => 'Lookup of clients by id and name only.'],
+            'get_client' => ['ability' => 'crm:read', 'write' => false, 'admin' => true, 'partner' => false, 'reason' => 'Lookup of one client by id and name only.'],
+            'list_projects' => ['ability' => 'crm:read', 'write' => false, 'admin' => true, 'partner' => false, 'reason' => 'Lookup of projects without rates or prices.'],
+            'get_project' => ['ability' => 'crm:read', 'write' => false, 'admin' => true, 'partner' => false, 'reason' => 'Lookup of one project without rates or prices.'],
+            'list_tasks' => ['ability' => 'crm:read', 'write' => false, 'admin' => true, 'partner' => false, 'reason' => 'Lookup of tasks without descriptions, dates or people.'],
+            'get_task' => ['ability' => 'crm:read', 'write' => false, 'admin' => true, 'partner' => false, 'reason' => 'Lookup of one task with its description, without dates, people or prices.'],
+
+            // ability crm:write
+            'create_task' => ['ability' => 'crm:write', 'write' => true, 'admin' => true, 'partner' => false, 'reason' => 'Creates a task through the action of the panel.'],
+            'update_task' => ['ability' => 'crm:write', 'write' => true, 'admin' => true, 'partner' => false, 'reason' => 'Changes only the given fields of a task.'],
+            'add_task_comment' => ['ability' => 'crm:write', 'write' => true, 'admin' => true, 'partner' => false, 'reason' => 'Adds an internal comment that no client sees.'],
+        ];
+    }
+
+    /**
      * Every plain Livewire component under app/Livewire. They sit outside the panel registry, so each refuses a
      * Partner on its own.
      *
@@ -357,12 +462,14 @@ final class PartnerMatrix
     public const array CLASS_ABILITIES = ['viewAny', 'create'];
 
     /** @var list<string> */
-    public const array RECORD_ABILITIES = ['view', 'update', 'delete', 'comment', 'escalate', 'clearEscalation', 'editDescription', 'attach'];
+    public const array RECORD_ABILITIES = ['view', 'update', 'delete', 'comment', 'escalate', 'clearEscalation', 'editDescription', 'attach', 'share', 'export'];
 
     /**
      * What a Partner with a client may do with each entity a Partner can see (D-03, R-12-04-1). Per model class:
      * 'class' answers the abilities asked without a record, 'records' answers each record ability per record state.
-     * The Admin may do everything. For `attach` the record is the task the file would hang on.
+     * The Admin may do everything. For `attach` the record is the task the file would hang on. KnowledgeArticle and
+     * KnowledgeArticleImage are Partner-visible since Phase 23 (only the shared general article of the own client and
+     * its images); `share` and `export` are declared false for a Partner in every record state (PD-23-6).
      *
      * @return array<class-string, array{class: array<string, bool>, records: array<string, array<string, bool>>}>
      */
@@ -428,6 +535,24 @@ final class PartnerMatrix
                     'view' => ['own_visible' => true, 'foreign' => false],
                     'update' => ['own_visible' => false, 'foreign' => false],
                     'delete' => ['own_visible' => false, 'foreign' => false],
+                ],
+            ],
+            KnowledgeArticle::class => [
+                'class' => ['viewAny' => true, 'create' => false],
+                'records' => [
+                    'view' => ['own_visible' => true, 'own_hidden' => false, 'foreign' => false],
+                    'update' => ['own_visible' => false, 'own_hidden' => false, 'foreign' => false],
+                    'delete' => ['own_visible' => false, 'own_hidden' => false, 'foreign' => false],
+                    'share' => ['own_visible' => false, 'own_hidden' => false, 'foreign' => false],
+                    'export' => ['own_visible' => false, 'own_hidden' => false, 'foreign' => false],
+                ],
+            ],
+            KnowledgeArticleImage::class => [
+                'class' => ['viewAny' => true, 'create' => false],
+                'records' => [
+                    'view' => ['own_visible' => true, 'own_hidden' => false, 'foreign' => false],
+                    'update' => ['own_visible' => false, 'own_hidden' => false, 'foreign' => false],
+                    'delete' => ['own_visible' => false, 'own_hidden' => false, 'foreign' => false],
                 ],
             ],
             Tag::class => [
@@ -504,6 +629,15 @@ final class PartnerMatrix
             Transaction::class => 'Income and expense are finance.',
             DocumentArchive::class => 'ZIP archives bundle the files of every client.',
             ReportExport::class => 'Report exports hold measured time and rates.',
+            KnowledgeArticleVersion::class => 'Immutable versions of the knowledge articles of the Admin.',
+            KnowledgeFolder::class => 'The folder tree of the knowledge articles of the Admin.',
+            KnowledgeVersionRedaction::class => 'Redaction records of the knowledge versions of the Admin: version, actor, scope and the length of the reason, never its text.',
+            KnowledgeArticleVersionImage::class => 'Which stored knowledge version references which image of the same article.',
+            IncidentCause::class => 'Causes of an incident of the Admin: hypothesis, confirmed or ruled out.',
+            IncidentTimelineEntry::class => 'Timeline entries of an incident of the Admin.',
+            IncidentAction::class => 'Actions taken during an incident of the Admin.',
+            IncidentFollowUp::class => 'Follow-ups of an incident of the Admin with due date, status and an optional task link.',
+            RetrospectiveTimeOverview::class => 'Stored time overview of a retrospective: whole seconds only, no rates or amounts.',
             SignalTask::class => 'Personal planner of the Admin.',
             SignalRecurringTask::class => 'Personal planner of the Admin.',
             SignalSetting::class => 'Personal planner of the Admin.',
@@ -632,6 +766,12 @@ final class PartnerMatrix
             ],
             'PartnerInvoiceResource.form' => [],
             'PartnerInvoiceResource.filters' => ['kind', 'status'],
+
+            // "Znalosti": title, project name and change date of a shared article; the detail is two View components, so no entry
+            'PartnerKnowledgeResource.table' => ['title', 'project.name', 'edited_at'],
+            'PartnerKnowledgeResource.infolist' => [],
+            'PartnerKnowledgeResource.form' => [],
+            'PartnerKnowledgeResource.filters' => ['title'],
 
             // Cash receipts of an own issued document: number, date received, the printed amount and whether cancelled (Phase 15, D-13)
             'PartnerCashReceiptsRelationManager.table' => ['number', 'received_on', 'amount', 'state'],
@@ -774,7 +914,66 @@ final class PartnerMatrix
             }
         }
 
-        return [...$problems, ...self::rowProblems('Horizon', self::horizon(), ['dashboard', 'prefix', 'admin', 'partner', 'reason']), ...self::abilityProblems(), ...self::fieldProblems()];
+        return [
+            ...$problems,
+            ...self::mcpEndpointProblems(self::mcpEndpoint()),
+            ...self::mcpToolProblems(self::mcpTools()),
+            ...self::rowProblems('Horizon', self::horizon(), ['dashboard', 'prefix', 'admin', 'partner', 'reason']),
+            ...self::abilityProblems(),
+            ...self::fieldProblems(),
+        ];
+    }
+
+    /**
+     * What is wrong with the declaration of the MCP endpoint; empty when it is fine. The row needs its keys and a
+     * reason, and must be Admin-only: admin true, partner false. Pure over the given row, so a planted row can be
+     * checked.
+     *
+     * @param  array<string, mixed>  $row
+     * @return list<string>
+     */
+    public static function mcpEndpointProblems(array $row): array
+    {
+        $problems = self::rowProblems('MCP endpoint', $row, ['uri', 'methods', 'scope', 'admin', 'partner', 'reason']);
+
+        if (($row['admin'] ?? null) !== true || ($row['partner'] ?? null) !== false) {
+            $problems[] = 'MCP endpoint must declare admin true and partner false';
+        }
+
+        return $problems;
+    }
+
+    /**
+     * What is wrong with the declaration of the MCP tools; empty when it is fine. Every row needs its keys, a reason,
+     * a boolean write flag, one of the abilities of the endpoint gate and the Admin-only answers (admin true, partner
+     * false). Pure over the given rows, so a planted row can be checked.
+     *
+     * @param  array<string, array<string, mixed>>  $rows
+     * @return list<string>
+     */
+    public static function mcpToolProblems(array $rows): array
+    {
+        $problems = [];
+
+        foreach ($rows as $tool => $row) {
+            $label = "MCP tool {$tool}";
+
+            $problems = [...$problems, ...self::rowProblems($label, $row, ['ability', 'write', 'admin', 'partner', 'reason'])];
+
+            if (array_key_exists('write', $row) && ! is_bool($row['write'])) {
+                $problems[] = "{$label} must declare write as a boolean";
+            }
+
+            if (array_key_exists('ability', $row) && ! in_array($row['ability'], array_map(static fn (ApiAbility $ability): string => $ability->value, ApiAbility::mcp()), true)) {
+                $problems[] = "{$label} names an ability the endpoint does not gate";
+            }
+
+            if (($row['admin'] ?? null) !== true || ($row['partner'] ?? null) !== false) {
+                $problems[] = "{$label} must declare admin true and partner false";
+            }
+        }
+
+        return $problems;
     }
 
     /**

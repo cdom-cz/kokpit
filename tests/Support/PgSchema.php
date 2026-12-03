@@ -27,6 +27,10 @@ final class PgSchema
      */
     public const array EXEMPT = [
         'migrations.id' => 'Laravel migrator table, created by the framework with an integer key',
+        'oauth_access_tokens.id' => 'the 80-character identifier league/oauth2-server generates, the jti of the JWT; Passport looks the row up by it',
+        'oauth_auth_codes.id' => 'the 80-character identifier league/oauth2-server generates and carries inside the encrypted authorization code',
+        'oauth_refresh_tokens.id' => 'the 80-character identifier league/oauth2-server generates and carries inside the encrypted refresh token',
+        'oauth_refresh_tokens.access_token_id' => 'foreign key to oauth_access_tokens.id, the league identifier of the access token',
         'failed_jobs.id' => 'framework failed-job store keys rows by its uuid column',
         'sessions.id' => 'opaque session string; sessions.user_id is still checked',
         'password_reset_tokens.email' => 'framework table keyed by e-mail',
@@ -43,6 +47,12 @@ final class PgSchema
         'card_payments.stripe_refund_id' => 'the text id Stripe assigns to a refund (re_...), unique through card_payments_refund_unique, not an identifier of this database',
         'card_payments.stripe_link_id' => 'the text id Stripe assigns to the payment link (plink_...) the payment came through, kept as reported, not an identifier of this database',
         'webhook_calls.event_id' => 'the text event id Stripe assigns (evt_...), unique per config name through a partial unique index, not an identifier of this database',
+        'knowledge_articles.parent_kind' => 'the kind of the parent (always incident), a member of the composite key (parent_id, parent_kind) that proves the parent of a sub-page is an incident, not an identifier',
+        'incident_actions.incident_kind' => 'the kind of the bound article, a member of the composite foreign key that proves the entry belongs to an article of the right kind, not an identifier',
+        'incident_causes.incident_kind' => 'the kind of the bound article, a member of the composite foreign key that proves the entry belongs to an article of the right kind, not an identifier',
+        'incident_follow_ups.incident_kind' => 'the kind of the bound article, a member of the composite foreign key that proves the entry belongs to an article of the right kind, not an identifier',
+        'incident_timeline_entries.incident_kind' => 'the kind of the bound article, a member of the composite foreign key that proves the entry belongs to an article of the right kind, not an identifier',
+        'retrospective_time_overviews.retrospective_kind' => 'the kind of the bound article, a member of the composite foreign key that proves the entry belongs to an article of the right kind, not an identifier',
     ];
 
     /**

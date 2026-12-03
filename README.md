@@ -19,6 +19,7 @@ The PDF documents are set in the bundled Roboto fonts (`resources/fonts/Roboto-R
 - Docker and [DDEV](https://ddev.readthedocs.io/) 1.25 or newer. DDEV supplies PHP 8.5, PostgreSQL 18, Redis, RustFS, Mailpit, the queue worker and the scheduler, so nothing else has to be installed on your machine.
 - PostgreSQL 18 with ICU support, because the application sorts Czech names with the ICU collation `cs-CZ-x-icu`. The official PostgreSQL images and the DDEV database have it; a server built without ICU does not, and `kokpit:deploy:verify` then fails the readiness gate on purpose, with no fallback to the default collation (which would sort Czech names wrongly). The remedy is an ICU-enabled PostgreSQL.
 - The PostgreSQL contrib extensions `pg_trgm` and `unaccent`, because search ignores diacritics and letter case and is backed by GIN trigram indexes. Both are trusted extensions that ship with the official PostgreSQL images and with DDEV, and the migrations install them, so the migrating database role needs `CREATE` on the database. If it does not have it, a superuser creates both extensions in the database first (`CREATE EXTENSION IF NOT EXISTS pg_trgm;` and `CREATE EXTENSION IF NOT EXISTS unaccent;`) and the migration then skips them.
+- The full-text configuration `public.kokpit_cs` (the `simple` parser mapped through `unaccent`, so the knowledge search ignores diacritics and does not stem Czech words). The knowledge search migration creates it, which needs `CREATE` on the schema `public`. If the migrating role does not have it, the database owner runs the two statements of the guarded block in that migration first (`CREATE TEXT SEARCH CONFIGURATION public.kokpit_cs (COPY = pg_catalog.simple);` and an `ALTER TEXT SEARCH CONFIGURATION public.kokpit_cs ALTER MAPPING ... WITH public.unaccent, pg_catalog.simple;` over the nine word token types listed there), and the migration then skips them. `kokpit:deploy:verify` checks that the configuration exists and folds `Žluťoučký KŮŇ` to the lexemes `zlutoucky` and `kun`, and fails the readiness gate otherwise.
 - Contributors also need `lefthook` and `gitleaks` (the pre-commit hook); see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Install
@@ -132,6 +133,18 @@ Good to know before you go live:
 - **Duplicates, unmatched payments and refunds** are never lost silently: a second payment of a paid document, a payment of another amount or currency or of a cancelled document, and a refund reported by Stripe are kept without any income, alert every Admin (bell and e-mail) and wait on the "Platby kartou" screen and on the dashboard until the Admin resolves them. A refund is only reported: the document and its income stay as they are, and the Admin decides what to do.
 
 For a manual check in development, the optional Stripe CLI on your own machine forwards events to the DDEV instance: `stripe listen --forward-to https://kokpit.ddev.site/webhooks/stripe` prints a signing secret to use as `STRIPE_WEBHOOK_SECRET` in your local `.env` (test-mode keys only), and `stripe events resend <event id>` replays an event. Events made by `stripe trigger` carry no Kokpit markers and are recorded as unmatched. Nothing in DDEV, CI or the test suite depends on the CLI, and the tests never call Stripe.
+
+## AI clients (MCP)
+
+An AI client such as Claude Code or Claude on the web works with the knowledge base, clients, projects and tasks through the MCP server at `/mcp`. It signs in with OAuth 2.1 (Laravel Passport): you give the client only the address, it opens the browser, the Admin signs in to the panel (with the verification code) and approves it. Nothing secret is copied into a configuration file. REST API tokens do not open `/mcp`; they are for `/api/v1` only.
+
+- **Claude Code.** Run `claude mcp add --transport http kokpit https://kokpit.example.com/mcp` with your own domain, then type `/mcp` in Claude Code, pick `kokpit`, sign in and approve.
+- **Claude on the web or in the desktop app.** Add a custom connector with the same address.
+- **Other clients** must support OAuth with dynamic client registration. They may be sent back after the sign-in only to a loopback address or to the domains of `MCP_REDIRECT_DOMAINS` (comma separated; default `http://localhost,https://claude.ai,https://claude.com`; `*` is refused in production). A desktop client with its own URI scheme needs that scheme in `MCP_CUSTOM_SCHEMES` (comma separated, empty by default, for example `cursor` or `vscode`).
+- **Lifetimes.** An access token lives 60 minutes and renews itself; a refresh token lives 30 days and is replaced on every use, so a client unused for 30 days asks for approval again.
+- **Disconnecting.** "Správa, MCP připojení" lists the connected clients and disconnects one at once. Deactivating the Admin ends all access.
+
+Production needs the signing keys `PASSPORT_PRIVATE_KEY` and `PASSPORT_PUBLIC_KEY` (see the deploy section of [CONTRIBUTING.md](CONTRIBUTING.md)). For local development run `ddev exec php artisan passport:keys` once; the keys are git-ignored files in `storage/`. The test suite creates them itself.
 
 ## Language and time
 

@@ -25,8 +25,10 @@ use App\Domain\TimeTracking\Models\TimeEntry;
 use App\Domain\TimeTracking\Queries\TimeTotals;
 use App\Domain\TimeTracking\Support\DurationFormat;
 use App\Domain\TimeTracking\Support\TimerClock;
+use App\Filament\Concerns\ShowsCodeBreadcrumbs;
 use App\Filament\Resources\TaskResource;
 use App\Filament\Resources\TimeEntryResource;
+use App\Filament\Support\CopyToClipboardAction;
 use App\Filament\Support\TaskColumns;
 use Closure;
 use Filament\Actions\Action;
@@ -36,7 +38,6 @@ use Filament\Forms\Components\Textarea;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
-use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
@@ -50,6 +51,8 @@ use Illuminate\Validation\ValidationException;
  */
 final class ViewTask extends ViewRecord
 {
+    use ShowsCodeBreadcrumbs;
+
     protected static string $resource = TaskResource::class;
 
     /**
@@ -64,6 +67,26 @@ final class ViewTask extends ViewRecord
         $task = $this->getRecord();
 
         return $task instanceof Task ? $task->reference.' · '.$task->title : __('kokpit.tasks.model_label');
+    }
+
+    protected function breadcrumbCode(): string
+    {
+        $task = $this->getRecord();
+
+        return $task instanceof Task ? $task->reference : __('kokpit.tasks.model_label');
+    }
+
+    /**
+     * The project of the task between the list and the task, linked while the viewer may open it.
+     *
+     * @return array<int|string, string>
+     */
+    protected function breadcrumbParents(): array
+    {
+        $task = $this->getRecord();
+        $project = $task instanceof Task ? TaskResource::projectOf($task) : null;
+
+        return $project === null ? [] : self::crumb($project->key, TaskResource::projectUrl($project));
     }
 
     /**
@@ -363,10 +386,10 @@ final class ViewTask extends ViewRecord
 
     /**
      * The assignment as Markdown (the title as the one H1, never the KEY-N reference, then the
-     * description) in a read-only preview with a copy button. Nothing is written. The fill re-checks
-     * {@see TaskResource::canAccess()} because /livewire/update is public. The copy runs in the
-     * browser from the modal state, the same pattern as the API token modal. It stays available on
-     * an archived task, because it only reads.
+     * description) in a read-only preview. Nothing is written. The fill re-checks
+     * {@see TaskResource::canAccess()} because /livewire/update is public. The copy button is a
+     * footer action of the shared clipboard script ({@see CopyToClipboardAction}), which copies the
+     * text of the preview in the browser. It stays available on an archived task, because it only reads.
      */
     private function copyMarkdownAction(): Action
     {
@@ -395,21 +418,14 @@ final class ViewTask extends ViewRecord
                     ->dehydrated(false)
                     ->rows(16)
                     ->extraInputAttributes([
-                        'class' => 'font-mono',
+                        'style' => CopyToClipboardAction::MONOSPACE,
                         'x-on:focus' => '$el.select()',
                         'x-on:click' => '$el.select()',
+                        ...CopyToClipboardAction::sourceAttributes(),
                     ]),
-                Actions::make([
-                    Action::make('copyMarkdownToClipboard')
-                        ->label(__('kokpit.tasks.markdown.copy'))
-                        ->icon(Heroicon::OutlinedClipboard)
-                        ->color('primary')
-                        ->alpineClickHandler(
-                            'navigator.clipboard?.writeText($wire.mountedActions[0].data.markdown).then(() => new FilamentNotification().title('
-                            .json_encode(__('kokpit.tasks.markdown.copied'), JSON_THROW_ON_ERROR | JSON_HEX_APOS | JSON_HEX_QUOT)
-                            .').success().send())',
-                        ),
-                ]),
+            ])
+            ->extraModalFooterActions([
+                CopyToClipboardAction::make('copyMarkdownToClipboard', __('kokpit.tasks.markdown.copy'), __('kokpit.tasks.markdown.copied')),
             ]);
     }
 

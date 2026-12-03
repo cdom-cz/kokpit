@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Domain\Identity\Models\OAuthClient;
 use App\Domain\Identity\Models\Permission;
 use App\Domain\Identity\Models\PersonalAccessToken;
 use App\Domain\Identity\Models\Role;
@@ -14,6 +15,8 @@ use App\Domain\Shared\Models\WebhookCall;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Laravel\Passport\Client as BaseOAuthClient;
+use Laravel\Passport\Passport;
 use Laravel\Sanctum\PersonalAccessToken as BasePersonalAccessToken;
 use Laravel\Sanctum\Sanctum;
 use Spatie\Activitylog\Models\Activity as BaseActivity;
@@ -135,9 +138,13 @@ it('R6 self-check: reports a uuid primary key without the uuidv7() default', fun
     expect(PgSchema::missingUuidv7Default($columns))->toBe(['gadgets.id', 'widgets.id']);
 });
 
-it('keeps the exempt map to the four framework columns, the composite-key discriminators of tasks, transactions, invoice payments, payment links and transaction categories, and the Stripe text ids of webhook calls, payment links and card payments, each with a reason', function () {
+it('keeps the exempt map to the four framework columns, the token identifiers of the OAuth server, the composite-key discriminators of tasks, transactions, invoice payments, payment links and transaction categories, and the Stripe text ids of webhook calls, payment links and card payments, each with a reason', function () {
     expect(array_keys(PgSchema::EXEMPT))->toBe([
         'migrations.id',
+        'oauth_access_tokens.id',
+        'oauth_auth_codes.id',
+        'oauth_refresh_tokens.id',
+        'oauth_refresh_tokens.access_token_id',
         'failed_jobs.id',
         'sessions.id',
         'password_reset_tokens.email',
@@ -154,6 +161,12 @@ it('keeps the exempt map to the four framework columns, the composite-key discri
         'card_payments.stripe_refund_id',
         'card_payments.stripe_link_id',
         'webhook_calls.event_id',
+        'knowledge_articles.parent_kind',
+        'incident_actions.incident_kind',
+        'incident_causes.incident_kind',
+        'incident_follow_ups.incident_kind',
+        'incident_timeline_entries.incident_kind',
+        'retrospective_time_overviews.retrospective_kind',
     ])->and(array_filter(PgSchema::EXEMPT, fn (string $reason): bool => trim($reason) === ''))->toBe([]);
 });
 
@@ -218,6 +231,7 @@ function packageModelRegistry(): array
         'activitylog activities' => [config('activitylog.activity_model'), Activity::class, BaseActivity::class],
         'settings properties' => [config('settings.repositories.database.model'), SettingsProperty::class, BaseSettingsProperty::class],
         'sanctum tokens' => [Sanctum::$personalAccessTokenModel, PersonalAccessToken::class, BasePersonalAccessToken::class],
+        'passport clients' => [Passport::clientModel(), OAuthClient::class, BaseOAuthClient::class],
     ];
 
     /** @var array<int|string, array<string, mixed>> $webhookConfigs */

@@ -1,73 +1,43 @@
 {
   "contract": "1.0.0",
   "flavor": "core",
-  "milestone": null,
+  "milestone": "v1.1 — Knowledge Center",
   "phases": [
     {
-      "number": "1",
-      "name": "Repository Hygiene",
+      "number": "18",
+      "name": "Knowledge Articles and Secret Guard",
       "status": "complete"
     },
     {
-      "number": "2",
-      "name": "Platform Foundation",
+      "number": "19",
+      "name": "Folders, Tags and Version History",
       "status": "complete"
     },
     {
-      "number": "3",
-      "name": "Operations Foundation",
+      "number": "20",
+      "name": "Image Attachments",
       "status": "complete"
     },
     {
-      "number": "4",
-      "name": "Clients and Projects",
+      "number": "21",
+      "name": "Incidents and Retrospectives",
       "status": "complete"
     },
     {
-      "number": "5",
-      "name": "Tasks and Kanban",
+      "number": "22",
+      "name": "Knowledge Search",
       "status": "complete"
     },
     {
-      "number": "6",
-      "name": "Time Tracking",
-      "status": "complete"
-    },
-    {
-      "number": "7",
-      "name": "REST API",
-      "status": "complete"
-    },
-    {
-      "number": "8",
-      "name": "Exchange Rates and Reports",
-      "status": "complete"
-    },
-    {
-      "number": "9",
-      "name": "Documents and Finance",
-      "status": "complete"
-    },
-    {
-      "number": "10",
-      "name": "Invoicing",
-      "status": "complete"
-    },
-    {
-      "number": "11",
-      "name": "Stripe Payments",
-      "status": "in_progress"
-    },
-    {
-      "number": "12",
-      "name": "Partner Audit",
+      "number": "23",
+      "name": "Client Sharing and AI Export",
       "status": "in_progress"
     }
   ],
   "next": {
-    "command": "/gsd-progress",
-    "label": "Show progress",
-    "reason": "Unsure of state — showing progress"
+    "command": "/gsd-progress --next",
+    "label": "Advance to the next step",
+    "reason": "Phase 7 of 7 · 71% · executing"
   },
-  "updated_at": "2026-10-30T18:23:56.092Z"
+  "updated_at": "2026-12-02T12:45:04.146Z"
 }

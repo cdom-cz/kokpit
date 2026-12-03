@@ -1,0 +1,174 @@
+/*
+ * Result rows of the knowledge search (SRCH-03; 22-UI-SPEC "Result Row", "Typography", "Color"), registered as a
+ * Filament asset.
+ *
+ * Every selector sits under a .kokpit-search-* class (or .dark .kokpit-search-*) so nothing leaks into the panel.
+ * Colours come from Filament's custom properties, so light and dark mode follow the panel. The scale is fixed: three
+ * sizes here (12, 14 and 16px), two weights (400 and 600) and the 4/8/16/24px spacing steps. No literal colour.
+ */
+
+/* The count line above the list. */
+.kokpit-search-count {
+    font-variant-numeric: tabular-nums;
+}
+
+.kokpit-search-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+/* One row: a 1px divider above it, the whole area is the link. */
+.kokpit-search-row {
+    border-top: 1px solid var(--gray-200);
+}
+
+.dark .kokpit-search-row {
+    border-top-color: var(--gray-700);
+}
+
+.kokpit-search-link {
+    display: block;
+    padding: 16px;
+    color: inherit;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+}
+
+@media (min-width: 768px) {
+    .kokpit-search-link {
+        padding-left: 24px;
+        padding-right: 24px;
+    }
+}
+
+.kokpit-search-link:hover {
+    background-color: var(--gray-50);
+}
+
+.dark .kokpit-search-link:hover {
+    background-color: color-mix(in srgb, white 5%, transparent);
+}
+
+.kokpit-search-link:focus-visible {
+    outline: none;
+    box-shadow: inset 0 0 0 2px var(--primary-600);
+}
+
+.dark .kokpit-search-link:focus-visible {
+    box-shadow: inset 0 0 0 2px var(--primary-400);
+}
+
+/* Line 1: kind, location, client and project; wraps on narrow widths. */
+.kokpit-search-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.5;
+    color: var(--gray-600);
+}
+
+.dark .kokpit-search-meta {
+    color: var(--gray-400);
+}
+
+.kokpit-search-location,
+.kokpit-search-party {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+}
+
+.kokpit-search-chevron {
+    flex: none;
+    width: 12px;
+    height: 12px;
+}
+
+.kokpit-search-icon {
+    flex: none;
+    width: 16px;
+    height: 16px;
+}
+
+.kokpit-search-sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+/* Line 2: the title, two lines at most, primary on hover and focus. */
+.kokpit-search-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    margin-top: 8px;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.2;
+    color: var(--gray-950);
+    overflow-wrap: anywhere;
+}
+
+.dark .kokpit-search-title {
+    color: white;
+}
+
+.kokpit-search-link:hover .kokpit-search-title,
+.kokpit-search-link:focus-visible .kokpit-search-title {
+    color: var(--primary-600);
+}
+
+.dark .kokpit-search-link:hover .kokpit-search-title,
+.dark .kokpit-search-link:focus-visible .kokpit-search-title {
+    color: var(--primary-400);
+}
+
+/* Line 3: the optional section badge and the snippet, three lines at most; long paths and commands wrap. */
+.kokpit-search-excerpt {
+    display: block;
+    margin-top: 4px;
+}
+
+.kokpit-search-snippet {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    overflow: hidden;
+    font-size: 14px;
+    font-weight: 400;
+    line-height: 1.5;
+    color: var(--gray-700);
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+
+.dark .kokpit-search-snippet {
+    color: var(--gray-300);
+}
+
+/* The highlight: the only element a snippet holds. Colour and weight are inherited. */
+.kokpit-search-snippet mark {
+    padding: 0 2px;
+    border-radius: 2px;
+    background-color: var(--primary-200);
+    color: inherit;
+    font-weight: inherit;
+}
+
+.dark .kokpit-search-snippet mark {
+    background-color: color-mix(in srgb, var(--primary-400) 35%, transparent);
+}

@@ -8,6 +8,7 @@ use App\Filament\Pages\Dashboard;
 use App\Filament\Partner\Resources\PartnerTaskResource;
 use App\Filament\Partner\Resources\PartnerTaskResource\RelationManagers\PartnerTaskCommentsRelationManager;
 use App\Filament\Resources\ClientResource\RelationManagers\ContactsRelationManager;
+use App\Filament\Resources\IncidentPageResource;
 use App\Filament\Resources\ProjectResource;
 use App\Filament\Resources\ProjectResource\Pages\ProjectBoard;
 use App\Filament\Widgets\PartnerTasks;
@@ -35,7 +36,8 @@ use Tests\Support\RouteInventory;
  * row fails the build and so does a row without a class (R-12-03-1). For every row the observed access of the
  * Admin and of a Partner (canAccess, canView or canViewForRecord on a real canary record of client A, R-12-03-2)
  * equals the declared one, and every Resource index and panel Page answers an HTTP request 200 when declared
- * allowed and 403 when refused. The declaration is never derived from the code under test, and a guard test
+ * allowed and 403 when refused (404 for the one resource whose request URL is a view screen of the export path, D-18).
+ * The declaration is never derived from the code under test, and a guard test
  * fails if the matrix file refers to the access-rule reader, the audience enum or a policy (D-01).
  * The same is done for every /api/v1 route (its one ability, an Admin token with only that ability, a Partner token
  * with every ability), every plain Livewire component (an Admin mounts it, a Partner is refused) and the Horizon
@@ -43,6 +45,18 @@ use Tests\Support\RouteInventory;
  * Where the code differs from the draft the row states what the code does and the difference is reported to the
  * owner for sign-off (R-12-03-3, D-02).
  */
+
+/**
+ * The status a refused role gets on the request URL of a class: 403 everywhere, except for IncidentPageResource. It has
+ * no index page, so the request opens the view page of the canary sub-page, one of the four view screens of the export
+ * path, which answer every non-Admin 404 (D-18, owner resolution of 2026-11-29).
+ *
+ * @param  class-string  $class
+ */
+function auditAccessRefusalStatus(string $class): int
+{
+    return $class === IncidentPageResource::class ? 404 : 403;
+}
 
 /**
  * What differs between the discovered set and the declared set, one line per offender; empty when they match.
@@ -356,7 +370,7 @@ describe('with canaries of two clients seeded', function (): void {
         array_keys(PartnerMatrix::panelClasses()),
     ));
 
-    it('answers 200 or 403 on every Resource index and panel Page as declared', function (): void {
+    it('answers 200 or the refusal status (403, 404 for the sub-page view screen) on every Resource index and panel Page as declared', function (): void {
         $offenders = [];
         $requested = 0;
 
@@ -369,7 +383,7 @@ describe('with canaries of two clients seeded', function (): void {
 
             foreach (['admin' => static fn () => Canary::admin(), 'partner' => fn () => Canary::partnerFor($this->clientA)] as $role => $make) {
                 Auth::forgetGuards();
-                $expected = $row[$role] ? 200 : 403;
+                $expected = $row[$role] ? 200 : auditAccessRefusalStatus($class);
                 $status = $this->actingAs($make())->get($url)->getStatusCode();
                 $requested++;
 

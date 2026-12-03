@@ -9,6 +9,8 @@ use App\Domain\Identity\ApiAbility;
 use App\Domain\Identity\ApiTokenExpiry;
 use App\Domain\Identity\Models\User;
 use App\Filament\Resources\ApiTokenResource;
+use App\Filament\Support\CopyToClipboardAction;
+use App\Filament\Support\McpConnectionGuideAction;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
 use Filament\Auth\MultiFactor\App\AppAuthentication;
@@ -34,7 +36,8 @@ use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 
 /**
- * The token list with the two actions of the screen (AP-01, AP-05; D-04).
+ * The token list with the two actions of the screen (AP-01, AP-05; D-04), next to the documentation link and the
+ * MCP connection guide, an informational modal with no state of its own (MCP-01).
  *
  * Creating a token is a header action with a form; its handler confirms the identity
  * (password, then a fresh TOTP code), hands the choices to IssueApiToken and opens the
@@ -80,6 +83,7 @@ final class ListApiTokens extends ListRecords
     {
         return [
             $this->docsAction(),
+            $this->mcpGuideAction(),
             $this->createTokenAction(),
         ];
     }
@@ -100,6 +104,11 @@ final class ListApiTokens extends ListRecords
             ->color('gray')
             ->url(self::docsUrl(), shouldOpenInNewTab: true)
             ->extraAttributes(['rel' => 'noopener']);
+    }
+
+    public function mcpGuideAction(): Action
+    {
+        return McpConnectionGuideAction::make();
     }
 
     public function createTokenAction(): Action
@@ -125,7 +134,7 @@ final class ListApiTokens extends ListRecords
                     ]),
                 CheckboxList::make('abilities')
                     ->label(__('kokpit.api_tokens.create.fields.abilities'))
-                    ->options(ApiAbility::class)
+                    ->options(self::abilityOptions())
                     ->descriptions(self::abilityDescriptions())
                     ->required()
                     ->minItems(1)
@@ -206,22 +215,11 @@ final class ListApiTokens extends ListRecords
                     ->rows(3)
                     ->autofocus()
                     ->extraInputAttributes([
-                        'class' => 'font-mono',
-                        'style' => 'word-break: break-all; user-select: all;',
+                        'style' => CopyToClipboardAction::MONOSPACE.' word-break: break-all; user-select: all;',
                         'x-on:focus' => '$el.select()',
                         'x-on:click' => '$el.select()',
+                        ...CopyToClipboardAction::sourceAttributes(),
                     ]),
-                Actions::make([
-                    Action::make('copyToken')
-                        ->label(__('kokpit.api_tokens.one_time.copy'))
-                        ->icon(Heroicon::OutlinedClipboard)
-                        ->color('gray')
-                        ->alpineClickHandler(
-                            'navigator.clipboard?.writeText($wire.mountedActions[0].data.token).then(() => new FilamentNotification().title('
-                            .json_encode(__('kokpit.api_tokens.one_time.copied'), JSON_THROW_ON_ERROR | JSON_HEX_APOS | JSON_HEX_QUOT)
-                            .').success().send())',
-                        ),
-                ]),
                 Actions::make([
                     Action::make('usageDocs')
                         ->label(__('kokpit.api_tokens.actions.docs'))
@@ -229,6 +227,9 @@ final class ListApiTokens extends ListRecords
                         ->url(self::docsUrl(), shouldOpenInNewTab: true)
                         ->extraAttributes(['rel' => 'noopener']),
                 ])->label(__('kokpit.api_tokens.one_time.usage')),
+            ])
+            ->extraModalFooterActions([
+                CopyToClipboardAction::make('copyToken', __('kokpit.api_tokens.one_time.copy'), __('kokpit.api_tokens.one_time.copied'), 'gray'),
             ])
             ->action(function (): void {
                 $this->plainToken = null;
@@ -298,8 +299,8 @@ final class ListApiTokens extends ListRecords
         $abilities = [];
 
         foreach ((array) ($data['abilities'] ?? []) as $value) {
-            // The checkbox list hands back enum cases for an enum options list; a plain string is
-            // accepted too, and anything else is refused.
+            // The checkbox list hands back the ability strings; an enum case is accepted too, and
+            // anything else is refused.
             $ability = $value instanceof ApiAbility ? $value : (is_string($value) ? ApiAbility::tryFrom($value) : null);
 
             if ($ability === null) {
@@ -350,13 +351,29 @@ final class ListApiTokens extends ListRecords
     }
 
     /**
+     * The REST abilities only: the MCP tool areas are never put on a token.
+     *
+     * @return array<string, string>
+     */
+    private static function abilityOptions(): array
+    {
+        $options = [];
+
+        foreach (ApiAbility::rest() as $ability) {
+            $options[$ability->value] = $ability->getLabel();
+        }
+
+        return $options;
+    }
+
+    /**
      * @return array<string, string>
      */
     private static function abilityDescriptions(): array
     {
         $descriptions = [];
 
-        foreach (ApiAbility::cases() as $ability) {
+        foreach (ApiAbility::rest() as $ability) {
             $descriptions[$ability->value] = __('kokpit.api_tokens.ability_descriptions.'.str_replace(':', '_', $ability->value));
         }
 

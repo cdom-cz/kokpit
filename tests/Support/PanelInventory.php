@@ -7,6 +7,8 @@ namespace Tests\Support;
 use App\Domain\Clients\Models\Client;
 use App\Domain\Finance\Models\Transaction;
 use App\Domain\Invoicing\Models\Invoice;
+use App\Domain\Knowledge\Enums\ArticleKind;
+use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Payments\Models\CardPayment;
 use App\Domain\Projects\Models\Project;
 use App\Domain\Shared\Auth\AccessRules;
@@ -15,6 +17,7 @@ use App\Domain\Shared\Auth\PartnerContext;
 use App\Domain\Tasks\Models\Task;
 use App\Domain\TimeTracking\Models\TimeEntry;
 use App\Filament\Concerns\EnforcesPageAccessRule;
+use App\Filament\Resources\IncidentPageResource;
 use Filament\Clusters\Cluster;
 use Filament\Facades\Filament;
 use Filament\Pages\Page;
@@ -160,7 +163,9 @@ final class PanelInventory
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
         if (is_subclass_of($class, Resource::class)) {
-            return $class::getUrl('index');
+            return array_key_exists('index', $class::getPages())
+                ? $class::getUrl('index')
+                : $class::getUrl('view', ['record' => self::noIndexRecordId($class, $canary)]);
         }
 
         if (is_subclass_of($class, ResourcePage::class)) {
@@ -180,6 +185,21 @@ final class PanelInventory
         }
 
         return $class::getUrl();
+    }
+
+    /**
+     * The id of the canary row a resource without an index page opens on: the incident sub-pages are listed on their
+     * hub only, so the request goes to the view page of the canary sub-page of that client. A resource without an index
+     * page that is not listed here throws, so a new one is looked at on purpose.
+     *
+     * @param  class-string<resource>  $resource
+     */
+    private static function noIndexRecordId(string $resource, string $canary): string
+    {
+        return match ($resource) {
+            IncidentPageResource::class => CanaryRegistry::canaryArticleId(ArticleKind::IncidentPage, $canary),
+            default => throw new LogicException("{$resource} has no index page; teach PanelInventory which canary record its view page opens on."),
+        };
     }
 
     /**
@@ -240,6 +260,7 @@ final class PanelInventory
             Transaction::class => Transaction::query()->where('counterparty', $canary)->firstOrFail(),
             Invoice::class => Invoice::query()->where('note', $canary)->whereNotNull('number')->firstOrFail(),
             CardPayment::class => CardPayment::query()->where('resolution_note', $canary)->firstOrFail(),
+            KnowledgeArticle::class => KnowledgeArticle::query()->where('title', $canary)->firstOrFail(),
             CanaryRecord::class => CanaryRecord::query()->where('secret', $canary)->withoutGlobalScopes()->firstOrFail(),
             Client::class => Client::query()->whereKey(Project::query()->where('name', $canary)->firstOrFail()->client_id)->firstOrFail(),
             default => throw new LogicException("PanelInventory::canaryRecord() does not know the model {$model}; teach it how the fixture finds the canary row of that model."),

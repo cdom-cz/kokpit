@@ -1,39 +1,46 @@
 ---
 gsd_state_version: "1.0"
-status: Awaiting next milestone
-stopped_at: Phase 17.1 complete, ready to verify Phase 11
-last_updated: "2026-11-11T20:37:30.411Z"
-last_activity: 2026-11-04
-last_activity_desc: Milestone v1 completed and archived
-state_head: 5975e23bb281c358117f3d03caca44dd04429f7e
+milestone: v1.1
+milestone_name: Knowledge Center
+current_phase: 24
+current_phase_name: Knowledge Center MCP Server
+status: executing
+stopped_at: Phase 24 context gathered
+last_updated: "2026-12-02T21:05:54.129Z"
+last_activity: 2026-12-02
+last_activity_desc: Phase 24 execution resumed (wave continue)
+state_head: 59599fee8e622c22b5e88f07e9d85886c229412e
 progress:
-  total_phases: 20
-  completed_phases: 20
-  total_plans: 325
-  completed_plans: 325
-  percent: 100
+  total_phases: 7
+  completed_phases: 5
+  total_plans: 88
+  completed_plans: 83
+  percent: 71
 ---
 
 # Project State
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-10-30)
+See: .planning/PROJECT.md (updated 2026-11-25)
 
 **Core value:** Tracked time turns into an issued, payable invoice in one pass, with no unbilled time or unpaid invoice ever slipping through unnoticed.
-**Current focus:** Planning next milestone
+**Current focus:** Phase 24 — Knowledge Center MCP Server
 
 ## Current Position
 
-Phase: Milestone v1 complete
-Plan: —
-Status: Awaiting next milestone
-Last activity: 2026-11-11 - Completed quick task 261111-s6e: Contacts birth date, dashboard birthdays card, API for today's birthdays
+Phase: 24 (Knowledge Center MCP Server) — EXECUTING
+Plan: 1 of 10
+Status: Executing Phase 24
+Last activity: 2026-12-02 - Completed quick task 261202-ueo: Switch MCP sign-in to OAuth
+
+Progress: [███████░░░] 71%
+
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 272
+- Total plans completed: 318
 - Average duration: - min
 - Total execution time: 0.0 hours
 
@@ -57,6 +64,10 @@ Last activity: 2026-11-11 - Completed quick task 261111-s6e: Contacts birth date
 | 09 | 28 | - | - |
 | 10 | 41 | - | - |
 | 17.1 | 3 | - | - |
+| 19 | 12 | - | - |
+| 20 | 12 | - | - |
+| 21 | 16 | - | - |
+| 22 | 6 | - | - |
 
 **Recent Trend:**
 - Last 5 plans: -
@@ -365,6 +376,9 @@ Last activity: 2026-11-11 - Completed quick task 261111-s6e: Contacts birth date
 Decisions are logged in PROJECT.md Key Decisions table.
 Recent decisions affecting current work:
 
+- [Roadmap v1.1]: Six phases 18-23 (standard granularity); the research's data model and access seam phase is folded into Phase 18 because it carries no requirement of its own
+- [Roadmap v1.1]: VER-01 traced to Phase 18 (the single save path writes the version row with the guard and the concurrency check); NAV-01 to Phase 21 (all three menu entries exist); SEC-04 to Phase 23 (sharing and export exist)
+- [Roadmap v1.1]: The client share switch goes live only in Phase 23; every phase declares its new screens, routes, components and channels in the Partner permission matrix in the same pull request
 - [Roadmap]: Planning docs stay uncommitted (`commit_docs: false`) until Phase 1 hygiene tooling exists and passes
 - [Roadmap]: Hygiene is Phase 1; Foundation is split into Phase 2 (platform, conventions, isolation harness) and Phase 3 (operations, deploy, storage, spikes)
 - [Roadmap]: Stack fixed by owner: PostgreSQL 18, Redis (queue, cache, sessions), RustFS (S3-compatible storage), DDEV for development
@@ -899,6 +913,20 @@ Recent decisions affecting current work:
 
 ### Blockers/Concerns
 
+v1.1 Knowledge Center — owner decisions and research flags before the owning phase is planned:
+
+- [Phase 18]: Folder tree implementation: own `parent_id` with a recursive CTE (research recommendation) or `staudenmeir/laravel-adjacency-list`; the folders table lands with the Phase 18 data model
+- [Phase 18]: One naming for the article kinds (general, incident hub, incident sub-page, retrospective), fixed in the Phase 18 data model
+- [Phase 18]: Research spike on the renderer and sanitiser configuration and the callout extension
+- [Phase 19]: Version retention and coalescing policy, and what a redaction rewrites (version body only, or also diffs and derived data)
+- [Phase 20]: Image library (GD or Imagick) and WebP support on the deploy target, CSP for image delivery, insertion at the editor cursor, orphan image retention period
+- [Phase 21]: Spike on a nested Filament resource for incident sub-pages; running timers excluded from the retrospective time overview
+- [Phase 22]: `kokpit_cs` text-search configuration needs CREATE rights on the managed PostgreSQL; generated-column immutability; `ts_headline` with accents. Czech search without stemming is accepted for v1.1
+- [Phase 23]: Does a Partner get the knowledge search page, the Copy as Markdown for AI action, and a Knowledge tab on their project page? Which metadata fields go into the YAML front matter (never Admin-only data where a Partner can read the export)
+- [Cross-cutting]: Scrub the article `body` from Sentry and logs; Filament SPA session behaviour on long edits
+
+v1 (shipped 2026-10-30; kept for reference):
+
 Product decisions needed before the owning phase is planned:
 
 - [Phase 4]: One Partner account per client, or many-to-many (users to clients)
@@ -924,6 +952,15 @@ Housekeeping: `.planning/codebase/` was committed before hygiene tooling and is 
 | 261104-weo | Make the System page Failed jobs indicator count failures from Horizon on a Redis queue, else from failed_jobs | 2026-11-04 | 17e8c85 | [261104-weo-make-the-system-page-failed-jobs-indicat](./quick/261104-weo-make-the-system-page-failed-jobs-indicat/) |
 | 261111-s6e | Contacts: birth date, dashboard birthdays card with modal, API for today's birthdays | 2026-11-11 | 5975e23 | [261111-s6e-contacts-birth-date-dashboard-birthdays-](./quick/261111-s6e-contacts-birth-date-dashboard-birthdays-/) |
 | 6 | Fix contact birth year rejected as integral float; birthday fieldset spans full width | 2026-11-12 | 57d9325 | — |
+| 261202-7zq | Show only unfinished projects in the default filter of the admin projects list | 2026-12-02 | e82c017d | [261202-7zq-show-only-unfinished-projects-in-the-def](./quick/261202-7zq-show-only-unfinished-projects-in-the-def/) |
+| 261202-7yg | Link task detail to its project and show project/task codes in breadcrumbs | 2026-12-02 | f4d3ac80 | [261202-7yg-from-the-task-detail-link-through-to-the](./quick/261202-7yg-from-the-task-detail-link-through-to-the/) |
+| 261202-new | MCP review WR-01/WR-03: nullable update_task schema fields, link targets and list numbers in task description reads | 2026-12-02 | 620bd998 | [261202-new-fix-mcp-review-warnings-nullable-task-up](./quick/261202-new-fix-mcp-review-warnings-nullable-task-up/) |
+| 12 | MCP review WR-02: get_task marks a non-empty task description as untrusted data (description_notice) | 2026-12-02 | ab105652 | — |
+| 13 | Correct the stale PartnerMatrix reason for the get_task MCP tool | 2026-12-02 | 121e46e3 | — |
+| 261202-sgz | Add MCP connection setup guide modal on the API Tokens page | 2026-12-02 | 32d493af | [261202-sgz-add-mcp-connection-setup-guide-modal-on-](./quick/261202-sgz-add-mcp-connection-setup-guide-modal-on-/) |
+| 15 | Show the one-time API token in a monospace font | 2026-12-02 | 1f56043c | — |
+| 16 | Show article and task markdown export fields in a monospace font | 2026-12-02 | 59599fee | — |
+| 261202-ueo | Switch MCP sign-in from bearer token to OAuth (Laravel Passport) and update the MCP connection guide | 2026-12-02 | e2bcdcdb | [261202-ueo-switch-mcp-authentication-from-bearer-to](./quick/261202-ueo-switch-mcp-authentication-from-bearer-to/) |
 
 ### Roadmap Evolution
 
@@ -937,6 +974,8 @@ Housekeeping: `.planning/codebase/` was committed before hygiene tooling and is 
 - Phase 15 added: Cash payment method for invoices and cash receipt documents: invoices payable in cash, plus a cash receipt document (PPD) issued for them; research first what it is and how to issue it
 - Phase 14 edited: edited fields: title, goal (payment method switchable between bank transfer and online; currency independent of method and bank account; account preselected by matching currency, separately selectable)
 - Phase 17.1 inserted after Phase 17: Close gap: G1/G2 — release time on full partial credit and reject payments on converted proformas (URGENT)
+- Milestone v1.1 Knowledge Center roadmap created 2026-11-25: Phases 18-23, 45 requirements mapped (backlog 999.1 unchanged)
+- Phase 24 added: Knowledge Center MCP Server: MCP server exposing the knowledge center to MCP clients
 
 ## Deferred Items
 
@@ -963,10 +1002,11 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-10-30T14:30:29.770Z
-Stopped at: Phase 17.1 complete, ready to verify Phase 11
-Resume file: .planning/phases/17.1-close-gap-g1-g2-release-time-on-full-partial-credit-and-reje/17.1-CONTEXT.md
+Last session: 2026-12-02T04:16:56.440Z
+Stopped at: Phase 24 context gathered
+Resume file: .planning/phases/24-knowledge-center-mcp-server/24-CONTEXT.md
 
 ## Operator Next Steps
 
-- Start the next milestone with /gsd-new-milestone
+- Review and approve the v1.1 roadmap (ROADMAP.md, phases 18-23)
+- Then start Phase 18 with /gsd-discuss-phase 18 (research flag: renderer and sanitiser configuration)

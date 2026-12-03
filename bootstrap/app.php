@@ -13,6 +13,7 @@ use Illuminate\Routing\Middleware\ValidateSignature;
 use Illuminate\Support\Facades\Route;
 use Laravel\Sanctum\Http\Middleware\CheckAbilities;
 use Laravel\Sanctum\Http\Middleware\CheckForAnyAbility;
+use League\OAuth2\Server\Exception\OAuthServerException;
 use Spatie\WebhookClient\Exceptions\InvalidWebhookSignature;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -66,7 +67,13 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->dontReport(InvalidWebhookSignature::class);
         $exceptions->render(static fn (InvalidWebhookSignature $e, Request $request) => response()->json(['message' => 'invalid signature'], 400));
 
+        // Passport's guard reports every rejected bearer, so an expired access token or an old API token sent to /mcp
+        // would fill the log. The token endpoint turns league errors into Passport's own exception class, so server
+        // errors there stay visible.
+        $exceptions->dontReport(OAuthServerException::class);
+
+        // /mcp answers JSON too (a 401 for a guest), also for a client whose Accept header lists text/event-stream first.
         $exceptions->shouldRenderJsonWhen(
-            fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
+            fn (Request $request) => $request->is('api/*') || $request->is('mcp') || $request->expectsJson(),
         );
     })->create();

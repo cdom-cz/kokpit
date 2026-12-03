@@ -13,11 +13,15 @@ use App\Domain\Invoicing\Models\Invoice;
 use App\Domain\Invoicing\Models\InvoiceAdmin;
 use App\Domain\Invoicing\Support\CashReceiptPdfUrl;
 use App\Domain\Invoicing\Support\InvoicePdfUrl;
+use App\Domain\Knowledge\Enums\ArticleKind;
+use App\Domain\Knowledge\Models\KnowledgeArticle;
+use App\Domain\Knowledge\Models\KnowledgeArticleImage;
 use App\Domain\Payments\Models\CardPayment;
 use App\Domain\Projects\Models\Project;
 use App\Domain\Shared\Auth\PartnerContext;
 use App\Domain\Tasks\Models\Task;
 use App\Domain\TimeTracking\Models\TimeEntry;
+use App\Http\Controllers\KnowledgeAttachmentController;
 use Filament\Facades\Filament;
 use Illuminate\Routing\Route as LaravelRoute;
 use Illuminate\Support\Facades\Route;
@@ -94,7 +98,8 @@ function walkedRoutes(): array
  * through DocumentUrl, and the invoice PDF route (an {invoice} parameter) gets the issued canary invoice of that side
  * signed through InvoicePdfUrl, and the cash receipt PDF route (a {cashReceipt} parameter) gets the canary receipt of that
  * side signed through CashReceiptPdfUrl, so that the walk reaches the controller instead of stopping at the signature
- * check. Any other parameter fails the walk so that a new kind of route is looked at on purpose.
+ * check, and the knowledge image route (an {attachment} parameter) gets the canary image of that side by its unsigned
+ * path. Any other parameter fails the walk so that a new kind of route is looked at on purpose.
  */
 function walkedUrl(LaravelRoute $route, string $recordId, string $side = 'a'): string
 {
@@ -141,6 +146,26 @@ function walkedUrl(LaravelRoute $route, string $recordId, string $side = 'a'): s
             return CashReceiptPdfUrl::download(walkedCashReceipt($side), $user);
         }
 
+        // The knowledge image route (filament.admin.knowledge.attachment): the canary image of the side. The route has
+        // no signature (D-11), so the path is all there is to fill.
+        if ($parameter === 'attachment' && $route->getName() === KnowledgeAttachmentController::ROUTE) {
+            return KnowledgeAttachmentController::path(walkedKnowledgeImage($side)->getKey());
+        }
+
+        // The knowledge version routes (filament.admin.resources.knowledge-articles.version and the incidents,
+        // incident-pages and retrospectives ones): the canary article, incident, sub-page and retrospective have version
+        // 1, so the version the walk requests is 1.
+        if ($parameter === 'version' && in_array($route->getName(), [
+            'filament.admin.resources.knowledge-articles.version',
+            'filament.admin.resources.incidents.version',
+            'filament.admin.resources.incident-pages.version',
+            'filament.admin.resources.retrospectives.version',
+        ], true)) {
+            $parameters['version'] = '1';
+
+            continue;
+        }
+
         if ($parameter !== 'record') {
             throw new LogicException("The route walk does not know the parameter [{$parameter}] of route [{$route->getName()}]; teach it how to fill it.");
         }
@@ -161,6 +186,20 @@ function walkedDocument(string $side): Document
 
     return app(PartnerContext::class)->runAsSystem(
         static fn (): Document => Document::query()->where('name', $canary.'.txt')->firstOrFail(),
+    );
+}
+
+/**
+ * The canary image of a side: the row whose file name is the canary plus .png. The image fixture stores no object for
+ * it, so an Admin who requests it gets 404 from the missing object; a Partner gets 404 from the scoped lookup unless
+ * the image belongs to a shared article of the own client (a test that needs the bytes puts an object at storagePath()).
+ */
+function walkedKnowledgeImage(string $side): KnowledgeArticleImage
+{
+    $canary = $side === 'a' ? test()->canaryA : test()->canaryB;
+
+    return app(PartnerContext::class)->runAsSystem(
+        static fn (): KnowledgeArticleImage => KnowledgeArticleImage::query()->where('file_name', $canary.'.png')->firstOrFail(),
     );
 }
 
@@ -240,11 +279,29 @@ function walkedArchive(string $side): DocumentArchive
 }
 
 /**
+ * The four Admin view routes that carry the Copy as Markdown for AI action. A non-Admin gets 404 on them, decided
+ * before any lookup (D-18, owner resolution of 2026-11-29); every other Admin-only record route keeps the 403.
+ *
+ * @return list<string>
+ */
+function walkedExportPathViewRoutes(): array
+{
+    return [
+        'filament.admin.resources.knowledge-articles.view',
+        'filament.admin.resources.incidents.view',
+        'filament.admin.resources.incident-pages.view',
+        'filament.admin.resources.retrospectives.view',
+    ];
+}
+
+/**
  * Every resource that has record routes: who may open its record routes and the
  * record id to request for each side (client A is the signed-in Partner, client B
  * the other client). The walk fails on a resource that is not listed, so a new
- * resource is looked at on purpose. Admin-only resources (`projects`, `clients`, `tasks`, `time-entries`, `transactions`, `invoices` and `card-payments`) are listed with `partner => false`: a Partner
- * must get 403 on all their routes, whatever record is requested.
+ * resource is looked at on purpose. The Partner resources (`my-projects`, `my-tasks`, `my-invoices` and `my-knowledge`, the
+ * last one addressed by the id of the shared general canary article) are listed with `partner => true`. Admin-only resources (`projects`, `clients`, `tasks`, `time-entries`, `transactions`, `invoices`, `card-payments`, `knowledge-articles`, `incidents`, `incident-pages` and `retrospectives`) are listed with `partner => false`: a Partner
+ * gets 403 on every route of an Admin-only resource, whatever record is requested, except the four view routes of the
+ * export path (`walkedExportPathViewRoutes()`), which answer 404 (D-18: the screens that carry the AI copy action).
  *
  * @return array<string, array{partner: bool, a: string, b: string}>
  */
@@ -283,6 +340,20 @@ function walkedResourceMap(string $canaryRecordA, string $canaryRecordB, string 
         static fn (): string => CardPayment::query()->where('resolution_note', $canary)->firstOrFail()->id,
     );
 
+    // The knowledge article canary is the title; the record is addressed by its id.
+    $articleId = static fn (string $canary): string => app(PartnerContext::class)->runAsSystem(
+        static fn (): string => KnowledgeArticle::query()->where('title', $canary)->firstOrFail()->id,
+    );
+
+    // The incident canary is the article of the kind incident with its own title; the record is addressed by its id.
+    $incidentId = static fn (string $canary): string => CanaryRegistry::canaryArticleId(ArticleKind::Incident, $canary);
+
+    // The sub-page canary is the article of the kind incident_page with its own title; the record is addressed by its id.
+    $incidentPageId = static fn (string $canary): string => CanaryRegistry::canaryArticleId(ArticleKind::IncidentPage, $canary);
+
+    // The retrospective canary is the article of the kind retrospective with its own title, addressed by its id.
+    $retrospectiveId = static fn (string $canary): string => CanaryRegistry::canaryArticleId(ArticleKind::Retrospective, $canary);
+
     return [
         'canary-records' => ['partner' => true, 'a' => $canaryRecordA, 'b' => $canaryRecordB],
         'my-projects' => ['partner' => true, 'a' => $projectId($canaryA), 'b' => $projectId($canaryB)],
@@ -293,8 +364,13 @@ function walkedResourceMap(string $canaryRecordA, string $canaryRecordB, string 
         'transactions' => ['partner' => false, 'a' => $transactionId($canaryA), 'b' => $transactionId($canaryB)],
         'invoices' => ['partner' => false, 'a' => $invoiceId($canaryA), 'b' => $invoiceId($canaryB)],
         'card-payments' => ['partner' => false, 'a' => $cardPaymentId($canaryA), 'b' => $cardPaymentId($canaryB)],
+        'knowledge-articles' => ['partner' => false, 'a' => $articleId($canaryA), 'b' => $articleId($canaryB)],
+        'incidents' => ['partner' => false, 'a' => $incidentId($canaryA), 'b' => $incidentId($canaryB)],
+        'incident-pages' => ['partner' => false, 'a' => $incidentPageId($canaryA), 'b' => $incidentPageId($canaryB)],
+        'retrospectives' => ['partner' => false, 'a' => $retrospectiveId($canaryA), 'b' => $retrospectiveId($canaryB)],
         'my-invoices' => ['partner' => true, 'a' => $invoiceId($canaryA), 'b' => $invoiceId($canaryB)],
         'my-tasks' => ['partner' => true, 'a' => $taskReference($canaryA), 'b' => $taskReference($canaryB)],
+        'my-knowledge' => ['partner' => true, 'a' => $articleId($canaryA), 'b' => $articleId($canaryB)],
     ];
 }
 
@@ -362,7 +438,8 @@ it('walks at least the dashboard, the canary list and the canary record route', 
         ->and($names)->toContain('filament.admin.files.document')
         ->and($names)->toContain('filament.admin.files.archive')
         ->and($names)->toContain('filament.admin.files.invoice')
-        ->and($names)->toContain('filament.admin.files.cash-receipt');
+        ->and($names)->toContain('filament.admin.files.cash-receipt')
+        ->and($names)->toContain(KnowledgeAttachmentController::ROUTE);
 });
 
 it('refuses a record route of a resource it does not know, so a new resource is looked at on purpose', function (): void {
@@ -390,7 +467,7 @@ it('shows Partner A nothing of client B on any panel route', function (): void {
     }
 });
 
-it('serves Partner A the record routes of Partner-allowed resources for a client A record and refuses the Admin-only ones', function (): void {
+it('serves Partner A the record routes of Partner-allowed resources for a client A record and refuses the Admin-only ones with 403, the four export-path view routes with 404', function (): void {
     $this->actingAs(Canary::partnerFor($this->clientA));
 
     $served = 0;
@@ -404,7 +481,9 @@ it('serves Partner A the record routes of Partner-allowed resources for a client
         $response = $this->get($url);
 
         if (! walkedPartnerMayOpen($route, $this->resources)) {
-            $response->assertForbidden();
+            in_array($route->getName(), walkedExportPathViewRoutes(), true)
+                ? $response->assertNotFound()
+                : $response->assertForbidden();
 
             continue;
         }
@@ -415,6 +494,17 @@ it('serves Partner A the record routes of Partner-allowed resources for a client
     }
 
     expect($served)->toBeGreaterThanOrEqual(1);
+});
+
+it('finds each of the four export-path view routes in the route table, so a rename fails the walk', function (): void {
+    $walked = array_map(static fn (LaravelRoute $route): ?string => $route->getName(), walkedRoutes());
+
+    expect(walkedExportPathViewRoutes())->toHaveCount(4);
+
+    foreach (walkedExportPathViewRoutes() as $name) {
+        expect(Route::getRoutes()->getByName($name))->not->toBeNull("route {$name} is gone")
+            ->and($walked)->toContain($name);
+    }
 });
 
 it('shows the own canary on the list page, so the walk sees data', function (): void {
@@ -675,5 +765,76 @@ it('answers a Partner without a client 403 or 404 on the cash receipt PDF route 
 
 it('still refuses a parameter it does not know, so a new kind of route is looked at on purpose', function (): void {
     expect(static fn () => walkedUrl(new LaravelRoute('GET', '/x/{unknown}', []), 'x'))
+        ->toThrow(LogicException::class, 'does not know the parameter');
+});
+
+it('fills the version parameter of the knowledge, incident, incident sub-page and retrospective version routes only, and still refuses it on any other route', function (): void {
+    $route = Route::getRoutes()->getByName('filament.admin.resources.knowledge-articles.version');
+    $incidentRoute = Route::getRoutes()->getByName('filament.admin.resources.incidents.version');
+    $incidentPageRoute = Route::getRoutes()->getByName('filament.admin.resources.incident-pages.version');
+    $retrospectiveRoute = Route::getRoutes()->getByName('filament.admin.resources.retrospectives.version');
+
+    expect($route)->not->toBeNull()
+        ->and($incidentRoute)->not->toBeNull()
+        ->and($incidentPageRoute)->not->toBeNull()
+        ->and($retrospectiveRoute)->not->toBeNull()
+        ->and(walkedUrl($route, 'article-id'))->toEndWith('/article-id/versions/1')
+        ->and(walkedUrl($incidentRoute, 'incident-id'))->toEndWith('/incident-id/versions/1')
+        ->and(walkedUrl($incidentPageRoute, 'incident-page-id'))->toEndWith('/incident-page-id/versions/1')
+        ->and(walkedUrl($retrospectiveRoute, 'retrospective-id'))->toEndWith('/retrospective-id/versions/1')
+        ->and(static fn () => walkedUrl(new LaravelRoute('GET', '/x/{version}', []), 'x'))
+        ->toThrow(LogicException::class, 'does not know the parameter');
+});
+
+it('serves the knowledge image route to Partner A for the own shared canary image and refuses client B\'s canary image with a 404 and no trace of client B', function (): void {
+    DocumentFixtures::fakeDisk();
+
+    // A one-byte object for the canary image of each side (the row says size_bytes 1), so a refusal can only come
+    // from the scoped lookup and a served image from the own shared article (D-11, D-18).
+    foreach (['a', 'b'] as $side) {
+        Storage::disk()->put(walkedKnowledgeImage($side)->storagePath(), 'x');
+    }
+
+    $this->actingAs(Canary::partnerFor($this->clientA));
+
+    $route = Route::getRoutes()->getByName(KnowledgeAttachmentController::ROUTE);
+
+    $this->get(walkedUrl($route, $this->recordA->id, 'a'))
+        ->assertOk()
+        ->assertHeader('Content-Type', 'image/png')
+        ->assertHeader('X-Content-Type-Options', 'nosniff');
+
+    $response = $this->get(walkedUrl($route, $this->recordA->id, 'b'))->assertNotFound();
+    $body = (string) $response->getContent();
+
+    expect(str_contains($body, $this->canaryB))->toBeFalse()
+        ->and(str_contains($body, $this->clientB))->toBeFalse();
+});
+
+it('refuses the knowledge image route to a Partner without a client with a 403 for the canary images of both clients', function (): void {
+    DocumentFixtures::fakeDisk();
+
+    foreach (['a', 'b'] as $side) {
+        Storage::disk()->put(walkedKnowledgeImage($side)->storagePath(), 'x');
+    }
+
+    $this->actingAs(Canary::partnerFor(null));
+
+    foreach (['a', 'b'] as $side) {
+        $response = $this->get(walkedUrl(Route::getRoutes()->getByName(KnowledgeAttachmentController::ROUTE), $this->recordA->id, $side))->assertForbidden();
+        $body = (string) $response->getContent();
+
+        expect(str_contains($body, $this->canaryA))->toBeFalse()
+            ->and(str_contains($body, $this->canaryB))->toBeFalse();
+    }
+});
+
+it('fills the attachment parameter of the knowledge image route only, and still refuses it on any other route', function (): void {
+    $route = Route::getRoutes()->getByName(KnowledgeAttachmentController::ROUTE);
+
+    expect($route)->not->toBeNull()
+        ->and(walkedUrl($route, 'x', 'a'))->toEndWith('/knowledge/attachments/'.walkedKnowledgeImage('a')->getKey())
+        ->and(walkedUrl($route, 'x', 'b'))->toEndWith('/knowledge/attachments/'.walkedKnowledgeImage('b')->getKey())
+        ->and(static fn () => walkedUrl(new LaravelRoute('GET', '/x/{attachment}', []), 'x'))
         ->toThrow(LogicException::class, 'does not know the parameter');
 });

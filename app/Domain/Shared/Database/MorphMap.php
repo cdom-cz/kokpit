@@ -26,6 +26,17 @@ use App\Domain\Invoicing\Models\InvoiceItem;
 use App\Domain\Invoicing\Models\InvoiceItemSource;
 use App\Domain\Invoicing\Models\InvoicePayment;
 use App\Domain\Invoicing\Models\PaymentConfirmation;
+use App\Domain\Knowledge\Models\IncidentAction;
+use App\Domain\Knowledge\Models\IncidentCause;
+use App\Domain\Knowledge\Models\IncidentFollowUp;
+use App\Domain\Knowledge\Models\IncidentTimelineEntry;
+use App\Domain\Knowledge\Models\KnowledgeArticle;
+use App\Domain\Knowledge\Models\KnowledgeArticleImage;
+use App\Domain\Knowledge\Models\KnowledgeArticleVersion;
+use App\Domain\Knowledge\Models\KnowledgeArticleVersionImage;
+use App\Domain\Knowledge\Models\KnowledgeFolder;
+use App\Domain\Knowledge\Models\KnowledgeVersionRedaction;
+use App\Domain\Knowledge\Models\RetrospectiveTimeOverview;
 use App\Domain\Payments\Models\CardPayment;
 use App\Domain\Payments\Models\PaymentLink;
 use App\Domain\Projects\Models\Project;
@@ -95,6 +106,17 @@ final class MorphMap
         'document_archive' => DocumentArchive::class,
         'exchange_rate' => ExchangeRate::class,
         'report_export' => ReportExport::class,
+        'knowledge_folder' => KnowledgeFolder::class,
+        'knowledge_article' => KnowledgeArticle::class,
+        'knowledge_article_version' => KnowledgeArticleVersion::class,
+        'knowledge_version_redaction' => KnowledgeVersionRedaction::class,
+        'knowledge_article_image' => KnowledgeArticleImage::class,
+        'knowledge_article_version_image' => KnowledgeArticleVersionImage::class,
+        'incident_cause' => IncidentCause::class,
+        'incident_timeline_entry' => IncidentTimelineEntry::class,
+        'incident_action' => IncidentAction::class,
+        'incident_follow_up' => IncidentFollowUp::class,
+        'retrospective_time_overview' => RetrospectiveTimeOverview::class,
         'signal_day_override' => SignalDayOverride::class,
         'signal_deep_work_day' => SignalDeepWorkDay::class,
         'signal_recurring_task' => SignalRecurringTask::class,

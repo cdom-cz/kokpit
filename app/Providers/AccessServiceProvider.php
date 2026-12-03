@@ -15,6 +15,7 @@ use App\Domain\Documents\Policies\DocumentPolicy;
 use App\Domain\ExchangeRates\Models\ExchangeRate;
 use App\Domain\Finance\Models\Transaction;
 use App\Domain\Finance\Models\TransactionCategory;
+use App\Domain\Identity\Models\OAuthClient;
 use App\Domain\Identity\Models\PersonalAccessToken;
 use App\Domain\Identity\Models\User;
 use App\Domain\Identity\Policies\UserPolicy;
@@ -29,6 +30,19 @@ use App\Domain\Invoicing\Models\PaymentConfirmation;
 use App\Domain\Invoicing\Policies\CashReceiptPolicy;
 use App\Domain\Invoicing\Policies\InvoiceItemPolicy;
 use App\Domain\Invoicing\Policies\InvoicePolicy;
+use App\Domain\Knowledge\Models\IncidentAction;
+use App\Domain\Knowledge\Models\IncidentCause;
+use App\Domain\Knowledge\Models\IncidentFollowUp;
+use App\Domain\Knowledge\Models\IncidentTimelineEntry;
+use App\Domain\Knowledge\Models\KnowledgeArticle;
+use App\Domain\Knowledge\Models\KnowledgeArticleImage;
+use App\Domain\Knowledge\Models\KnowledgeArticleVersion;
+use App\Domain\Knowledge\Models\KnowledgeArticleVersionImage;
+use App\Domain\Knowledge\Models\KnowledgeFolder;
+use App\Domain\Knowledge\Models\KnowledgeVersionRedaction;
+use App\Domain\Knowledge\Models\RetrospectiveTimeOverview;
+use App\Domain\Knowledge\Policies\KnowledgeArticleImagePolicy;
+use App\Domain\Knowledge\Policies\KnowledgeArticlePolicy;
 use App\Domain\Payments\Models\CardPayment;
 use App\Domain\Payments\Models\PaymentLink;
 use App\Domain\Projects\Models\Project;
@@ -56,6 +70,7 @@ use App\Domain\Tasks\Models\TaskComment;
 use App\Domain\Tasks\Policies\TaskCommentPolicy;
 use App\Domain\Tasks\Policies\TaskPolicy;
 use App\Domain\TimeTracking\Models\TimeEntry;
+use App\Http\Middleware\CloseFilamentDownloadRoutes;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
@@ -88,6 +103,8 @@ final class AccessServiceProvider extends ServiceProvider
         Route::bind('import', static function (): never {
             abort(404);
         });
+        // The package's own authentication runs before the binders and would answer a guest 401.
+        Route::middlewareGroup('filament.actions', [CloseFilamentDownloadRoutes::class, 'web']);
 
         // The package models have no policy attribute of their own: Phase 2 closes
         // them to Partners. Later phases replace the registration deliberately.
@@ -133,6 +150,9 @@ final class AccessServiceProvider extends ServiceProvider
         // registration, because the token screen is a Resource on this model.
         Gate::policy(PersonalAccessToken::class, AdminOnlyPolicy::class);
 
+        // OAuth client registrations of AI clients (MCP): listed and disconnected by the Admin only.
+        Gate::policy(OAuthClient::class, AdminOnlyPolicy::class);
+
         // Tracked time, its rates and its billing are Admin-only (TI-07): a Partner is granted nothing.
         Gate::policy(TimeEntry::class, AdminOnlyPolicy::class);
 
@@ -148,6 +168,31 @@ final class AccessServiceProvider extends ServiceProvider
         // A ZIP archive bundles files of every client: Admin-only, and the owner scope of the model keeps even a
         // second Admin away from it.
         Gate::policy(DocumentArchive::class, AdminOnlyPolicy::class);
+
+        // A Partner reads the shared general articles of the own client (Phase 23, D-10); every other ability stays
+        // with the Admin. Versions and folders are the Admin's internal notes: a Partner is granted nothing.
+        Gate::policy(KnowledgeArticle::class, KnowledgeArticlePolicy::class);
+        Gate::policy(KnowledgeArticleVersion::class, AdminOnlyPolicy::class);
+        Gate::policy(KnowledgeFolder::class, AdminOnlyPolicy::class);
+
+        // The record that a version was redacted (actor, scope, the length of the reason, never its text) is
+        // the Admin's alone: a Partner can never read, create, change or delete one (Phase 19, OD-1).
+        Gate::policy(KnowledgeVersionRedaction::class, AdminOnlyPolicy::class);
+
+        // A Partner reads the images of the shared articles of the own client (Phase 23, D-11); every other ability
+        // stays with the Admin. The index of which stored version references which image is the Admin's alone: a
+        // Partner can never read, create, change or delete one (Phase 20, D-10).
+        Gate::policy(KnowledgeArticleImage::class, KnowledgeArticleImagePolicy::class);
+        Gate::policy(KnowledgeArticleVersionImage::class, AdminOnlyPolicy::class);
+
+        // The structured parts of an incident (causes, timeline, actions, follow-ups) and the stored time overview
+        // of a retrospective are the Admin's internal notes: a Partner can never read, create, change or delete
+        // one (Phase 21, D-19, INC-06, RETRO-04).
+        Gate::policy(IncidentCause::class, AdminOnlyPolicy::class);
+        Gate::policy(IncidentTimelineEntry::class, AdminOnlyPolicy::class);
+        Gate::policy(IncidentAction::class, AdminOnlyPolicy::class);
+        Gate::policy(IncidentFollowUp::class, AdminOnlyPolicy::class);
+        Gate::policy(RetrospectiveTimeOverview::class, AdminOnlyPolicy::class);
 
         // An export request names the clients and periods of one Admin: Admin-only, and the owner scope of the
         // model keeps even a second Admin away from it.

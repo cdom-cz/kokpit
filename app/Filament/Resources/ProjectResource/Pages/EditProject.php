@@ -7,6 +7,7 @@ namespace App\Filament\Resources\ProjectResource\Pages;
 use App\Domain\Projects\Actions\UpdateProject;
 use App\Domain\Projects\Models\Project;
 use App\Filament\Concerns\RethrowsDomainValidation;
+use App\Filament\Concerns\ShowsCodeBreadcrumbs;
 use App\Filament\Resources\ProjectResource;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
@@ -22,8 +23,16 @@ use Illuminate\Database\Eloquent\Model;
 final class EditProject extends EditRecord
 {
     use RethrowsDomainValidation;
+    use ShowsCodeBreadcrumbs;
 
     protected static string $resource = ProjectResource::class;
+
+    protected function breadcrumbCode(): string
+    {
+        $project = $this->getRecord();
+
+        return $project instanceof Project ? $project->key : __('kokpit.projects.model_label');
+    }
 
     /**
      * @return array<Action>

@@ -32,6 +32,15 @@ use Spatie\Permission\Traits\HasRoles;
  * Admin. It is deliberately not fillable: only trusted code assigns it, so a
  * user can never re-point themselves at another client through request input.
  *
+ * Passport's HasApiTokens trait and its OAuthenticatable interface are
+ * deliberately NOT added for the OAuth sign-in of MCP clients. The trait
+ * declares a typed `$accessToken` property, which is a fatal conflict with
+ * Sanctum's trait, and the interface's `tokens()` signature clashes with
+ * Sanctum's relation. Passport's guard only calls `withAccessToken()`, which
+ * Sanctum's trait provides, so during an /mcp request `currentAccessToken()`
+ * returns Passport's AccessToken (read it through
+ * App\Domain\Identity\OAuth\McpConnection only).
+ *
  * @property string $id
  * @property string $name
  * @property string $email
@@ -49,6 +58,20 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
 {
     /** @use HasFactory<UserFactory> */
     use HasApiTokens, HasFactory, HasRoles, HasUuids, InteractsWithAppAuthentication, InteractsWithAppAuthenticationRecovery, Notifiable;
+
+    /**
+     * The guard of the roles and permissions, pinned. The /mcp request makes `mcp` the default guard and that
+     * guard's provider names this model too, so spatie would otherwise look the roles up under the guard `mcp`.
+     */
+    protected string $guard_name = 'web';
+
+    /**
+     * True for an Admin that is not deactivated: who may hold a working API token, approve an MCP client and use it.
+     */
+    public function isActiveAdmin(): bool
+    {
+        return $this->deactivated_at === null && $this->hasRole(RoleName::Admin->value);
+    }
 
     /**
      * Get the attributes that should be cast.

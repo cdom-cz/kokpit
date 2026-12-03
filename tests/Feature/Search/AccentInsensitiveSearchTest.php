@@ -28,7 +28,9 @@ use Tests\Support\Canary;
 /*
  * Search that ignores diacritics and letter case, on the real PostgreSQL (CONTRIBUTING "Search"): the database
  * pieces of the 2026_10_30 migration, the index use through EXPLAIN, the rollback, the Signal type-ahead, the Filament
- * tables, the global search and the guards that keep the one mechanism. Every name and key is fictional.
+ * tables, the global search and the guards that keep the one mechanism. The list of trigram indexes has eighteen entries:
+ * twelve of the 2026_10_30 migration and six of the knowledge search (Phase 22), which are rolled back first. Every name
+ * and key is fictional.
  */
 
 beforeEach(function (): void {
@@ -43,6 +45,15 @@ beforeEach(function (): void {
 function accSearchMigration(): object
 {
     return require base_path('database/migrations/2026_10_30_000100_add_accent_insensitive_search.php');
+}
+
+/**
+ * The migration of the knowledge search (Phase 22), which adds six trigram indexes over the same wrapper function. They
+ * depend on `kokpit_search_text`, so it is rolled back before the migration of this feature and rolled forward after it.
+ */
+function accSearchKnowledgeMigration(): object
+{
+    return require base_path('database/migrations/2026_11_29_000200_add_knowledge_search_row_text.php');
 }
 
 function accSearchProject(string $key = 'ATL', string $name = 'Example Atlas'): Project
@@ -125,7 +136,7 @@ function accSearchGlobal(string $term): array
 }
 
 /**
- * The twelve indexes, written out on purpose: the test does not read them from the application.
+ * The eighteen indexes, written out on purpose: the test does not read them from the application.
  *
  * @return list<string>
  */
@@ -144,6 +155,12 @@ function accSearchExpectedIndexes(): array
         'documents_description_search_index',
         'invoices_number_search_index',
         'invoices_variable_symbol_search_index',
+        'knowledge_articles_title_search_index',
+        'knowledge_articles_body_md_search_index',
+        'knowledge_articles_search_causes_search_index',
+        'knowledge_articles_search_timeline_search_index',
+        'knowledge_articles_search_actions_search_index',
+        'knowledge_articles_search_follow_ups_search_index',
     ];
 
     sort($names);
@@ -162,7 +179,7 @@ describe('the database pieces', function (): void {
             ->and(DB::selectOne('select kokpit_search_text(null) as folded')->folded)->toBeNull();
     });
 
-    it('has exactly twelve GIN trigram indexes over the wrapper', function (): void {
+    it('has exactly eighteen GIN trigram indexes over the wrapper', function (): void {
         expect(accSearchIndexNames())->toBe(accSearchExpectedIndexes());
 
         foreach (DB::table('pg_indexes')->whereIn('indexname', accSearchExpectedIndexes())->pluck('indexdef') as $definition) {
@@ -189,6 +206,10 @@ describe('the database pieces', function (): void {
         $project = accSearchProject();
         accSearchTask($project, 'Example Škola web');
 
+        // The six knowledge indexes depend on the wrapper function, so that migration is rolled back first.
+        $knowledge = accSearchKnowledgeMigration();
+        $knowledge->down();
+
         $migration = accSearchMigration();
         $migration->down();
 
@@ -199,6 +220,7 @@ describe('the database pieces', function (): void {
             ->and($extensions)->toBe(2);
 
         $migration->up();
+        $knowledge->up();
 
         expect(accSearchIndexNames())->toBe(accSearchExpectedIndexes())
             ->and(accSearchOffered('skola'))->toBe(['ATL-1']);

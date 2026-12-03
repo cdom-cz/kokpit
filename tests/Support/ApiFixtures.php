@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Support;
 
 use App\Domain\Clients\Models\Client;
+use App\Domain\Identity\Models\OAuthClient;
 use App\Domain\Identity\Models\User;
 use App\Domain\Projects\Actions\CreateProject;
 use App\Domain\Projects\Models\Project;
@@ -19,6 +20,15 @@ use Closure;
 use Database\Factories\ProjectFactory;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Laravel\Mcp\Server\Registrar;
+use Laravel\Passport\Bridge\AccessToken as BridgeAccessToken;
+use Laravel\Passport\Bridge\AccessTokenRepository;
+use Laravel\Passport\Bridge\ClientRepository as BridgeClientRepository;
+use Laravel\Passport\Bridge\Scope;
+use Laravel\Passport\ClientRepository;
+use Laravel\Passport\Passport;
+use League\OAuth2\Server\CryptKey;
+use RuntimeException;
 
 /**
  * Fixtures of the REST API tests.
@@ -45,6 +55,44 @@ final class ApiFixtures
     public static function token(User $user, array $abilities, ?CarbonInterface $expiresAt = null): string
     {
         return $user->createToken('example '.bin2hex(random_bytes(3)), $abilities, $expiresAt)->plainTextToken;
+    }
+
+    /**
+     * A registered public OAuth client with a fictional loopback redirect.
+     */
+    public static function mcpClient(): OAuthClient
+    {
+        $client = app(ClientRepository::class)->createAuthorizationCodeGrantClient(
+            name: 'Example MCP client '.bin2hex(random_bytes(3)),
+            redirectUris: ['http://127.0.0.1:33418/callback'],
+            confidential: false,
+        );
+
+        return $client instanceof OAuthClient ? $client : throw new RuntimeException('The OAuth client model is not registered.');
+    }
+
+    /**
+     * A real signed OAuth access token of the user for the /mcp endpoint, with its row, as the token endpoint would
+     * issue it. By default it carries the scope mcp:use and lives one hour.
+     *
+     * @param  list<string>  $scopes
+     */
+    public static function mcpToken(User $user, array $scopes = [Registrar::OAUTH_SCOPE], ?CarbonInterface $expiresAt = null, ?OAuthClient $client = null): string
+    {
+        $client ??= self::mcpClient();
+        $entity = app(BridgeClientRepository::class)->getClientEntity((string) $client->getKey())
+            ?? throw new RuntimeException('The OAuth client is revoked or unknown.');
+
+        $token = new BridgeAccessToken($user->id, array_map(static fn (string $scope): Scope => new Scope($scope), $scopes), $entity);
+        $token->setIdentifier(bin2hex(random_bytes(40)));
+        $token->setExpiryDateTime(($expiresAt ?? now()->addHour())->toDateTimeImmutable());
+
+        $key = str_replace('\\n', "\n", (string) config('passport.private_key'));
+        $token->setPrivateKey(new CryptKey($key !== '' ? $key : 'file://'.Passport::keyPath('oauth-private.key'), null, false));
+
+        app(AccessTokenRepository::class)->persistNewAccessToken($token);
+
+        return $token->toString();
     }
 
     public static function client(): Client

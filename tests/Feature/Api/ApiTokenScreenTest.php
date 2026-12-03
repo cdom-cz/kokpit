@@ -20,6 +20,7 @@ use Livewire\Livewire;
 use PragmaRX\Google2FAQRCode\Google2FA;
 use Tests\Support\ApiFixtures;
 use Tests\Support\Canary;
+use Tests\Support\ClickHandlerHtml;
 use Tests\Support\FinanceApiFixtures;
 
 /*
@@ -125,8 +126,14 @@ it('creates a finance token through the screen that reads a transaction and is r
     $this->withToken($plain)->getJson('/api/v1/time-entries')->assertForbidden();
 });
 
-it('offers all five abilities with their Czech labels and descriptions in the create modal', function (): void {
-    $labels = ['Čtení času', 'Zápis času', 'Čtení financí', 'Zápis financí', 'Čtení kontaktů'];
+it('offers exactly the five REST abilities with their Czech labels and descriptions in the create modal', function (): void {
+    $labels = [
+        'Čtení času',
+        'Zápis času',
+        'Čtení financí',
+        'Zápis financí',
+        'Čtení kontaktů',
+    ];
     $descriptions = [
         'time:read' => 'Seznam a detail časových záznamů a vyhledávání klientů, projektů a úkolů.',
         'time:write' => 'Vytváření, úprava a mazání časových záznamů.',
@@ -144,6 +151,26 @@ it('offers all five abilities with their Czech labels and descriptions in the cr
                 && array_values(array_map(static fn ($label): string => (string) $label, $options)) === $labels
                 && $field->getDescriptions() === $descriptions;
         });
+});
+
+it('refuses an MCP ability forged into the create form and creates nothing', function (): void {
+    $page = Livewire::test(ListApiTokens::class)
+        ->callAction('createToken', screenCreateData($this, ['abilities' => ['time:read', 'knowledge:read']]));
+
+    $keys = array_filter($page->errors()->keys(), static fn (string $key): bool => str_starts_with($key, 'mountedActions.0.data.abilities'));
+
+    expect($keys)->not->toBeEmpty()
+        ->and(PersonalAccessToken::query()->count())->toBe(0);
+});
+
+it('still shows the Czech labels of the MCP abilities of a token created before the OAuth sign-in', function (): void {
+    $this->admin->createToken('Example MCP tool', ['knowledge:read', 'knowledge:write', 'crm:read', 'crm:write']);
+
+    Livewire::test(ListApiTokens::class)
+        ->assertSee('Čtení znalostí')
+        ->assertSee('Zápis znalostí')
+        ->assertSee('Čtení klientů, projektů a úkolů')
+        ->assertSee('Zápis úkolů');
 });
 
 /*
@@ -532,6 +559,28 @@ it('keeps no part of the plain token in the page after the one-time modal is clo
         ->and($page->html())->not->toContain($secret)
         ->and($snapshot)->not->toContain($secret)
         ->and($page->instance()->mountedActions)->toBe([]);
+});
+
+it('puts the copy button of the one-time modal in the footer and renders its click expression whole', function (): void {
+    $page = Livewire::test(ListApiTokens::class)
+        ->callAction('createToken', screenCreateData($this))
+        ->assertActionMounted('showToken')
+        ->assertMountedActionModalSee(['Token mám uložený', 'Zkopírovat token'])
+        ->assertMountedActionModalSeeHtml(['kokpitCopyText($el', 'data-kokpit-copy-source']);
+
+    $secret = explode('|', (string) $page->get('plainToken'))[1];
+    $footer = $page->instance()->getMountedAction()->getVisibleModalFooterActions();
+    $button = ClickHandlerHtml::button($page->getMountedActionModalHtml(), ['writeText', 'kokpitCopyText']);
+
+    expect(array_keys($footer))->toBe(['submit', 'copyToken'])
+        ->and($footer['copyToken']->getLabel())->toBe('Zkopírovat token')
+        ->and($footer['copyToken']->getColor())->toBe('gray')
+        ->and($footer['copyToken']->getLivewireClickHandler())->toBeNull()
+        ->and($footer['copyToken']->getAlpineClickHandler())->toStartWith('kokpitCopyText($el')
+        ->and($button)->not->toBeNull()
+        ->and(ClickHandlerHtml::problems($button))->toBe([])
+        ->and($button['value'])->toBe($footer['copyToken']->getAlpineClickHandler())
+        ->and($button['value'])->not->toContain($secret);
 });
 
 it('writes the token into no notification and no log line', function (): void {

@@ -9,6 +9,7 @@ use App\Domain\Tasks\Actions\ClearEscalation;
 use App\Domain\Tasks\Actions\EscalateTask;
 use App\Domain\Tasks\Actions\UpdateTaskDescription;
 use App\Domain\Tasks\Models\Task;
+use App\Filament\Concerns\ShowsCodeBreadcrumbs;
 use App\Filament\Partner\Resources\PartnerTaskResource;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Hidden;
@@ -20,7 +21,30 @@ use Illuminate\Validation\ValidationException;
 
 final class ViewPartnerTask extends ViewRecord
 {
+    use ShowsCodeBreadcrumbs;
+
     protected static string $resource = PartnerTaskResource::class;
+
+    protected function breadcrumbCode(): string
+    {
+        $task = $this->getRecord();
+
+        return $task instanceof Task ? $task->reference : (string) __('kokpit.partner_tasks.model_label');
+    }
+
+    /**
+     * The project of the task between the list and the task. The Partner-scoped relation is used, so a
+     * project the Partner may not see gives no crumb, and the link goes to the Partner project page only.
+     *
+     * @return array<int|string, string>
+     */
+    protected function breadcrumbParents(): array
+    {
+        $task = $this->getRecord();
+        $project = $task instanceof Task ? $task->project : null;
+
+        return $project === null ? [] : self::crumb($project->key, PartnerTaskResource::projectUrl($project));
+    }
 
     public function getTitle(): string
     {

@@ -24,6 +24,7 @@ use App\Filament\Resources\ProjectResource\Pages\EditProject;
 use App\Filament\Resources\ProjectResource\Pages\ListProjects;
 use App\Filament\Resources\ProjectResource\Pages\ProjectBoard;
 use App\Filament\Resources\ProjectResource\Pages\ViewProject;
+use App\Filament\Resources\ProjectResource\RelationManagers\ProjectKnowledgeRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\ProjectTasksTimeRelationManager;
 use App\Filament\Resources\ProjectResource\RelationManagers\ProjectTimeEntriesRelationManager;
 use App\Filament\Resources\ProjectResource\Widgets\ProjectTimeStats;
@@ -342,9 +343,16 @@ final class ProjectResource extends Resource
                     ->relationship('client', 'name', static fn (Builder $query): Builder => $query->withoutGlobalScopes([SoftDeletingScope::class]))
                     ->searchable()
                     ->preload(),
+                // Several states at once; Done is left out by default, so finished projects stay out of
+                // the way until picked. An empty selection lists every state.
                 SelectFilter::make('status')
                     ->label(__('kokpit.projects.filters.status'))
-                    ->options(ProjectStatus::class),
+                    ->options(ProjectStatus::class)
+                    ->multiple()
+                    ->default(array_map(
+                        static fn (ProjectStatus $status): string => $status->value,
+                        array_filter(ProjectStatus::cases(), static fn (ProjectStatus $status): bool => $status !== ProjectStatus::Done),
+                    )),
                 SelectFilter::make('priority')
                     ->label(__('kokpit.projects.filters.priority'))
                     ->options(ProjectPriority::class),
@@ -392,6 +400,7 @@ final class ProjectResource extends Resource
     {
         return [
             ProjectDocumentsRelationManager::class,
+            ProjectKnowledgeRelationManager::class,
             ProjectHistoryRelationManager::class,
             ProjectTasksTimeRelationManager::class,
             ProjectTimeEntriesRelationManager::class,

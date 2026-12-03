@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Domain\Knowledge\Images\GdCapability;
+use App\Domain\Knowledge\Support\SearchConfiguration;
 use App\Domain\Shared\Database\CzechCollation;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -14,7 +16,7 @@ use Illuminate\Support\Str;
  * every container right after the execOnce migration, and Zerops ends the deploy at
  * the first failing init command, so a pending migration, an unreachable database,
  * an unreachable Redis, a broken session connection or a database server without the
- * Czech collation keeps the previous version serving. The output names checks and results, never connection details.
+ * Czech collation, a GD that cannot handle the image formats or a database without the full-text configuration that folds diacritics keeps the previous version serving. The output names checks and results, never connection details.
  */
 
 /**
@@ -52,14 +54,28 @@ function registerPendingMigration(): string
     return $directory;
 }
 
-it('passes on the migrated database with Redis reachable and prints four ok lines including the collation', function (): void {
+it('passes on the migrated database with Redis reachable and prints six ok lines including the collation, GD and the full-text search', function (): void {
     [$exit, $output] = runDeployVerify();
 
     expect($exit)->toBe(0)
-        ->and(substr_count($output, 'v pořádku'))->toBe(4)
+        ->and(substr_count($output, 'v pořádku'))->toBe(6)
         ->and($output)->toContain('České řazení: v pořádku')
-        ->and($output)->toContain('všechny čtyři kontroly prošly')
+        ->and($output)->toContain('Knihovna obrázků GD: v pořádku')
+        ->and($output)->toContain('Fulltextové hledání: v pořádku')
+        ->and($output)->toContain('všech šest kontrol prošlo')
         ->and($output)->not->toContain('selhalo');
+});
+
+it('fails the readiness gate when GD cannot handle every image format, naming only the missing formats', function (): void {
+    app()->instance(GdCapability::class, new GdCapability(['PNG Support' => true]));
+
+    [$exit, $output] = runDeployVerify();
+
+    expect($exit)->toBe(1)
+        ->and($output)->toContain('Knihovna obrázků GD: selhalo, příčina: PHP GD nepodporuje JPEG, WebP, GIF')
+        ->and($output)->toContain('Kontrola nasazení selhala')
+        ->and(substr_count($output, 'v pořádku'))->toBe(5)
+        ->and($output)->not->toContain('všech šest kontrol prošlo');
 });
 
 it('tells a present collation from an absent one', function (): void {
@@ -88,6 +104,27 @@ it('fails the readiness gate when the Czech collation is missing, without a fall
     expect($exit)->toBe(1)
         ->and($output)->toContain('České řazení: selhalo')
         ->and($output)->toContain(CzechCollation::NAME)
+        ->and($output)->toContain('Databáze: v pořádku')
+        ->and($output)->toContain('Kontrola nasazení selhala');
+});
+
+it('tells a present search configuration from an absent one', function (): void {
+    expect(SearchConfiguration::isAvailable())->toBeTrue()
+        ->and(SearchConfiguration::isAvailable(SearchConfiguration::NAME))->toBeTrue()
+        ->and(SearchConfiguration::isAvailable('no_such_configuration'))->toBeFalse()
+        ->and(SearchConfiguration::isAvailable("x' or true --"))->toBeFalse()
+        ->and(SearchConfiguration::foldsCzech())->toBeTrue();
+});
+
+it('fails the readiness gate when the search configuration folds without unaccent, naming the configuration only', function (): void {
+    // RefreshDatabase wraps the test in a transaction, so the changed mapping is rolled back with it.
+    DB::statement('ALTER TEXT SEARCH CONFIGURATION public.kokpit_cs ALTER MAPPING FOR asciiword, word WITH pg_catalog.simple');
+
+    [$exit, $output] = runDeployVerify();
+
+    expect($exit)->toBe(1)
+        ->and($output)->toContain('Fulltextové hledání: selhalo')
+        ->and($output)->toContain(SearchConfiguration::QUALIFIED)
         ->and($output)->toContain('Databáze: v pořádku')
         ->and($output)->toContain('Kontrola nasazení selhala');
 });

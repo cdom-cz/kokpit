@@ -267,6 +267,20 @@ it('shows the currency of the client as the suffix of the rate fields', function
         ->assertFormFieldExists('fixed_price', static fn ($field): bool => str_contains((string) $field->getSuffixLabel(), 'EUR'));
 });
 
+it('lists only unfinished projects by default and every state once the status filter is cleared', function (): void {
+    $open = resourceProject($this->client, ['status' => 'in_progress']);
+    $done = resourceProject($this->client, ['status' => 'done']);
+
+    Livewire::test(ListProjects::class)
+        ->assertCanSeeTableRecords([$open])
+        ->assertCanNotSeeTableRecords([$done])
+        ->filterTable('status', ['done'])
+        ->assertCanSeeTableRecords([$done])
+        ->assertCanNotSeeTableRecords([$open])
+        ->removeTableFilter('status')
+        ->assertCanSeeTableRecords([$open, $done]);
+});
+
 it('archives a project out of the default list, shows it under the trashed filter, opens it by URL and restores it', function (): void {
     $project = resourceProject($this->client);
 

@@ -18,6 +18,17 @@ use App\Domain\Invoicing\Models\InvoiceItem;
 use App\Domain\Invoicing\Models\InvoiceItemSource;
 use App\Domain\Invoicing\Models\InvoicePayment;
 use App\Domain\Invoicing\Models\PaymentConfirmation;
+use App\Domain\Knowledge\Models\IncidentAction;
+use App\Domain\Knowledge\Models\IncidentCause;
+use App\Domain\Knowledge\Models\IncidentFollowUp;
+use App\Domain\Knowledge\Models\IncidentTimelineEntry;
+use App\Domain\Knowledge\Models\KnowledgeArticle;
+use App\Domain\Knowledge\Models\KnowledgeArticleImage;
+use App\Domain\Knowledge\Models\KnowledgeArticleVersion;
+use App\Domain\Knowledge\Models\KnowledgeArticleVersionImage;
+use App\Domain\Knowledge\Models\KnowledgeFolder;
+use App\Domain\Knowledge\Models\KnowledgeVersionRedaction;
+use App\Domain\Knowledge\Models\RetrospectiveTimeOverview;
 use App\Domain\Payments\Models\CardPayment;
 use App\Domain\Payments\Models\PaymentLink;
 use App\Domain\Projects\Models\Project;
@@ -129,6 +140,17 @@ it('does not pass vacuously: the real isolated models and the canary model are a
         InvoiceItem::class,
         InvoiceItemSource::class,
         InvoicePayment::class,
+        IncidentAction::class,
+        IncidentCause::class,
+        IncidentFollowUp::class,
+        IncidentTimelineEntry::class,
+        KnowledgeArticle::class,
+        KnowledgeArticleImage::class,
+        KnowledgeArticleVersion::class,
+        KnowledgeArticleVersionImage::class,
+        KnowledgeFolder::class,
+        KnowledgeVersionRedaction::class,
+        RetrospectiveTimeOverview::class,
         PaymentConfirmation::class,
         PaymentLink::class,
         CardPayment::class,

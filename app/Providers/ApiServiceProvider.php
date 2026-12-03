@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Providers;
 
 use App\Domain\Identity\Models\User;
-use App\Domain\Identity\RoleName;
+use App\Domain\Identity\OAuth\McpConnection;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -30,13 +30,10 @@ final class ApiServiceProvider extends ServiceProvider
         Sanctum::authenticateAccessTokensUsing(static function (PersonalAccessToken $token, bool $isValid): bool {
             $user = $token->tokenable;
 
-            return $isValid
-                && $user instanceof User
-                && $user->deactivated_at === null
-                && $user->hasRole(RoleName::Admin->value);
+            return $isValid && $user instanceof User && $user->isActiveAdmin();
         });
 
-        // Reads and writes are separate buckets (D-16), and each token has its own. The limit is read
+        // Reads and writes are separate buckets (D-16), and each API token and each OAuth connection of /mcp has its own. The limit is read
         // when the request arrives, so a changed config value applies at once. ThrottleRequests runs
         // after authentication, so the token is known; the IP address is only the fallback.
         RateLimiter::for('api-read', static fn (Request $request): Limit => Limit::perMinute((int) config('kokpit.api.rate_limit.read'))
@@ -59,10 +56,17 @@ final class ApiServiceProvider extends ServiceProvider
     }
 
     /**
-     * The id of the token the request authenticated with, or the client address without one.
+     * The OAuth connection of an /mcp request (it outlives the hourly access token), else the id of the API token the
+     * request authenticated with, else the client address.
      */
     private static function bucketKey(Request $request): string
     {
+        $connection = McpConnection::of($request->user());
+
+        if ($connection !== null) {
+            return $connection->bucketKey();
+        }
+
         $tokenId = $request->user()?->currentAccessToken()?->getKey();
 
         return is_scalar($tokenId) ? (string) $tokenId : (string) $request->ip();

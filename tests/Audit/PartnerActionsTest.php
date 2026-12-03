@@ -9,6 +9,9 @@ use App\Domain\Identity\Models\User;
 use App\Domain\Invoicing\Models\CashReceipt;
 use App\Domain\Invoicing\Models\Invoice;
 use App\Domain\Invoicing\Models\InvoiceItem;
+use App\Domain\Knowledge\Enums\ArticleKind;
+use App\Domain\Knowledge\Models\KnowledgeArticle;
+use App\Domain\Knowledge\Models\KnowledgeArticleImage;
 use App\Domain\Projects\Actions\CreateProject;
 use App\Domain\Projects\Models\Project;
 use App\Domain\Shared\Auth\PartnerContext;
@@ -36,6 +39,7 @@ use Tests\Support\Canary;
 use Tests\Support\CanaryRecord;
 use Tests\Support\CanaryRegistry;
 use Tests\Support\DocumentFixtures;
+use Tests\Support\KnowledgeFixtures;
 use Tests\Support\PanelInventory;
 use Tests\Support\PartnerMatrix;
 
@@ -182,6 +186,14 @@ function auditActionsScene(User $admin, User $partnerA, string $clientA, string 
         $tag = static fn (string $canary): Tag => Tag::query()->get()->first(static fn (Tag $candidate): bool => $candidate->name === $canary) ?? throw new LogicException("No project tag carries {$canary}.");
         $canaryRecord = static fn (string $canary): CanaryRecord => CanaryRecord::query()->where('secret', $canary)->withoutGlobalScopes()->firstOrFail();
 
+        // The general canary article of each client is shared by the registry fixture (client_visible); the unshared
+        // general article of client A is the hidden state, with an image of its own and no stored object (D-11).
+        $knowledge = static fn (string $client, string $canary): KnowledgeArticle => KnowledgeArticle::query()
+            ->where('client_id', $client)->where('kind', ArticleKind::General->value)->where('title', $canary)->firstOrFail();
+        $knowledgeImage = static fn (string $canary): KnowledgeArticleImage => KnowledgeArticleImage::query()->where('file_name', $canary.'.png')->firstOrFail();
+        $hiddenArticle = KnowledgeFixtures::article(['title' => Canary::canary('hidden_article'), 'client_id' => $clientA], $admin);
+        $hiddenImage = KnowledgeFixtures::image($hiddenArticle, $admin, ['file_name' => Canary::canary('hidden_image').'.png'], withObject: false);
+
         return [
             Project::class => ['own_visible' => $projectA, 'own_hidden' => $hiddenProject, 'foreign' => $projectB],
             Task::class => ['own_visible' => $own, 'own_visible_other' => $other, 'own_hidden' => $hidden, 'foreign' => $foreign],
@@ -192,6 +204,8 @@ function auditActionsScene(User $admin, User $partnerA, string $clientA, string 
             CashReceipt::class => ['own_visible' => $receipt($clientA, $canaryA), 'foreign' => $receipt($clientB, $canaryB)],
             Tag::class => ['own_visible' => $tag($canaryA), 'foreign' => $tag($canaryB)],
             CanaryRecord::class => ['own_visible' => $canaryRecord($canaryA), 'foreign' => $canaryRecord($canaryB)],
+            KnowledgeArticle::class => ['own_visible' => $knowledge($clientA, $canaryA), 'own_hidden' => $hiddenArticle, 'foreign' => $knowledge($clientB, $canaryB)],
+            KnowledgeArticleImage::class => ['own_visible' => $knowledgeImage($canaryA), 'own_hidden' => $hiddenImage, 'foreign' => $knowledgeImage($canaryB)],
         ];
     });
 

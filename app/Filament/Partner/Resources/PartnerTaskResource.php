@@ -180,6 +180,20 @@ final class PartnerTaskResource extends Resource
     }
 
     /**
+     * The address of the Partner project page, or null. It is built only when the viewer passes the access rule
+     * and ProjectPolicy::view (own client, client-visible project), so a link never gives a Partner access
+     * (PR-04). The Partner side never links to the Admin project resource.
+     */
+    public static function projectUrl(?Project $project): ?string
+    {
+        if ($project === null || ! PartnerProjectResource::canAccess() || ! PartnerProjectResource::canView($project)) {
+            return null;
+        }
+
+        return PartnerProjectResource::getUrl('view', ['record' => $project]);
+    }
+
+    /**
      * The projects a Partner may raise a task in, `KEY · name`, ordered by key. Finished
      * projects are not offered (D-11).
      *

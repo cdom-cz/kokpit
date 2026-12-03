@@ -20,6 +20,9 @@ use App\Domain\Invoicing\Models\InvoiceAdmin;
 use App\Domain\Invoicing\Models\InvoiceItem;
 use App\Domain\Invoicing\Support\CashReceiptPdfUrl;
 use App\Domain\Invoicing\Support\InvoicePdfUrl;
+use App\Domain\Knowledge\Enums\ArticleKind;
+use App\Domain\Knowledge\Models\KnowledgeArticle;
+use App\Domain\Knowledge\Models\KnowledgeArticleImage;
 use App\Domain\Payments\Models\CardPayment;
 use App\Domain\Projects\Enums\ProjectPriority;
 use App\Domain\Projects\Enums\ProjectStatus;
@@ -36,12 +39,14 @@ use App\Domain\Tasks\Board\BoardFilters;
 use App\Domain\Tasks\Models\Task;
 use App\Domain\TimeTracking\Models\TimeEntry;
 use App\Filament\Pages\FinanceOverviewPage;
+use App\Filament\Pages\KnowledgeSearchPage;
 use App\Filament\Pages\TimeReportPage;
 use App\Filament\Pages\TimesheetPage;
 use App\Filament\RelationManagers\ActivityHistoryRelationManager;
 use App\Filament\Resources\ActivityResource;
 use App\Filament\Resources\DocumentArchiveResource;
 use App\Filament\Resources\ReportExportResource;
+use App\Http\Controllers\KnowledgeAttachmentController;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
 use Filament\GlobalSearch\GlobalSearchResult;
@@ -791,8 +796,45 @@ final class ChannelProbe
 
         $this->actAs($this->partnerA);
         array_push($segments, ...$this->walkLists());
+        array_push($segments, ...$this->knowledgeSearchSegments());
 
         return $this->memo['ui'] = $segments;
+    }
+
+    /**
+     * The knowledge search page as Partner A (D-17): the route walk requests the page once without a query, so this
+     * segment carries every needle and the common prefix in the query string. Every request must answer 403, and the
+     * page mounted with Livewire must be refused; every answer is a refusal, so no entity may show in any of them.
+     *
+     * @return list<array{owners: list<class-string>|null, text: string}>
+     */
+    private function knowledgeSearchSegments(): array
+    {
+        $test = test();
+        $this->actAs($this->partnerA);
+
+        $segments = [];
+        $offenders = [];
+
+        foreach ($this->searchTerms() as $term) {
+            $response = $test->get(KnowledgeSearchPage::getUrl(['q' => $term]));
+
+            if ($response->getStatusCode() !== 403) {
+                $offenders[] = "the knowledge search page answered {$response->getStatusCode()} for a needle in its query string, expected 403";
+            }
+
+            $segments[] = ['owners' => null, 'text' => $this->describe($response)];
+        }
+
+        try {
+            Livewire::test(KnowledgeSearchPage::class)->assertForbidden();
+        } catch (\Throwable $e) {
+            $offenders[] = 'KnowledgeSearchPage mounted with Livewire did not refuse Partner A: '.$e->getMessage();
+        }
+
+        Assert::assertSame([], $offenders, "The knowledge search page answered Partner A unexpectedly:\n".implode("\n", array_values(array_unique($offenders))));
+
+        return $segments;
     }
 
     /**
@@ -855,6 +897,10 @@ final class ChannelProbe
 
         if ($name === CashReceiptPdfUrl::ROUTE) {
             return [CashReceipt::class];
+        }
+
+        if ($name === KnowledgeAttachmentController::ROUTE) {
+            return [KnowledgeArticleImage::class];
         }
 
         $slug = $this->walkResourceSlug($route);
@@ -934,7 +980,8 @@ final class ChannelProbe
      * The URL of a walked route for the signed-in user. A route with a {record} parameter gets the given record id;
      * the file route (a {document} parameter) gets the visible canary document of the side, the archive route (an
      * {archive} parameter) the canary archive, the invoice PDF route (an {invoice} parameter) the issued canary
-     * invoice, the cash receipt PDF route (a {cashReceipt} parameter) the canary receipt, all signed for the signed-in user, so that the walk reaches the controller. Any other parameter
+     * invoice, the cash receipt PDF route (a {cashReceipt} parameter) the canary receipt, all signed for the signed-in user, so that the walk reaches the controller, and the knowledge image route (an {attachment}
+     * parameter) the canary image of the side by its unsigned path. Any other parameter
      * fails the walk, so a new kind of route is looked at on purpose.
      */
     public function walkUrl(LaravelRoute $route, string $recordId, string $side = 'a'): string
@@ -956,6 +1003,26 @@ final class ChannelProbe
 
             if ($parameter === 'cashReceipt' && $route->getName() === CashReceiptPdfUrl::ROUTE) {
                 return CashReceiptPdfUrl::download($this->walkCashReceipt($side), $this->walkUser());
+            }
+
+            // The image route of the knowledge articles (Phase 20): the canary image of the side, requested by its path
+            // (the route has no signature). A Partner reaches only the image of a shared article of the own client
+            // through the scoped lookup; the image of client B is a 404, like a missing one (Phase 23).
+            if ($parameter === 'attachment' && $route->getName() === KnowledgeAttachmentController::ROUTE) {
+                return KnowledgeAttachmentController::path($this->walkKnowledgeImage($side)->getKey());
+            }
+
+            // The version view of a knowledge article, an incident, an incident sub-page or a retrospective (Phases 19 and 21): a Partner is
+            // refused before any lookup, so the number only has to look like a version.
+            if ($parameter === 'version' && in_array($route->getName(), [
+                'filament.admin.resources.knowledge-articles.version',
+                'filament.admin.resources.incidents.version',
+                'filament.admin.resources.incident-pages.version',
+                'filament.admin.resources.retrospectives.version',
+            ], true)) {
+                $parameters['version'] = '1';
+
+                continue;
             }
 
             if ($parameter !== 'record') {
@@ -981,7 +1048,7 @@ final class ChannelProbe
 
     private function walkIsFileRoute(LaravelRoute $route): bool
     {
-        return in_array($route->getName(), [DocumentUrl::ROUTE, DocumentUrl::ARCHIVE_ROUTE, InvoicePdfUrl::ROUTE, CashReceiptPdfUrl::ROUTE], true);
+        return in_array($route->getName(), [DocumentUrl::ROUTE, DocumentUrl::ARCHIVE_ROUTE, InvoicePdfUrl::ROUTE, CashReceiptPdfUrl::ROUTE, KnowledgeAttachmentController::ROUTE], true);
     }
 
     private function walkHasRecord(LaravelRoute $route): bool
@@ -1023,6 +1090,18 @@ final class ChannelProbe
 
         return app(PartnerContext::class)->runAsSystem(
             static fn (): CashReceipt => CashReceipt::query()->where('purpose', $canary)->firstOrFail(),
+        );
+    }
+
+    /**
+     * The canary image of a side: the fixture row whose file name is the canary plus .png.
+     */
+    private function walkKnowledgeImage(string $side): KnowledgeArticleImage
+    {
+        $name = $this->canary($side).'.png';
+
+        return app(PartnerContext::class)->runAsSystem(
+            static fn (): KnowledgeArticleImage => KnowledgeArticleImage::query()->where('file_name', $name)->firstOrFail(),
         );
     }
 
@@ -1105,6 +1184,10 @@ final class ChannelProbe
                 'transaction' => (string) Transaction::query()->where('counterparty', $canary)->firstOrFail()->getKey(),
                 'invoice' => $invoice,
                 'card' => (string) CardPayment::query()->where('resolution_note', $canary)->firstOrFail()->getKey(),
+                'article' => (string) KnowledgeArticle::query()->where('title', $canary)->firstOrFail()->getKey(),
+                'incident' => CanaryRegistry::canaryArticleId(ArticleKind::Incident, $canary),
+                'incident_page' => CanaryRegistry::canaryArticleId(ArticleKind::IncidentPage, $canary),
+                'retrospective' => CanaryRegistry::canaryArticleId(ArticleKind::Retrospective, $canary),
             ];
         });
         $a = $find('a');
@@ -1121,8 +1204,13 @@ final class ChannelProbe
             'transactions' => $row(false, 'transaction'),
             'invoices' => $row(false, 'invoice'),
             'card-payments' => $row(false, 'card'),
+            'knowledge-articles' => $row(false, 'article'),
+            'incidents' => $row(false, 'incident'),
+            'incident-pages' => $row(false, 'incident_page'),
+            'retrospectives' => $row(false, 'retrospective'),
             'my-invoices' => $row(true, 'invoice'),
             'my-tasks' => $row(true, 'task'),
+            'my-knowledge' => $row(true, 'article'),
         ];
     }
 
@@ -1164,7 +1252,8 @@ final class ChannelProbe
     /**
      * The file routes as Partner A, once per test: the signed document link of the client A visible file, of its
      * hidden twin and of the client B visible file, the signed archive link of both canary archives, the signed
-     * invoice PDF link of both issued canary invoices (a fictional PDF is stored for each first), and the report
+     * invoice PDF link of both issued canary invoices (a fictional PDF is stored for each first), the unsigned path of
+     * both canary knowledge images (Partner A is refused both, the route being Admin-only), and the report
      * export list mounted with Livewire. The own visible file and the own invoice PDF are served; everything else
      * must be refused with 403 or 404, so the statuses are asserted here and the bodies and Content-Disposition
      * headers go into the segments of the entity the file belongs to.
@@ -1197,6 +1286,8 @@ final class ChannelProbe
             ['invoice pdf b', $urls['invoice b'], [Invoice::class, InvoiceItem::class], false],
             ['cash receipt pdf a', $urls['cash receipt a'], [CashReceipt::class], true],
             ['cash receipt pdf b', $urls['cash receipt b'], [CashReceipt::class], false],
+            ['knowledge image a', $urls['knowledge image a'], [KnowledgeArticleImage::class], false],
+            ['knowledge image b', $urls['knowledge image b'], [KnowledgeArticleImage::class], false],
         ];
         $segments = [];
         $offenders = [];
@@ -1229,7 +1320,8 @@ final class ChannelProbe
 
     /**
      * The signed URLs of the canary files for one user, keyed "{kind} {side}": the visible document, the canary
-     * archive, the issued invoice's PDF and the canary cash receipt's PDF of each side. A control signs them for the Admin.
+     * archive, the issued invoice's PDF and the canary cash receipt's PDF of each side, signed for the user, and the
+     * unsigned path of the canary knowledge image of each side. A control signs them for the Admin.
      *
      * @return array<string, string>
      */
@@ -1242,6 +1334,7 @@ final class ChannelProbe
             $urls["archive {$side}"] = DocumentUrl::archive($this->walkArchive($side), $user);
             $urls["invoice {$side}"] = InvoicePdfUrl::download($this->walkInvoice($side), $user);
             $urls["cash receipt {$side}"] = CashReceiptPdfUrl::download($this->walkCashReceipt($side), $user);
+            $urls["knowledge image {$side}"] = KnowledgeAttachmentController::path($this->walkKnowledgeImage($side)->getKey());
         }
 
         return $urls;
