@@ -24,6 +24,10 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  * timeline entry, action or follow-up of a visible incident hub through the audited removal of the panel (by way of
  * {@see IncidentRows}): the hub is locked, a row of another incident is refused and one activity row without any row text
  * is written. The removal is final: rows have no history. The task a follow-up was turned into is kept.
+ *
+ * Live sensitive content named as the hub is answered with the fixed sensitive text and anything else that does not
+ * resolve with not found ({@see ToolErrors::hiddenArticle()}, owner decision of 2026-12-03); a row id that is no row of
+ * the hub stays not found.
  */
 #[Name('remove_incident_row')]
 #[Description('Remove one row of an incident (a cause, a timeline entry, an action or a follow-up). The removal is final: rows have no history and cannot be restored. A task made from a follow-up is kept.')]
@@ -73,7 +77,7 @@ final class RemoveIncidentRowTool extends KokpitTool
         $hub = IncidentRows::visibleHub($validated['hub_id']);
 
         if (! $hub instanceof KnowledgeArticle) {
-            return ToolErrors::notFound();
+            return ToolErrors::hiddenArticle($validated['hub_id']);
         }
 
         $list = (string) $validated['list'];

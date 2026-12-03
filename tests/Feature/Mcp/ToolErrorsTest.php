@@ -11,6 +11,7 @@ use App\Domain\Knowledge\Exceptions\StaleArticle;
 use App\Domain\Knowledge\Guard\SecretFinding;
 use App\Domain\Knowledge\Guard\SecretRule;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
+use App\Mcp\Support\SensitiveContentRefused;
 use App\Mcp\Support\ToolErrors;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -22,8 +23,9 @@ use Tests\Support\Canary;
 /*
  * Error hygiene of the MCP tools (Phase 24, D-14, D-15, D-20): every exception a tool can meet is mapped by the one
  * mapper to a Czech text built from lang/cs, and the message of the exception, which may name a value, a table or a hidden
- * record, never reaches the answer. A reference that is missing, malformed, archived, sensitive or forbidden gets the one
- * not-found text, so the answer is no oracle for what exists. An exception nobody mapped is reported and answered with the
+ * record, never reaches the answer. A reference that is missing, malformed, archived or forbidden gets the one not-found
+ * text, so the answer is no oracle for what exists. A refusal of sensitive content gets the one fixed sensitive text
+ * (owner decision of 2026-12-03), which names no field. An exception nobody mapped is reported and answered with the
  * general failure text. Helpers carry the prefix `toolErrors`, because Pest loads every test file into one namespace. The
  * canaries are runtime strings and every value is fictional.
  */
@@ -81,8 +83,15 @@ it('answers a refused authorisation with the not-found text, so a hidden record 
         ->and(toolErrorsText(new AuthorizationException, []))->toBe(__('api.errors.not_found'));
 });
 
-it('answers a sensitive article that is asked for an export with the not-found text', function (): void {
-    expect(toolErrorsText(new SensitiveArticleNotExportable))->toBe(__('api.errors.not_found'))
+it('answers a refusal of sensitive content with the one sensitive text and no exception message', function (): void {
+    $sensitive = __('mcp.errors.sensitive', ['action' => __('knowledge.export.action')]);
+
+    expect(toolErrorsText(new SensitiveArticleNotExportable))->toBe($sensitive)
+        ->and(toolErrorsText(new SensitiveContentRefused))->toBe($sensitive)
+        ->and((string) ToolErrors::sensitive()->content())->toBe($sensitive)
+        ->and(ToolErrors::sensitive()->isError())->toBeTrue()
+        ->and($sensitive)->toContain('Kopírovat jako Markdown pro AI')
+        ->and($sensitive)->not->toContain(':action')
         ->and(ToolErrors::notFound()->isError())->toBeTrue()
         ->and((string) ToolErrors::notFound()->content())->toBe(__('api.errors.not_found'));
 });
@@ -211,6 +220,8 @@ it('does not report an exception it maps, so a refused request leaves no log lin
     toolErrorsText(new ModelNotFoundException);
     toolErrorsText(new AuthorizationException);
     toolErrorsText(new StaleArticle(2));
+    toolErrorsText(new SensitiveArticleNotExportable);
+    toolErrorsText(new SensitiveContentRefused);
     toolErrorsText(new ArticleWriteFailed('40001'));
     toolErrorsText(new InvalidRetrospectiveSection('description', 'nul'));
     toolErrorsText(ValidationException::withMessages(['title' => ['Vyplňte název.'], 'body' => ['Vyplňte text.']]));
@@ -219,7 +230,7 @@ it('does not report an exception it maps, so a refused request leaves no log lin
 });
 
 it('builds every text of the mapper from lang/cs and never from an English fallback', function (): void {
-    foreach (['not_found' => 'api.errors.not_found', 'failed' => 'mcp.errors.failed', 'write_failed' => 'mcp.errors.write_failed', 'stale_redaction' => 'mcp.errors.stale_redaction'] as $label => $key) {
+    foreach (['not_found' => 'api.errors.not_found', 'failed' => 'mcp.errors.failed', 'write_failed' => 'mcp.errors.write_failed', 'stale_redaction' => 'mcp.errors.stale_redaction', 'sensitive' => 'mcp.errors.sensitive'] as $label => $key) {
         $text = __($key);
 
         expect([$label => $text])->not->toBe([$label => $key])

@@ -79,7 +79,7 @@ final class ArticleWriteInput
                 ->max(ArticleClassification::MAX_TAGS)
                 ->description('Knowledge tag names, at most 20 of at most 40 characters. A name that does not exist yet is created.'),
             'mark_sensitive' => $schema->boolean()
-                ->description('true marks the article sensitive and hides it from this server; there is no way to clear the mark here.'),
+                ->description('true marks the article sensitive: this server then leaves it out of search and lists and refuses to read or change it; there is no way to clear the mark here.'),
         ];
     }
 
@@ -159,7 +159,7 @@ final class ArticleWriteInput
                 ->nullable()
                 ->description('General articles and incidents only: the complete list of knowledge tag names, at most 20 of at most 40 characters; null or an empty list removes all tags, omit keeps them. A name equal to an existing tag ignoring case and accents uses that tag.'),
             'mark_sensitive' => $schema->boolean()
-                ->description('true marks the article sensitive and hides it from this server; there is no way to clear the mark here.'),
+                ->description('true marks the article sensitive: this server then leaves it out of search and lists and refuses to read or change it; there is no way to clear the mark here.'),
             'occurred_at' => $schema->string()
                 ->description('Incident hubs only: when the incident happened, ISO-8601 with a UTC offset, for example 2026-03-01T09:30:00+01:00.'),
             'occurred_timezone' => $schema->string()

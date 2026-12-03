@@ -25,8 +25,9 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  * follow-up to a visible incident hub through the row Action of the panel (by way of {@see IncidentRows}), so the hub
  * lock, the secret guard of the row text and the metadata-only activity row apply unchanged.
  *
- * The hub resolves through the MCP visibility base and must be an incident hub: a sensitive, archived, unknown or
- * malformed id, and the id of any other article, answer not found. The acknowledgment of the secret guard is a constant
+ * The hub resolves through the MCP visibility base and must be an incident hub. Live sensitive content named as the hub
+ * is answered with the fixed sensitive text; an archived, unknown or malformed id, and the id of any other visible
+ * article, with not found ({@see ToolErrors::hiddenArticle()}, owner decision of 2026-12-03). The acknowledgment of the secret guard is a constant
  * false (D-15). The optional idempotency_key makes a retried add safe (D-12).
  */
 #[Name('add_incident_row')]
@@ -81,7 +82,7 @@ final class AddIncidentRowTool extends KokpitTool
         $hub = IncidentRows::visibleHub($validated['hub_id']);
 
         if (! $hub instanceof KnowledgeArticle) {
-            return ToolErrors::notFound();
+            return ToolErrors::hiddenArticle($validated['hub_id']);
         }
 
         $list = (string) $validated['list'];

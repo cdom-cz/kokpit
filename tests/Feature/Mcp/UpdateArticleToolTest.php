@@ -586,7 +586,7 @@ it('refuses a retrospective body, a section with a heading line, sections on a g
         ->and(updateArticleToolStored((string) $general->getKey())->version_no)->toBe(1);
 });
 
-it('marks an article sensitive without a new version and then answers not found for every later read and update', function (): void {
+it('marks an article sensitive without a new version and then refuses every later read and update with the sensitive text', function (): void {
     [, $token] = updateArticleToolToken();
     $article = KnowledgeFixtures::article(['title' => 'Ukázkový postup', 'body_md' => updateArticleToolBody('Původní text.')]);
     $id = (string) $article->getKey();
@@ -601,35 +601,36 @@ it('marks an article sensitive without a new version and then answers not found 
         ->and($structured['sensitive'])->toBeTrue()
         ->and($structured['version'])->toBe(1)
         ->and(updateArticleToolStored($id)->sensitive)->toBeTrue()
-        ->and(McpHttp::errorText($read))->toBe(__('api.errors.not_found'))
-        ->and(McpHttp::errorText($again))->toBe(__('api.errors.not_found'))
+        ->and(McpHttp::errorText($read))->toBe(__('mcp.errors.sensitive', ['action' => __('knowledge.export.action')]))
+        ->and(McpHttp::errorText($again))->toBe(__('mcp.errors.sensitive', ['action' => __('knowledge.export.action')]))
         ->and(updateArticleToolStored($id)->sensitive)->toBeTrue();
 });
 
-it('answers the one not-found text for a sensitive, archived, unknown or malformed article and changes nothing', function (): void {
+it('answers the sensitive text for a sensitive article, not found for an archived, unknown or malformed one, and changes nothing', function (): void {
     [, $token] = updateArticleToolToken();
     $sensitive = KnowledgeFixtures::article(['title' => 'Citlivý ukázkový článek', 'sensitive' => true]);
     $archived = KnowledgeFixtures::archived(['title' => 'Archivovaný ukázkový článek']);
 
     $targets = [
-        (string) $sensitive->getKey(),
-        (string) $archived->getKey(),
-        (string) Str::uuid(),
-        'not-a-uuid',
+        [(string) $sensitive->getKey(), __('mcp.errors.sensitive', ['action' => __('knowledge.export.action')])],
+        [(string) $archived->getKey(), __('api.errors.not_found')],
+        [(string) Str::uuid(), __('api.errors.not_found')],
+        ['not-a-uuid', __('api.errors.not_found')],
     ];
 
-    foreach ($targets as $target) {
+    foreach ($targets as [$target, $expected]) {
         $response = McpHttp::call($token, 'update_article', updateArticleToolArguments($target, ['version' => 1, 'redaction_no' => 0], ['title' => 'Změněný název']));
 
         expect(McpHttp::isError($response))->toBeTrue()
-            ->and(McpHttp::errorText($response))->toBe(__('api.errors.not_found'));
+            ->and(McpHttp::errorText($response))->toBe($expected)
+            ->and($response->getContent())->not->toContain('Citlivý ukázkový článek');
     }
 
     expect(updateArticleToolStored((string) $sensitive->getKey())->title)->toBe('Citlivý ukázkový článek')
         ->and(updateArticleToolStored((string) $archived->getKey())->title)->toBe('Archivovaný ukázkový článek');
 });
 
-it('answers not found for a sub-page of an archived hub and for a plain sub-page of a sensitive hub', function (): void {
+it('answers not found for a sub-page of an archived hub and the sensitive text for a plain sub-page of a sensitive hub', function (): void {
     [, $token] = updateArticleToolToken();
     $archivedHub = KnowledgeFixtures::incident();
     $archivedPage = KnowledgeFixtures::incidentPage($archivedHub, attributes: ['title' => 'Podstránka archivovaného incidentu']);
@@ -639,11 +640,16 @@ it('answers not found for a sub-page of an archived hub and for a plain sub-page
     $sensitiveHub = KnowledgeFixtures::incident(['sensitive' => true]);
     $sensitivePage = KnowledgeFixtures::incidentPage($sensitiveHub, attributes: ['title' => 'Podstránka citlivého incidentu']);
 
-    foreach ([$archivedPage, $sensitivePage] as $page) {
+    $targets = [
+        [$archivedPage, __('api.errors.not_found')],
+        [$sensitivePage, __('mcp.errors.sensitive', ['action' => __('knowledge.export.action')])],
+    ];
+
+    foreach ($targets as [$page, $expected]) {
         $response = updateArticleToolCall($token, $page, ['title' => 'Změněný název']);
 
         expect(McpHttp::isError($response))->toBeTrue()
-            ->and(McpHttp::errorText($response))->toBe(__('api.errors.not_found'))
+            ->and(McpHttp::errorText($response))->toBe($expected)
             ->and(updateArticleToolStored((string) $page->getKey())->title)->not->toBe('Změněný název');
     }
 });

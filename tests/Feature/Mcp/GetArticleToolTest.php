@@ -97,15 +97,30 @@ it('answers an Admin access token without the scope mcp:use 403', function (): v
     McpHttp::list(ApiFixtures::mcpToken(ApiFixtures::admin(), []))->assertForbidden();
 });
 
-it('answers a sensitive, an archived, an unknown and a malformed id with the same Czech text and no content', function (): void {
+/**
+ * The one text of a read of sensitive content named by id (owner decision of 2026-12-03).
+ */
+function getArticleToolSensitive(): string
+{
+    return __('mcp.errors.sensitive', ['action' => __('knowledge.export.action')]);
+}
+
+it('answers a sensitive article with the sensitive text and an archived, an unknown or a malformed id with not found', function (): void {
     $canary = Canary::canary('sensitive');
     $sensitive = KnowledgeFixtures::article(['title' => 'Citlivý '.$canary, 'body_md' => $canary, 'sensitive' => true]);
     $archived = KnowledgeFixtures::archived(['title' => 'Archivovaný '.$canary, 'body_md' => $canary]);
     $token = ApiFixtures::mcpToken(ApiFixtures::admin());
 
+    $response = McpHttp::call($token, 'get_article', ['article_id' => $sensitive->getKey()]);
+
+    expect(McpHttp::isError($response))->toBeTrue()
+        ->and(McpHttp::errorText($response))->toBe(getArticleToolSensitive())
+        ->and($response->getContent())->not->toContain($canary)
+        ->and($response->getContent())->not->toContain((string) $sensitive->getKey());
+
     $answers = [];
 
-    foreach ([$sensitive->getKey(), $archived->getKey(), (string) Str::uuid(), 'not-a-uuid'] as $id) {
+    foreach ([$archived->getKey(), (string) Str::uuid(), 'not-a-uuid'] as $id) {
         $response = McpHttp::call($token, 'get_article', ['article_id' => $id]);
 
         expect(McpHttp::isError($response))->toBeTrue()
@@ -117,7 +132,7 @@ it('answers a sensitive, an archived, an unknown and a malformed id with the sam
     expect(array_unique($answers))->toBe(['Záznam neexistuje.']);
 });
 
-it('answers not found for a sub-page of a sensitive hub even when the sub-page itself is not sensitive', function (): void {
+it('answers the sensitive text for a sub-page of a sensitive hub even when the sub-page itself is not sensitive', function (): void {
     $canary = Canary::canary('hub');
     $hub = KnowledgeFixtures::incident(['title' => 'Incident '.$canary, 'sensitive' => true]);
     $page = KnowledgeFixtures::incidentPage($hub, attributes: ['body_md' => $canary]);
@@ -126,8 +141,11 @@ it('answers not found for a sub-page of a sensitive hub even when the sub-page i
     $response = McpHttp::call($token, 'get_article', ['article_id' => $page->getKey()]);
 
     expect(McpHttp::isError($response))->toBeTrue()
-        ->and(McpHttp::errorText($response))->toBe('Záznam neexistuje.')
-        ->and($response->getContent())->not->toContain($canary);
+        ->and(McpHttp::errorText($response))->toBe(getArticleToolSensitive())
+        ->and($response->getContent())->not->toContain($canary)
+        ->and($response->getContent())->not->toContain((string) $page->getKey())
+        ->and($response->getContent())->not->toContain((string) $hub->getKey())
+        ->and($response->getContent())->not->toContain((string) $hub->incidentReference());
 });
 
 it('reads a sub-page of a live hub', function (): void {
@@ -184,41 +202,65 @@ it('locks laravel/mcp under the MIT license', function (): void {
 });
 
 /**
- * One hidden article per refusal case of the matrix, each with the strings that must never appear in the answer: the
- * title, a body line, and for a sub-page also the id and the incident reference of its hub (PD-24-15, T-24-08).
+ * One hidden article per refusal case of the matrix, each with the text it is answered with and the strings that must
+ * never appear in the answer: the title, a body line, the id, and for a sub-page also the id and the incident reference
+ * of its hub (PD-24-15, T-24-08). Live sensitive content is answered with the sensitive text; everything archived,
+ * unknown or malformed with not found.
  *
- * @return array<string, array{id: string, secrets: list<string>}>
+ * @return array<string, array{id: string, answer: string, secrets: list<string>}>
  */
 function getArticleToolHiddenCases(): array
 {
     $canary = Canary::canary('hidden');
+    $text = ['title' => 'Citlivý '.$canary, 'body_md' => 'Řádek '.$canary];
+    $sensitive = getArticleToolSensitive();
+    $missing = __('api.errors.not_found');
 
-    $sensitive = KnowledgeFixtures::article(['title' => 'Citlivý '.$canary, 'body_md' => 'Řádek '.$canary, 'sensitive' => true]);
+    $article = KnowledgeFixtures::article([...$text, 'sensitive' => true]);
+    $retrospective = KnowledgeFixtures::retrospective(ApiFixtures::project(ApiFixtures::client()), [...$text, 'sensitive' => true]);
     $archived = KnowledgeFixtures::archived(['title' => 'Archivovaný '.$canary, 'body_md' => 'Řádek '.$canary]);
+    $archivedSensitive = KnowledgeFixtures::archived([...$text, 'sensitive' => true]);
+
+    $liveHub = KnowledgeFixtures::incident(['title' => 'Běžný incident '.$canary]);
+    $sensitivePage = KnowledgeFixtures::incidentPage($liveHub, attributes: [...$text, 'sensitive' => true]);
 
     $archivedHub = KnowledgeFixtures::archived(['kind' => ArticleKind::Incident, 'title' => 'Archivovaný incident '.$canary]);
     $pageOfArchivedHub = KnowledgeFixtures::incidentPage($archivedHub, attributes: ['title' => 'Stránka '.$canary, 'body_md' => 'Řádek '.$canary]);
 
-    $sensitiveHub = KnowledgeFixtures::incident(['title' => 'Citlivý incident '.$canary, 'sensitive' => true]);
+    $archivedSensitiveHub = KnowledgeFixtures::archived(['kind' => ArticleKind::Incident, 'title' => 'Archivovaný incident '.$canary, 'sensitive' => true]);
+    $pageOfArchivedSensitiveHub = KnowledgeFixtures::incidentPage($archivedSensitiveHub, attributes: ['title' => 'Stránka '.$canary, 'body_md' => 'Řádek '.$canary]);
+    $sensitivePageOfArchivedHub = KnowledgeFixtures::incidentPage($archivedSensitiveHub, attributes: [...$text, 'sensitive' => true]);
+
+    $sensitiveHub = KnowledgeFixtures::incident(['title' => 'Citlivý incident '.$canary, 'body_md' => 'Řádek '.$canary, 'sensitive' => true]);
     $pageOfSensitiveHub = KnowledgeFixtures::incidentPage($sensitiveHub, attributes: ['title' => 'Stránka '.$canary, 'body_md' => 'Řádek '.$canary]);
 
+    $case = static fn (KnowledgeArticle $target, string $answer, ?KnowledgeArticle $hub = null): array => [
+        'id' => (string) $target->getKey(),
+        'answer' => $answer,
+        'secrets' => [
+            $canary,
+            (string) $target->getKey(),
+            ...($hub === null ? [] : [(string) $hub->getKey(), (string) $hub->incidentReference()]),
+        ],
+    ];
+
     return [
-        'sensitive article' => ['id' => (string) $sensitive->getKey(), 'secrets' => [$canary]],
-        'archived article' => ['id' => (string) $archived->getKey(), 'secrets' => [$canary]],
-        'sub-page of an archived hub' => [
-            'id' => (string) $pageOfArchivedHub->getKey(),
-            'secrets' => [$canary, (string) $archivedHub->getKey(), (string) $archivedHub->incidentReference()],
-        ],
-        'non-sensitive sub-page of a sensitive hub' => [
-            'id' => (string) $pageOfSensitiveHub->getKey(),
-            'secrets' => [$canary, (string) $sensitiveHub->getKey(), (string) $sensitiveHub->incidentReference()],
-        ],
-        'unknown id' => ['id' => (string) Str::uuid(), 'secrets' => [$canary]],
-        'malformed id' => ['id' => 'not-a-uuid', 'secrets' => [$canary]],
+        'sensitive article' => $case($article, $sensitive),
+        'sensitive retrospective' => $case($retrospective, $sensitive),
+        'sensitive incident hub' => [...$case($sensitiveHub, $sensitive), 'secrets' => [$canary, (string) $sensitiveHub->getKey(), (string) $sensitiveHub->incidentReference()]],
+        'sensitive sub-page of a live hub' => $case($sensitivePage, $sensitive, $liveHub),
+        'non-sensitive sub-page of a sensitive hub' => $case($pageOfSensitiveHub, $sensitive, $sensitiveHub),
+        'archived article' => $case($archived, $missing),
+        'archived sensitive article' => $case($archivedSensitive, $missing),
+        'sub-page of an archived hub' => $case($pageOfArchivedHub, $missing, $archivedHub),
+        'sub-page of an archived sensitive hub' => $case($pageOfArchivedSensitiveHub, $missing, $archivedSensitiveHub),
+        'sensitive sub-page of an archived hub' => $case($sensitivePageOfArchivedHub, $missing, $archivedSensitiveHub),
+        'unknown id' => ['id' => (string) Str::uuid(), 'answer' => $missing, 'secrets' => [$canary]],
+        'malformed id' => ['id' => 'not-a-uuid', 'answer' => $missing, 'secrets' => [$canary]],
     ];
 }
 
-it('answers every hidden case with the one not-found text of the API and no trace of the article or its hub', function (): void {
+it('answers every hidden case with its one fixed text and no trace of the article or its hub', function (): void {
     $token = ApiFixtures::mcpToken(ApiFixtures::admin());
 
     foreach (getArticleToolHiddenCases() as $case => $hidden) {
@@ -226,7 +268,7 @@ it('answers every hidden case with the one not-found text of the API and no trac
 
         // The case name is the key of the failing assertion's data when a case breaks.
         expect([$case => McpHttp::isError($response)])->toBe([$case => true])
-            ->and([$case => McpHttp::errorText($response)])->toBe([$case => __('api.errors.not_found')]);
+            ->and([$case => McpHttp::errorText($response)])->toBe([$case => $hidden['answer']]);
 
         foreach ($hidden['secrets'] as $secret) {
             expect($secret)->not->toBe('')

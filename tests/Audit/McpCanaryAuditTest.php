@@ -38,7 +38,8 @@ use Tests\Support\McpHttp;
  * visible canaries are the control: an Admin token holding all four MCP abilities finds exactly them, with exact counts.
  * Everything else, the sensitive and archived knowledge, the sub-page and the id and reference of a sensitive hub, and
  * the archived CRM rows, must appear in no response of any tool: not as a hit, a count, a snippet, a name or an error
- * text. Every write aimed at one of them answers the one not-found text and changes no row. A Partner token holding all
+ * text. A read or write aimed by id at live sensitive content answers the one fixed sensitive text (owner decision of
+ * 2026-12-03), at anything else hidden the one not-found text, and no write changes a row. A Partner token holding all
  * four abilities is refused 401 on every tool. Every text is a runtime canary and every value is fictional; helpers
  * carry the prefix `mcpCanary`, because Pest loads every test file into one namespace.
  */
@@ -395,6 +396,32 @@ function mcpCanaryHidden(array $sides, array $folder): array
 }
 
 /**
+ * The expected error text of a read or write aimed at a hidden id, by the label the id was seeded with: live sensitive
+ * content answers the fixed sensitive text; the archived articles, and every other hidden id, answer not found.
+ *
+ * @param  array<string, array<string, mixed>>  $sides
+ * @param  array<string, mixed>  $folder
+ * @return array<string, string>
+ */
+function mcpCanaryExpected(array $sides, array $folder): array
+{
+    $sensitive = __('mcp.errors.sensitive', ['action' => __('knowledge.export.action')]);
+    $missing = __('api.errors.not_found');
+    $expected = [];
+
+    foreach ([...array_column($sides, 'hidden'), $folder['hidden']] as $hidden) {
+        foreach ($hidden as $label => $id) {
+            $expected[$id] = match ($label) {
+                'sensitive', 'retro_hidden', 'hub', 'hub_page' => $sensitive,
+                'archived' => $missing,
+            };
+        }
+    }
+
+    return $expected;
+}
+
+/**
  * Fails when any response of the log holds a hidden text or id.
  *
  * @param  list<string>  $needles
@@ -645,12 +672,17 @@ it('counts no hidden article in the folders and tags of list_folders_and_tags', 
     mcpCanaryAssertNoLeak([...$this->hidden['texts'], ...$this->hidden['ids']]);
 });
 
-it('answers not found for get_article on every hidden id, the sensitive hub and its non-sensitive sub-page included', function (): void {
+it('refuses get_article on every hidden id, sensitive content with its own text and the rest as not found', function (): void {
+    $expected = mcpCanaryExpected($this->sides, $this->folder);
+
+    // The control: both answers are really exercised, the sensitive hub and its non-sensitive sub-page included.
+    expect(array_unique(array_values($expected)))->toHaveCount(2);
+
     foreach ($this->hidden['ids'] as $id) {
         $response = mcpCanaryCall('get_article', ['article_id' => $id]);
 
         expect([$id => McpHttp::isError($response)])->toBe([$id => true])
-            ->and([$id => McpHttp::errorText($response)])->toBe([$id => __('api.errors.not_found')]);
+            ->and([$id => McpHttp::errorText($response)])->toBe([$id => $expected[$id] ?? __('api.errors.not_found')]);
     }
 
     foreach ($this->sides as $side) {
@@ -681,13 +713,15 @@ it('answers not found for get_article on every hidden id, the sensitive hub and 
 /**
  * Every write tool aimed at every hidden knowledge canary, logging each answer.
  *
- * @return list<string> the label of each call that was not answered as expected: the not-found text, or for the project
- *                      with a hidden retrospective the same answer as for a visible one (no id, created false)
+ * @return list<string> the label of each call that was not answered as expected: the sensitive text for sensitive content,
+ *                      the not-found text for anything else, or for the project with a hidden retrospective the same
+ *                      answer as for a visible one (no id, created false)
  */
 function mcpCanaryKnowledgeWrites(): array
 {
     $failed = [];
     $targets = [];
+    $expected = mcpCanaryExpected(test()->sides, test()->folder);
 
     foreach (test()->sides as $side) {
         $targets = [...$targets, ...array_values($side['hidden']), ...array_values(test()->folder['hidden'])];
@@ -707,7 +741,7 @@ function mcpCanaryKnowledgeWrites(): array
             foreach ($calls as [$tool, $arguments]) {
                 $response = mcpCanaryCall($tool, $arguments);
 
-                if (! McpHttp::isError($response) || McpHttp::errorText($response) !== __('api.errors.not_found')) {
+                if (! McpHttp::isError($response) || McpHttp::errorText($response) !== $expected[$id]) {
                     $failed[] = $tool.' '.$id;
                 }
             }
@@ -735,7 +769,7 @@ function mcpCanaryKnowledgeWrites(): array
     return $failed;
 }
 
-it('answers not found for every knowledge write aimed at a hidden canary and changes no row', function (): void {
+it('refuses every knowledge write aimed at a hidden canary and changes no row', function (): void {
     $before = mcpCanarySnapshot();
 
     expect(mcpCanaryKnowledgeWrites())->toBe([])

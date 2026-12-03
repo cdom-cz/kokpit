@@ -153,7 +153,7 @@ it('logs the page with the source mcp and the token id and holds neither its tit
         ->and($everything)->not->toContain($line);
 });
 
-it('answers not found and creates nothing for a sensitive hub, an archived hub, a general article, a sub-page, an unknown id and a malformed id', function (): void {
+it('refuses and creates nothing for a sensitive hub, an archived hub, a general article, a sub-page, an unknown id and a malformed id', function (): void {
     [, $token] = pageRetrospectiveToolsToken();
     $sensitive = KnowledgeFixtures::incident(['sensitive' => true]);
     $archived = KnowledgeFixtures::archived(['kind' => ArticleKind::Incident]);
@@ -174,8 +174,12 @@ it('answers not found and creates nothing for a sensitive hub, an archived hub, 
         $response = McpHttp::call($token, 'add_incident_page', ['hub_id' => $id, 'page_type' => 'runbook', 'body' => 'Ukázkový text.']);
         $content = $response->getContent();
 
+        $expected = $id === (string) $sensitive->getKey()
+            ? __('mcp.errors.sensitive', ['action' => __('knowledge.export.action')])
+            : __('api.errors.not_found');
+
         expect(McpHttp::isError($response))->toBeTrue()
-            ->and(McpHttp::errorText($response))->toBe(__('api.errors.not_found'))
+            ->and(McpHttp::errorText($response))->toBe($expected)
             ->and($content)->not->toContain((string) $sensitive->getKey())
             ->and($content)->not->toContain((string) $sensitive->incidentReference())
             ->and($content)->not->toContain((string) $archived->getKey());
@@ -258,7 +262,7 @@ it('creates one page for the same idempotency key and arguments and returns the 
         ->and(pageRetrospectiveToolsPageCount())->toBe(1);
 });
 
-it('creates the page sensitive when asked, after which get_article answers not found', function (): void {
+it('creates the page sensitive when asked, after which get_article refuses it as sensitive', function (): void {
     [, $token] = pageRetrospectiveToolsToken();
     $hub = KnowledgeFixtures::incident();
 
@@ -275,7 +279,7 @@ it('creates the page sensitive when asked, after which get_article answers not f
     expect(McpHttp::isError($response))->toBeFalse()
         ->and(pageRetrospectiveToolsStored($id)->sensitive)->toBeTrue()
         ->and(McpHttp::isError($read))->toBeTrue()
-        ->and(McpHttp::errorText($read))->toBe(__('api.errors.not_found'));
+        ->and(McpHttp::errorText($read))->toBe(__('mcp.errors.sensitive', ['action' => __('knowledge.export.action')]));
 });
 
 it('opens the retrospective of a project by key, created on the first call and without any id on the second', function (): void {

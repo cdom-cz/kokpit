@@ -32,8 +32,10 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  * sensitive mark through {@see ArticleWriteInput::forUpdate()} and {@see SaveArticle::update()} in the same
  * transaction, so the secret guard, the version row and the activity log apply unchanged.
  *
- * The hub resolves through {@see ArticleReader}, so a sensitive, archived or unknown hub and an id that is no incident
- * hub all answer the one not-found text and change nothing (D-14, PD-24-15). A body that the guard refuses rolls the
+ * The hub resolves through {@see ArticleReader}. An id that does not resolve to a visible incident hub changes nothing
+ * and is answered by {@see ToolErrors::hiddenArticle()}: the fixed sensitive text for live sensitive content of any
+ * kind, the one not-found text for an archived, unknown or malformed id and for a visible article that is no incident
+ * hub (D-14 as amended 2026-12-03, PD-24-15). A body that the guard refuses rolls the
  * page back with it: no page is left behind (D-15, the acknowledgment is a constant false). A sub-page takes no
  * classification: it inherits its place from the hub.
  *
@@ -74,7 +76,7 @@ final class AddIncidentPageTool extends KokpitTool
             'body' => $schema->string()
                 ->description('The page text as Markdown. May be empty. A text that looks like a secret (a key, a token, a password) is refused.'),
             'mark_sensitive' => $schema->boolean()
-                ->description('true marks the page sensitive and hides it from this server; there is no way to clear the mark here.'),
+                ->description('true marks the page sensitive: this server then leaves it out of search and lists and refuses to read or change it; there is no way to clear the mark here.'),
             'idempotency_key' => $schema->string()
                 ->min(1)
                 ->max(255)
@@ -96,7 +98,7 @@ final class AddIncidentPageTool extends KokpitTool
         $hub = app(ArticleReader::class)->visible($validated['hub_id']);
 
         if (! $hub instanceof KnowledgeArticle || $hub->kind !== ArticleKind::Incident) {
-            return ToolErrors::notFound();
+            return ToolErrors::hiddenArticle($validated['hub_id']);
         }
 
         $body = is_string($validated['body'] ?? null) ? $validated['body'] : '';

@@ -5,7 +5,7 @@ declare(strict_types=1);
 /*
  * Strings of the MCP layer (/mcp). Only the texts that reach a person live here, the OAuth consent screen and the tool
  * errors; the tool and parameter descriptions are English because the AI client reads them (D-05, D-20). No text names
- * a value.
+ * a value; the sensitive text quotes only the label of a panel action.
  */
 
 return [
@@ -24,6 +24,7 @@ return [
 
     'errors' => [
         'ability_missing' => 'Připojení nemá oprávnění pro tento nástroj.',
+        'sensitive' => 'K tomuto obsahu nemá AI klient přístup, protože je citlivý (je označený jako citlivý, nebo patří k citlivému incidentu). Požádejte administrátora, ať ho otevře v Kokpitu, zvolí „:action“, potvrdí upozornění a zkopírovaný text vloží do této konverzace.',
         'invalid_input' => 'Neplatné vstupní údaje: :errors',
         'write_failed' => 'Zápis se nepodařil. Zkuste to znovu.',
         'failed' => 'Nástroj selhal. Zkuste to znovu.',

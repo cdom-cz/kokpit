@@ -37,8 +37,9 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  * incident hub its links, tags and incident metadata (stored by {@see UpdateIncidentDetails} in the same transaction as
  * the versioned save), a sub-page its title and body, a retrospective its title and sections. See {@see ArticleWriteInput}.
  *
- * The article is resolved through {@see ArticleReader}, so a sensitive, archived, unknown or malformed id answers the one
- * not-found text (D-14). The secret-guard acknowledgment is a constant false and no argument maps to it (D-15); the
+ * The article is resolved through {@see ArticleReader}. An id that does not resolve changes nothing and is answered by
+ * {@see ToolErrors::hiddenArticle()}: the fixed sensitive text for live sensitive content, the one not-found text for an
+ * archived, unknown or malformed id (D-14 as amended 2026-12-03). The secret-guard acknowledgment is a constant false and no argument maps to it (D-15); the
  * manual clear of the sensitive flag is never offered and the share flag is never named or returned (D-11).
  *
  * A change of the title or the body of an article a client reads ends that sharing, as do the sensitive mark and a
@@ -76,7 +77,7 @@ final class UpdateArticleTool extends KokpitTool
         $article = app(ArticleReader::class)->visible($validated['article_id']);
 
         if (! $article instanceof KnowledgeArticle) {
-            return ToolErrors::notFound();
+            return ToolErrors::hiddenArticle($validated['article_id']);
         }
 
         // Every refusal of the kind rules and of the input comes before any write.
