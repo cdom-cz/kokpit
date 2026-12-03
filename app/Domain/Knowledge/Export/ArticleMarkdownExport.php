@@ -34,16 +34,68 @@ use Symfony\Component\Yaml\Yaml;
  *
  * Only the Admin may export (D-15, D-18, PD-23-7): every other account, a Partner of the own client included, is
  * answered not found, because the `export` ability is checked before the sensitivity. So only the Admin can ever meet
- * {@see SensitiveArticleNotExportable}, which refuses a sensitive article (D-17, SEC-04). An archived article exports
- * (PD-23-16); an id that is not a UUID is not found without a query.
+ * {@see SensitiveArticleNotExportable}. An archived article exports (PD-23-16); an id that is not a UUID is not found
+ * without a query.
+ *
+ * Sensitive content (SEC-04, D-15 and D-17 as amended 2026-12-03, review WR-04) is a sensitive article or incident and
+ * every sub-page of a sensitive incident, an archived incident included; {@see isSensitiveContent()} is the one test of
+ * it. The export is fail-closed: {@see handle()} refuses all of it. The one explicit opt-in is
+ * ArticleMarkdownExport::handleAfterSensitiveWarning(), reserved for the confirm step of the panel action, which runs
+ * only after the Admin has seen the warning. It composes the same canonical text. D-18 is unchanged for both.
  */
 final class ArticleMarkdownExport
 {
     /**
+     * The export of content that is not sensitive; every caller but the confirmed panel action uses this.
+     *
      * @throws ModelNotFoundException when the id is not a UUID, no article has it, or the actor may not export
-     * @throws SensitiveArticleNotExportable when the article is sensitive (the Admin only reaches this)
+     * @throws SensitiveArticleNotExportable when the content is sensitive (the Admin only reaches this)
      */
     public function handle(User $actor, string $articleId): string
+    {
+        return $this->compose($actor, $articleId, allowSensitive: false);
+    }
+
+    /**
+     * The export of any article, sensitive content included. Its only caller is the confirm step of the panel action
+     * Copy as Markdown for AI, after the Admin has seen the warning that sensitive content is being copied into an AI
+     * tool. No other surface may call it. Every non-Admin is still answered not found, because the ability is checked
+     * first.
+     *
+     * @throws ModelNotFoundException when the id is not a UUID, no article has it, or the actor may not export
+     */
+    public function handleAfterSensitiveWarning(User $actor, string $articleId): string
+    {
+        return $this->compose($actor, $articleId, allowSensitive: true);
+    }
+
+    /**
+     * Whether the article is sensitive content: sensitive itself, or a sub-page of a sensitive incident. An archived
+     * incident counts, because the panel exports archived content (PD-23-16) and the sub-page export carries the
+     * reference of its incident.
+     */
+    public function isSensitiveContent(KnowledgeArticle $article): bool
+    {
+        if ($article->sensitive) {
+            return true;
+        }
+
+        if ($article->kind !== ArticleKind::IncidentPage || $article->parent_id === null) {
+            return false;
+        }
+
+        if ($article->relationLoaded('parent') && $article->parent !== null) {
+            return $article->parent->sensitive;
+        }
+
+        return KnowledgeArticle::query()->withTrashed()->whereKey($article->parent_id)->where('sensitive', true)->exists();
+    }
+
+    /**
+     * @throws ModelNotFoundException
+     * @throws SensitiveArticleNotExportable
+     */
+    private function compose(User $actor, string $articleId, bool $allowSensitive): string
     {
         if (! Str::isUuid($articleId)) {
             throw $this->notFound($articleId);
@@ -71,7 +123,7 @@ final class ArticleMarkdownExport
             throw $this->notFound($id);
         }
 
-        if ($article->sensitive) {
+        if (! $allowSensitive && $this->isSensitiveContent($article)) {
             throw new SensitiveArticleNotExportable;
         }
 

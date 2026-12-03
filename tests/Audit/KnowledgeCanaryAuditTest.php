@@ -599,11 +599,12 @@ it('shows Partner A no knowledge result in the global search for any needle of e
 it('answers a snapshot the Admin rendered, replayed by Partner A to mount the share, stop sharing or copy action, with 404 and no text', function (): void {
     $ids = knowledgeCanaryAuditArticleIds($this->canaryA);
     $screens = [
-        'shared' => [ViewKnowledgeArticle::class, ['stopSharing', 'copyMarkdownForAi']],
-        'unshared' => [ViewKnowledgeArticle::class, ['shareWithClient', 'copyMarkdownForAi']],
-        'incident' => [ViewIncident::class, ['copyMarkdownForAi']],
-        'page' => [ViewIncidentPage::class, ['copyMarkdownForAi']],
-        'retrospective' => [ViewRetrospective::class, ['copyMarkdownForAi']],
+        'shared' => [ViewKnowledgeArticle::class, ['stopSharing', 'copyMarkdownForAi', 'copyMarkdownForAiConfirmed']],
+        'unshared' => [ViewKnowledgeArticle::class, ['shareWithClient', 'copyMarkdownForAi', 'copyMarkdownForAiConfirmed']],
+        'sensitive' => [ViewKnowledgeArticle::class, ['copyMarkdownForAi', 'copyMarkdownForAiConfirmed']],
+        'incident' => [ViewIncident::class, ['copyMarkdownForAi', 'copyMarkdownForAiConfirmed']],
+        'page' => [ViewIncidentPage::class, ['copyMarkdownForAi', 'copyMarkdownForAiConfirmed']],
+        'retrospective' => [ViewRetrospective::class, ['copyMarkdownForAi', 'copyMarkdownForAiConfirmed']],
     ];
 
     foreach ($screens as $label => [$component, $actions]) {
@@ -642,19 +643,22 @@ it('refuses a forged share, stop sharing and export call of Partner A for every 
     $export = app(ArticleMarkdownExport::class);
 
     foreach ([...$ids, '0198a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b', 'not-a-uuid'] as $id) {
-        expect(static fn () => $export->handle(test()->partnerA, $id))->toThrow(ModelNotFoundException::class);
+        expect(static fn () => $export->handle(test()->partnerA, $id))->toThrow(ModelNotFoundException::class)
+            ->and(static fn () => $export->handleAfterSensitiveWarning(test()->partnerA, $id))->toThrow(ModelNotFoundException::class);
     }
 
     expect($flags())->toBe($before)->and($activity())->toBe($activityBefore);
 
-    // The control: the Admin exports the shared canary and an archived one, and is refused only the sensitive one.
+    // The control: the Admin exports the shared canary and an archived one; the sensitive one is refused by default and
+    // exported only through the opt-in.
     $byLabel = knowledgeCanaryAuditArticles($this->canaryA);
 
     knowledgeCanaryAuditActAs($this->admin);
 
     expect($export->handle($this->admin, (string) $byLabel['shared']->getKey()))->toContain($this->canaryA)
         ->and($export->handle($this->admin, (string) $byLabel['archived']->getKey()))->toContain(CanaryRegistry::articleStateTitle('archived', $this->canaryA))
-        ->and(static fn () => $export->handle(test()->admin, (string) $byLabel['sensitive']->getKey()))->toThrow(SensitiveArticleNotExportable::class);
+        ->and(static fn () => $export->handle(test()->admin, (string) $byLabel['sensitive']->getKey()))->toThrow(SensitiveArticleNotExportable::class)
+        ->and($export->handleAfterSensitiveWarning($this->admin, (string) $byLabel['sensitive']->getKey()))->toContain(CanaryRegistry::articleStateTitle('sensitive', $this->canaryA));
 });
 
 it('denies Partner A the share and export abilities on every canary and lets it view only the shared one of client A', function (): void {

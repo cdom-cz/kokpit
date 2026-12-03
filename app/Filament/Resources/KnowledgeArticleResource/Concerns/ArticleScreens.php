@@ -28,6 +28,7 @@ use App\Domain\Shared\Database\CzechCollation;
 use App\Domain\Shared\Models\Tag;
 use App\Domain\Shared\Tags\TagType;
 use App\Filament\Resources\ClientResource;
+use App\Filament\Resources\KnowledgeArticleResource\Pages\ViewKnowledgeArticle;
 use App\Filament\Resources\ProjectResource;
 use App\Filament\Resources\RetrospectiveResource;
 use App\Filament\Support\CopyToClipboardAction;
@@ -525,16 +526,22 @@ trait ArticleScreens
     }
 
     /**
-     * The AI export action of every knowledge view screen (AI-02, D-16, D-17): a modal with a read-only preview of the
-     * canonical export and a Kopírovat footer action next to Zavřít that copies exactly that text through the shared
-     * clipboard script (CopyToClipboardAction). Nothing is written, no file is made and no route exists. The export is
-     * composed on the server by ArticleMarkdownExport and only when the modal is mounted, so a sensitive article never
-     * puts its text into the page or the component state.
+     * The AI export action of every knowledge view screen (AI-02, D-16, D-17 as amended 2026-12-03, D-18, review WR-04).
+     * It has two modes, decided by ArticleMarkdownExport::isSensitiveContent() on every request.
      *
-     * The action is visible for the Admin on every article, an archived one included, and disabled with a reason for a
-     * sensitive article (a disabled action cannot be mounted). `/livewire/update` is public, so the fill checks the
-     * access again and aborts 404 for every non-Admin (D-18 as owner-resolved). An article that became sensitive after
-     * the page rendered is refused by the exporter: the Admin gets a notification and the modal never opens.
+     * Content that is not sensitive opens the preview at once: a modal with a read-only preview of the canonical export
+     * and a Kopírovat footer action next to Zavřít that copies exactly that text through the shared clipboard script
+     * (CopyToClipboardAction). Sensitive content (a sensitive article or incident, or a sub-page of a sensitive
+     * incident) first opens a warning that sensitive content is being copied into an AI tool. The warning composes
+     * nothing, so no export text is in the page, the action data or the component state. Only the confirm button runs
+     * the action, which composes the text through the opt-in of the exporter, hands it to the locked page property and
+     * replaces itself with {@see copyMarkdownForAiConfirmedAction()}. The text never travels in action arguments, which
+     * a client can forge.
+     *
+     * Nothing is written, no file is made and no route exists. The action is visible for the Admin on every article, an
+     * archived one included. `/livewire/update` is public, so the fill and the confirm step check the access again and
+     * abort 404 for every non-Admin (D-18 as owner-resolved). Content that became sensitive after the page rendered is
+     * refused by the exporter: the Admin gets a notification and the modal never opens.
      */
     public static function copyMarkdownForAiAction(): Action
     {
@@ -542,26 +549,40 @@ trait ArticleScreens
             ->label(__('knowledge.export.action'))
             ->icon(Heroicon::OutlinedClipboardDocument)
             ->color('gray')
-            ->modalHeading(__('knowledge.export.heading'))
-            ->modalDescription(__('knowledge.export.description'))
-            ->modalWidth(Width::ThreeExtraLarge)
-            ->modalSubmitAction(false)
-            ->extraModalFooterActions([
-                CopyToClipboardAction::make('copyMarkdownForAiToClipboard', __('knowledge.export.copy'), __('knowledge.export.copied')),
-            ])
-            ->modalCancelActionLabel(__('knowledge.export.close'))
-            ->visible(static fn (Model $record): bool => $record instanceof KnowledgeArticle && static::canAccess())
-            ->disabled(static fn (Model $record): bool => $record instanceof KnowledgeArticle && $record->sensitive)
-            ->tooltip(static fn (Model $record): ?string => $record instanceof KnowledgeArticle && $record->sensitive
-                ? trans()->string('knowledge.export.disabled_tooltip')
+            ->modalHeading(static fn (Model $record): string => trans()->string(self::needsSensitiveWarning($record)
+                ? 'knowledge.export.sensitive_heading'
+                : 'knowledge.export.heading'))
+            ->modalDescription(static fn (Model $record): string => trans()->string(self::needsSensitiveWarning($record)
+                ? 'knowledge.export.sensitive_warning'
+                : 'knowledge.export.description'))
+            ->modalIcon(static fn (Model $record): ?Heroicon => self::needsSensitiveWarning($record)
+                ? Heroicon::OutlinedExclamationTriangle
                 : null)
+            ->modalIconColor(static fn (Model $record): ?string => self::needsSensitiveWarning($record) ? 'danger' : null)
+            ->modalWidth(Width::ThreeExtraLarge)
+            ->modalSubmitAction(static fn (Action $action, Model $record): Action|false => self::needsSensitiveWarning($record)
+                ? $action->color('danger')
+                : false)
+            ->modalSubmitActionLabel(__('knowledge.export.sensitive_confirm'))
+            ->extraModalFooterActions(static fn (Model $record): array => self::needsSensitiveWarning($record)
+                ? []
+                : [self::copyMarkdownForAiClipboardAction()])
+            ->modalCancelActionLabel(static fn (Model $record): string => trans()->string(self::needsSensitiveWarning($record)
+                ? 'knowledge.export.sensitive_cancel'
+                : 'knowledge.export.close'))
+            ->visible(static fn (Model $record): bool => $record instanceof KnowledgeArticle && static::canAccess())
             ->fillForm(static function (Model $record): array {
                 abort_unless(static::canAccess(), 404);
+
+                // The warning composes nothing: the text exists only after the confirm click.
+                if (self::needsSensitiveWarning($record)) {
+                    return [];
+                }
 
                 try {
                     $markdown = app(ArticleMarkdownExport::class)->handle(static::actor(), (string) $record->getKey());
                 } catch (SensitiveArticleNotExportable) {
-                    // The article became sensitive after the page rendered: nothing is exported and the modal stays closed.
+                    // The content became sensitive after the page rendered: nothing is exported and the modal stays closed.
                     Notification::make()
                         ->danger()
                         ->title(trans()->string('knowledge.export.refused_title'))
@@ -573,19 +594,86 @@ trait ArticleScreens
 
                 return ['markdown' => $markdown];
             })
-            ->schema([
-                Textarea::make('markdown')
-                    ->label(__('knowledge.export.label'))
-                    ->readOnly()
-                    ->dehydrated(false)
-                    ->rows(16)
-                    ->extraInputAttributes([
-                        'style' => CopyToClipboardAction::MONOSPACE,
-                        'x-on:focus' => '$el.select()',
-                        'x-on:click' => '$el.select()',
-                        ...CopyToClipboardAction::sourceAttributes(),
-                    ]),
+            ->schema(static fn (Model $record): array => self::needsSensitiveWarning($record)
+                ? []
+                : [self::copyMarkdownForAiPreview()])
+            // Runs on the confirm click of the warning only; the preview mode has no submit action.
+            ->action(static function (Model $record, $livewire): void {
+                abort_unless(static::canAccess(), 404);
+                abort_unless($livewire instanceof ViewKnowledgeArticle, 404);
+
+                $markdown = app(ArticleMarkdownExport::class)->handleAfterSensitiveWarning(static::actor(), (string) $record->getKey());
+
+                $livewire->sensitiveExportMarkdown = $markdown;
+                $livewire->replaceMountedAction('copyMarkdownForAiConfirmed');
+            });
+    }
+
+    /**
+     * The preview of sensitive content after the Admin confirmed the warning (D-16, D-17 as amended 2026-12-03, D-18,
+     * review WR-04). It looks like the preview of other content and has no submit action. It never calls the exporter:
+     * it shows only the text the confirm step left in the locked page property, and consumes it once. A forged mount, a
+     * mount from the URL query or a replay finds the property empty and opens nothing. The view screen resolves it
+     * through its page method; it is not a header action.
+     */
+    public static function copyMarkdownForAiConfirmedAction(): Action
+    {
+        return Action::make('copyMarkdownForAiConfirmed')
+            ->modalHeading(__('knowledge.export.heading'))
+            ->modalDescription(__('knowledge.export.sensitive_preview_description'))
+            ->modalWidth(Width::ThreeExtraLarge)
+            ->modalSubmitAction(false)
+            ->extraModalFooterActions([self::copyMarkdownForAiClipboardAction()])
+            ->modalCancelActionLabel(__('knowledge.export.close'))
+            ->visible(static fn (): bool => static::canAccess())
+            ->fillForm(static function ($livewire): array {
+                abort_unless(static::canAccess(), 404);
+                abort_unless($livewire instanceof ViewKnowledgeArticle, 404);
+
+                $markdown = $livewire->sensitiveExportMarkdown;
+                $livewire->sensitiveExportMarkdown = null;
+
+                if (! is_string($markdown) || $markdown === '') {
+                    throw new Halt;
+                }
+
+                return ['markdown' => $markdown];
+            })
+            ->schema([self::copyMarkdownForAiPreview()]);
+    }
+
+    /**
+     * Whether the AI copy action of the record asks for the confirmation of the warning first.
+     */
+    private static function needsSensitiveWarning(Model $record): bool
+    {
+        return $record instanceof KnowledgeArticle && app(ArticleMarkdownExport::class)->isSensitiveContent($record);
+    }
+
+    /**
+     * The read-only preview of the export text, one definition for both previews.
+     */
+    private static function copyMarkdownForAiPreview(): Textarea
+    {
+        return Textarea::make('markdown')
+            ->label(__('knowledge.export.label'))
+            ->readOnly()
+            ->dehydrated(false)
+            ->rows(16)
+            ->extraInputAttributes([
+                'style' => CopyToClipboardAction::MONOSPACE,
+                'x-on:focus' => '$el.select()',
+                'x-on:click' => '$el.select()',
+                ...CopyToClipboardAction::sourceAttributes(),
             ]);
+    }
+
+    /**
+     * The Kopírovat footer action of both previews.
+     */
+    private static function copyMarkdownForAiClipboardAction(): Action
+    {
+        return CopyToClipboardAction::make('copyMarkdownForAiToClipboard', __('knowledge.export.copy'), __('knowledge.export.copied'));
     }
 
     /**

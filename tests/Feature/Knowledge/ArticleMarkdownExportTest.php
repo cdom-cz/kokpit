@@ -16,7 +16,9 @@ use App\Domain\Shared\Auth\PartnerContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
+use Symfony\Component\Finder\SplFileInfo;
 use Symfony\Component\Yaml\Yaml;
 use Tests\Support\Canary;
 use Tests\Support\KnowledgeFixtures;
@@ -24,7 +26,8 @@ use Tests\Support\KnowledgeFixtures;
 /*
  * The canonical AI export of a knowledge article (AI-01, SEC-04; D-12 to D-18, PD-23-3, PD-23-7, PD-23-16): the key order
  * and the per-kind fields of the front matter, names instead of ids, nothing internal, determinism, the body byte for
- * byte, values that cannot break out of the front matter, archived articles and every refusal. The front matter is
+ * byte, values that cannot break out of the front matter, archived articles, every refusal and the one explicit opt-in
+ * that exports sensitive content after the warning of the panel (amendment of 2026-12-03). The front matter is
  * parsed back with Symfony's YAML parser. Every name is fictional. Helpers carry the prefix `articleMarkdownExport`,
  * because Pest loads every test file into one namespace.
  */
@@ -95,6 +98,35 @@ function articleMarkdownExportProject(Client $client, string $name = 'Obnova e-s
         'billing_type' => 'hourly',
         'estimate_hours' => '4',
     ]));
+}
+
+/**
+ * Every shape of sensitive content with the incident reference its front matter carries: a sensitive article, hub and
+ * sub-page, and the non-sensitive sub-pages of a sensitive hub, a live one and an archived one.
+ *
+ * @return array<string, array{0: KnowledgeArticle, 1: string|null}>
+ */
+function articleMarkdownExportSensitiveShapes(): array
+{
+    $hub = KnowledgeFixtures::incident(['title' => 'Únik hesel', 'body_md' => "Popis incidentu.\n", 'sensitive' => true]);
+    $plainHub = KnowledgeFixtures::incident(['title' => 'Běžný incident']);
+    $archivedHub = KnowledgeFixtures::incident(['title' => 'Starý únik', 'sensitive' => true]);
+
+    $sensitivePage = KnowledgeFixtures::incidentPage($plainHub, IncidentPageType::Report, ['title' => 'Citlivé důkazy', 'body_md' => "Důkazy.\n", 'sensitive' => true]);
+    $pageOfHub = KnowledgeFixtures::incidentPage($hub, IncidentPageType::Runbook, ['title' => 'Postup po úniku', 'body_md' => "Postup.\n"]);
+    $pageOfArchivedHub = KnowledgeFixtures::incidentPage($archivedHub, IncidentPageType::Overview, ['title' => 'Přehled starého úniku', 'body_md' => "Přehled.\n"]);
+
+    articleMarkdownExportSystem(static function () use ($archivedHub): void {
+        $archivedHub->delete();
+    });
+
+    return [
+        'sensitive general article' => [KnowledgeFixtures::article(['title' => 'Přístupové údaje', 'body_md' => "Text.\n", 'sensitive' => true]), null],
+        'sensitive incident hub' => [$hub, $hub->incidentReference()],
+        'sensitive sub-page' => [$sensitivePage, $plainHub->incidentReference()],
+        'non-sensitive sub-page of a sensitive hub' => [$pageOfHub, $hub->incidentReference()],
+        'non-sensitive sub-page of an archived sensitive hub' => [$pageOfArchivedHub, $archivedHub->incidentReference()],
+    ];
 }
 
 /**
@@ -308,18 +340,49 @@ it('exports an archived article for the Admin', function (): void {
 });
 
 it('refuses a sensitive article with an authorisation exception', function (): void {
-    $article = KnowledgeFixtures::article(['title' => 'Přístupové údaje', 'body_md' => "Text.\n", 'sensitive' => true]);
+    foreach (articleMarkdownExportSensitiveShapes() as $shape => [$article]) {
+        $thrown = articleMarkdownExportThrown(fn (): string => articleMarkdownExportRun($this->admin, $article));
 
-    $thrown = articleMarkdownExportThrown(fn (): string => articleMarkdownExportRun($this->admin, $article));
+        expect($thrown)->toBeInstanceOf(SensitiveArticleNotExportable::class, $shape)
+            ->and($thrown)->toBeInstanceOf(AuthorizationException::class, $shape)
+            ->and($thrown->getMessage())->not->toContain($article->title)->not->toContain((string) $article->getKey());
+    }
+});
 
-    expect($thrown)->toBeInstanceOf(SensitiveArticleNotExportable::class)
-        ->and($thrown)->toBeInstanceOf(AuthorizationException::class)
-        ->and($thrown->getMessage())->not->toContain('Přístupové údaje')->not->toContain((string) $article->getKey());
+it('exports every shape of sensitive content only through the opt-in, byte for byte with the hub reference', function (): void {
+    foreach (articleMarkdownExportSensitiveShapes() as $shape => [$article, $reference]) {
+        $text = app(ArticleMarkdownExport::class)->handleAfterSensitiveWarning($this->admin, (string) $article->getKey());
+        $parts = articleMarkdownExportSplit($text);
+
+        expect($parts['front']['title'])->toBe($article->title, $shape)
+            ->and($parts['front']['article_id'])->toBe((string) $article->getKey(), $shape)
+            ->and($parts['front']['incident'] ?? null)->toBe($reference, $shape)
+            ->and($parts['body'])->toBe($article->body_md, $shape)
+            ->and($text)->toEndWith("\n\n".$article->body_md);
+    }
+
+    $plain = KnowledgeFixtures::article(['title' => 'Běžný článek', 'body_md' => 'Text bez konce řádku  ']);
+
+    expect(app(ArticleMarkdownExport::class)->handleAfterSensitiveWarning($this->admin, (string) $plain->getKey()))
+        ->toBe(articleMarkdownExportRun($this->admin, $plain));
+});
+
+it('calls the opt-in from one file of the application only', function (): void {
+    // Assembled here, so this test never counts itself in a wider search.
+    $call = '->'.'handleAfterSensitiveWarning(';
+    $callers = collect(File::allFiles(app_path()))
+        ->filter(static fn (SplFileInfo $file): bool => $file->getExtension() === 'php' && str_contains((string) file_get_contents($file->getPathname()), $call))
+        ->map(static fn (SplFileInfo $file): string => Str::after($file->getPathname(), app_path().DIRECTORY_SEPARATOR))
+        ->values()
+        ->all();
+
+    expect($callers)->toBe(['Filament/Resources/KnowledgeArticleResource/Concerns/ArticleScreens.php']);
 });
 
 it('answers an unknown id and an id that is not a UUID with not found', function (): void {
     foreach ([Str::uuid()->toString(), 'not-a-uuid', '', '1; drop table knowledge_articles'] as $id) {
-        expect(fn (): string => app(ArticleMarkdownExport::class)->handle($this->admin, $id))->toThrow(ModelNotFoundException::class);
+        expect(fn (): string => app(ArticleMarkdownExport::class)->handle($this->admin, $id))->toThrow(ModelNotFoundException::class)
+            ->and(fn (): string => app(ArticleMarkdownExport::class)->handleAfterSensitiveWarning($this->admin, $id))->toThrow(ModelNotFoundException::class);
     }
 });
 
@@ -327,6 +390,7 @@ it('answers every non-Admin with not found, never with a 403, for every article 
     $client = articleMarkdownExportSystem(static fn (): Client => Client::factory()->create());
 
     $articles = [
+        ...array_column(articleMarkdownExportSensitiveShapes(), 0),
         KnowledgeFixtures::shared($client->getKey(), ['title' => 'Sdílený článek']),
         KnowledgeFixtures::article(['title' => 'Nesdílený článek', 'client_id' => $client->getKey()]),
         KnowledgeFixtures::article(['title' => 'Citlivý článek', 'client_id' => $client->getKey(), 'sensitive' => true]),
@@ -344,10 +408,17 @@ it('answers every non-Admin with not found, never with a 403, for every article 
         $this->actingAs($actor);
 
         foreach ($articles as $article) {
-            $thrown = articleMarkdownExportThrown(fn (): string => articleMarkdownExportRun($actor, $article));
+            $calls = [
+                fn (): string => articleMarkdownExportRun($actor, $article),
+                fn (): string => app(ArticleMarkdownExport::class)->handleAfterSensitiveWarning($actor, (string) $article->getKey()),
+            ];
 
-            expect($thrown)->toBeInstanceOf(ModelNotFoundException::class)
-                ->and($thrown)->not->toBeInstanceOf(AuthorizationException::class);
+            foreach ($calls as $call) {
+                $thrown = articleMarkdownExportThrown($call);
+
+                expect($thrown)->toBeInstanceOf(ModelNotFoundException::class)
+                    ->and($thrown)->not->toBeInstanceOf(AuthorizationException::class);
+            }
         }
     }
 });

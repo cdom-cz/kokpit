@@ -16,7 +16,7 @@ return [
         'title' => 'Název',
         'body' => 'Text článku',
         'sensitive' => 'Citlivý článek',
-        'sensitive_helper' => 'Citlivý článek nepůjde sdílet s klientem ani exportovat. Označte ho, pokud text obsahuje přístupové údaje.',
+        'sensitive_helper' => 'Citlivý článek nepůjde sdílet s klientem a do AI nástroje ho zkopírujete jen po potvrzení upozornění. Označte ho, pokud text obsahuje přístupové údaje.',
     ],
 
     'tabs' => [
@@ -803,7 +803,8 @@ return [
         'version_restore_hidden' => 'Článek je sdílený s klientem, ale Partner ho zatím nevidí: :reason.',
     ],
 
-    // AI-01, AI-02, D-16, D-17: the copy of an article as Markdown with a YAML header, for pasting into an AI tool.
+    // AI-01, AI-02, D-16, D-17: the copy of an article as Markdown with a YAML header, for pasting into an AI tool. Since
+    // the amendment of 2026-12-03 sensitive content is copied only after the Admin confirms the warning below.
     'export' => [
         'action' => 'Kopírovat jako Markdown pro AI',
         'heading' => 'Markdown pro AI',
@@ -812,9 +813,13 @@ return [
         'copy' => 'Kopírovat',
         'copied' => 'Markdown je zkopírovaný do schránky',
         'close' => 'Zavřít',
-        'disabled_tooltip' => 'Citlivé články se do exportů pro AI nezařazují.',
-        'refused_title' => 'Export není možný',
-        'refused_body' => 'Citlivý článek se do exportu pro AI nezařazuje.',
+        'refused_title' => 'Obsah je teď citlivý',
+        'refused_body' => 'Obsah byl mezitím označen jako citlivý. Otevřete akci znovu a potvrďte upozornění.',
+        'sensitive_heading' => 'Kopírovat citlivý obsah do AI nástroje?',
+        'sensitive_warning' => 'Tento obsah je citlivý: je označený jako citlivý, nebo patří k citlivému incidentu. Může obsahovat přístupové údaje nebo jiné důvěrné informace. Po potvrzení se zobrazí celý text pro AI a jeho vložením do AI nástroje opustí Kokpit.',
+        'sensitive_confirm' => 'Rozumím, zobrazit text',
+        'sensitive_cancel' => 'Zrušit',
+        'sensitive_preview_description' => 'Citlivý obsah s metadaty v záhlaví ve formátu YAML. Vložte ho jen do AI nástroje, kterému svěřujete důvěrné informace. Obrázky jsou v textu jen odkazy, jejich obsah se nekopíruje.',
     ],
 
     // SHARE-02, D-07, D-08, PD-23-13: the Partner screens (list, detail, empty and failed states). The empty article

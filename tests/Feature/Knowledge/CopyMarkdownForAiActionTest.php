@@ -20,6 +20,7 @@ use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Schema;
 use Filament\Support\Exceptions\Halt;
+use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -31,8 +32,9 @@ use Tests\Support\KnowledgeFixtures;
 /*
  * The action Kopírovat jako Markdown pro AI on the view screens of the knowledge center (AI-02, SEC-04; D-16, D-17,
  * D-18): the modal with the read-only preview of the canonical export, its wiring to the clipboard, the position of the
- * action in the header, the disabled state for a sensitive article and the refusals. Every name is fictional. Helpers
- * carry the prefix `copyMarkdownForAi`, because Pest loads every test file into one namespace.
+ * action in the header, the warning step and the confirmed preview of sensitive content (D-17 as amended 2026-12-03,
+ * review WR-04), every forged path around the confirm click and the refusals. Every name is fictional. Helpers carry
+ * the prefix `copyMarkdownForAi`, because Pest loads every test file into one namespace.
  */
 
 /**
@@ -108,6 +110,23 @@ function copyMarkdownForAiHeader(Testable $page): array
         ->map(static fn (Action $action): string => (string) $action->getName())
         ->values()
         ->all();
+}
+
+/**
+ * The view screens that show each shape of sensitive content: a sensitive article, a sensitive incident hub and a
+ * non-sensitive sub-page of a sensitive hub.
+ *
+ * @return array<string, array{0: class-string, 1: KnowledgeArticle}>
+ */
+function copyMarkdownForAiSensitiveScreens(): array
+{
+    $hub = KnowledgeFixtures::incident(['title' => 'Únik hesel', 'sensitive' => true]);
+
+    return [
+        'sensitive article' => [ViewKnowledgeArticle::class, copyMarkdownForAiArticle(['title' => 'Přístupové údaje', 'sensitive' => true])],
+        'sensitive incident' => [ViewIncident::class, $hub],
+        'sub-page of a sensitive incident' => [ViewIncidentPage::class, KnowledgeFixtures::incidentPage($hub, IncidentPageType::Runbook, ['title' => 'Postup po úniku'])],
+    ];
 }
 
 beforeEach(function (): void {
@@ -238,21 +257,101 @@ it('offers the action on the view screens of an incident hub, an incident sub-pa
     }
 });
 
-it('shows the action disabled with its reason for a sensitive article and never mounts it or puts the export into the page', function (): void {
+it('opens a warning for every shape of sensitive content and composes nothing before the confirm click', function (): void {
+    foreach (copyMarkdownForAiSensitiveScreens() as $shape => [$screen, $article]) {
+        $component = Livewire::test($screen, ['record' => $article->getKey()])
+            ->assertActionVisible('copyMarkdownForAi')
+            ->assertActionEnabled('copyMarkdownForAi')
+            ->mountAction('copyMarkdownForAi')
+            ->assertActionMounted('copyMarkdownForAi')
+            ->assertMountedActionModalSee(['Kopírovat citlivý obsah do AI nástroje?', 'Tento obsah je citlivý', 'Rozumím, zobrazit text', 'Zrušit'])
+            ->assertMountedActionModalDontSee(['article_id:', 'Markdown s metadaty'])
+            ->assertMountedActionModalDontSeeHtml(['kokpitCopyText', 'data-kokpit-copy-source'])
+            ->assertDontSee('article_id:');
+
+        $action = $component->instance()->getMountedAction();
+
+        expect($component->get('mountedActions.0.data.markdown'))->toBeNull($shape)
+            ->and($component->get('sensitiveExportMarkdown'))->toBeNull($shape)
+            ->and($component->html())->not->toContain('article_id:')
+            ->and(array_keys($action->getVisibleModalFooterActions()))->toBe(['submit', 'cancel'], $shape)
+            ->and($action->getModalSubmitAction()?->getLabel())->toBe('Rozumím, zobrazit text', $shape)
+            ->and($action->getModalSubmitAction()?->getColor())->toBe('danger', $shape)
+            ->and($action->getModalCancelActionLabel())->toBe('Zrušit', $shape);
+    }
+});
+
+it('shows exactly the opt-in export in the preview after the confirm click and keeps no copy on the page', function (): void {
+    foreach (copyMarkdownForAiSensitiveScreens() as $shape => [$screen, $article]) {
+        $expected = app(ArticleMarkdownExport::class)->handleAfterSensitiveWarning($this->admin, (string) $article->getKey());
+
+        $component = Livewire::test($screen, ['record' => $article->getKey()])
+            ->mountAction('copyMarkdownForAi')
+            ->callMountedAction()
+            ->assertActionMounted('copyMarkdownForAiConfirmed')
+            ->assertActionDataSet(['markdown' => $expected])
+            ->assertMountedActionModalSee(['Markdown pro AI', 'Citlivý obsah s metadaty', 'Kopírovat', 'Zavřít'])
+            ->assertMountedActionModalSeeHtml(['kokpitCopyText($el', 'data-kokpit-copy-source', 'readonly', 'rows="16"']);
+
+        $action = $component->instance()->getMountedAction();
+
+        expect($component->get('mountedActions.0.data.markdown'))->toBe($expected, $shape)
+            ->and($component->get('sensitiveExportMarkdown'))->toBeNull($shape)
+            ->and(array_keys($action->getVisibleModalFooterActions()))->toBe(['copyMarkdownForAiToClipboard', 'cancel'], $shape)
+            ->and($action->getModalSubmitAction())->toBeNull($shape)
+            ->and($action->getModalCancelActionLabel())->toBe('Zavřít', $shape);
+    }
+});
+
+it('gives no text and mounts nothing on a forged path around the confirm click', function (): void {
     $article = copyMarkdownForAiArticle(['title' => 'Přístupové údaje', 'sensitive' => true]);
+    $record = ['record' => $article->getRouteKey()];
 
-    $component = Livewire::test(ViewKnowledgeArticle::class, ['record' => $article->getRouteKey()])
-        ->assertActionVisible('copyMarkdownForAi')
-        ->assertActionDisabled('copyMarkdownForAi')
-        ->mountAction('copyMarkdownForAi')
-        ->assertActionNotMounted('copyMarkdownForAi')
-        ->assertDontSee('article_id:');
+    $forged = [
+        'direct mount' => Livewire::test(ViewKnowledgeArticle::class, $record)->mountAction('copyMarkdownForAiConfirmed'),
+        'direct replace' => Livewire::test(ViewKnowledgeArticle::class, $record)->call('replaceMountedAction', 'copyMarkdownForAiConfirmed'),
+        'forged arguments' => Livewire::test(ViewKnowledgeArticle::class, $record)->mountAction('copyMarkdownForAiConfirmed', ['markdown' => 'forged']),
+        'URL query' => Livewire::withQueryParams(['action' => 'copyMarkdownForAiConfirmed'])->test(ViewKnowledgeArticle::class, $record),
+    ];
 
-    $action = KnowledgeArticleResource::copyMarkdownForAiAction()->record($article);
+    foreach ($forged as $path => $component) {
+        // The URL mount runs from a wire:init of the page, so it is called the way the browser would call it.
+        if ($path === 'URL query') {
+            $component->call('mountAction', 'copyMarkdownForAiConfirmed', [], ['mountedFromUrl' => true]);
+        }
 
-    expect($component->instance()->mountedActions)->toBe([])
-        ->and($action->getTooltip())->toBe('Citlivé články se do exportů pro AI nezařazují.')
-        ->and(KnowledgeArticleResource::copyMarkdownForAiAction()->record(copyMarkdownForAiArticle())->getTooltip())->toBeNull();
+        expect($component->instance()->mountedActions)->toBe([], $path)
+            ->and($component->get('sensitiveExportMarkdown'))->toBeNull($path)
+            ->and($component->html())->not->toContain('article_id:');
+    }
+
+    $component = Livewire::test(ViewKnowledgeArticle::class, $record)
+        ->mountAction('copyMarkdownForAi', ['confirmed' => true])
+        ->assertActionMounted('copyMarkdownForAi')
+        ->assertMountedActionModalSee('Kopírovat citlivý obsah do AI nástroje?')
+        ->assertMountedActionModalDontSee('article_id:');
+
+    expect($component->get('mountedActions.0.data.markdown'))->toBeNull()
+        ->and(fn () => $component->set('sensitiveExportMarkdown', 'forged'))->toThrow(CannotUpdateLockedPropertyException::class);
+});
+
+it('aborts the warning step, the confirm step and the preview with 404 for every non-Admin', function (): void {
+    $client = copyMarkdownForAiClient();
+    $article = copyMarkdownForAiArticle(['client_id' => $client->getKey(), 'sensitive' => true]);
+    $page = Livewire::test(ViewKnowledgeArticle::class, ['record' => $article->getRouteKey()]);
+    $schema = Schema::make($page->instance());
+
+    foreach ([Canary::partnerFor($client->getKey()), Canary::partnerFor(null), Canary::userWithoutRole(null)] as $user) {
+        $this->actingAs($user);
+
+        $warning = KnowledgeArticleResource::copyMarkdownForAiAction()->livewire($page->instance())->record($article);
+        $preview = KnowledgeArticleResource::copyMarkdownForAiConfirmedAction()->livewire($page->instance());
+
+        expect($preview->isVisible())->toBeFalse()
+            ->and(fn () => $warning->call(['record' => $article, 'livewire' => $page->instance()]))->toThrow(NotFoundHttpException::class)
+            ->and(fn () => $preview->mount(['schema' => $schema, 'form' => $schema]))->toThrow(NotFoundHttpException::class)
+            ->and($page->instance()->sensitiveExportMarkdown)->toBeNull();
+    }
 });
 
 it('sends the danger notification and opens no modal when the article became sensitive after the page rendered', function (): void {
@@ -271,7 +370,7 @@ it('sends the danger notification and opens no modal when the article became sen
 
     expect(fn () => $action->mount(['schema' => $schema, 'form' => $schema]))->toThrow(Halt::class);
 
-    Notification::assertNotified('Export není možný');
+    Notification::assertNotified('Obsah je teď citlivý');
 });
 
 it('exports an archived article for the Admin', function (): void {
@@ -316,7 +415,7 @@ it('aborts the fill with 404 for every non-Admin, a forged mount included', func
 });
 
 it('has a Czech text for every key of the modal', function (): void {
-    foreach (['action', 'heading', 'description', 'label', 'copy', 'copied', 'close', 'disabled_tooltip', 'refused_title', 'refused_body'] as $key) {
+    foreach (['action', 'heading', 'description', 'label', 'copy', 'copied', 'close', 'refused_title', 'refused_body', 'sensitive_heading', 'sensitive_warning', 'sensitive_confirm', 'sensitive_cancel', 'sensitive_preview_description'] as $key) {
         $full = 'knowledge.export.'.$key;
 
         expect(__($full))->toBeString()->not->toBe($full)->not->toBe('');
