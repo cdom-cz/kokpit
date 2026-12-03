@@ -42,7 +42,7 @@
         "spatie/laravel-settings": "^3.9",
         "spatie/laravel-tags": "^4.12",
         "spatie/laravel-webhook-client": "^3.7",
-        "stripe/stripe-php": "^22.0",
+        "stripe/stripe-php": "^23.1",
         "symfony/html-sanitizer": "^8.1",
         "symfony/yaml": "^8.1",
         "tempest/highlight": "^2.30"
