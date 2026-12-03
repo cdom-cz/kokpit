@@ -25,8 +25,10 @@ use LogicException;
  * user text ever enters the object key. The file name is shown only to the Admin in the Obrázky table and is never
  * logged.
  *
- * A Partner sees the images of the articles the article scope lets them see, nothing else (D-11). Not logged: the row holds a file name the activity
- * log must never carry. There is no `updated_at`.
+ * A Partner sees the images that the current version of an article the article scope lets them see references, nothing
+ * else (D-11 as amended): an image removed or redacted from the text is gone for the Partner at once, while an earlier
+ * version still keeps the row for the Admin. Not logged: the row holds a file name the activity log must never carry.
+ * There is no `updated_at`.
  *
  * Nothing is fillable: rows are written only by the upload Action and the save, with `forceFill`.
  *
@@ -53,14 +55,26 @@ final class KnowledgeArticleImage extends KokpitModel implements PartnerIsolated
     protected $table = 'knowledge_article_images';
 
     /**
-     * The images of the articles the Partner article scope admits. A pending image (`article_id` NULL) never matches an
-     * IN, so it stays invisible to a Partner without a predicate of its own.
+     * The images of the articles the Partner article scope admits that the current version of the article references.
+     * A pending image (`article_id` NULL) never matches an IN, so it stays invisible to a Partner without a predicate
+     * of its own. The current version is read with plain subqueries, because the version and reference models are closed
+     * to a Partner; the article it joins is already limited by the IN.
      *
      * @param  Builder<covariant Model>  $query
      */
     public function constrainForPartner(Builder $query, string $clientId): void
     {
-        $query->whereIn($this->qualifyColumn('article_id'), KnowledgeArticle::query()->select('knowledge_articles.id'));
+        $image = $this->getTable();
+
+        $query
+            ->whereIn($this->qualifyColumn('article_id'), KnowledgeArticle::query()->select('knowledge_articles.id'))
+            ->whereExists(static fn ($sub) => $sub->selectRaw('1')
+                ->from('knowledge_article_version_images as r')
+                ->join('knowledge_article_versions as v', 'v.id', '=', 'r.version_id')
+                ->join('knowledge_articles as a', static fn ($join) => $join
+                    ->on('a.id', '=', 'v.article_id')
+                    ->on('a.version_no', '=', 'v.version_no'))
+                ->whereColumn('r.image_id', "{$image}.id"));
     }
 
     /**
