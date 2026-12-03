@@ -70,6 +70,7 @@ use App\Domain\Tasks\Models\TaskComment;
 use App\Domain\Tasks\Policies\TaskCommentPolicy;
 use App\Domain\Tasks\Policies\TaskPolicy;
 use App\Domain\TimeTracking\Models\TimeEntry;
+use App\Http\Middleware\CloseFilamentDownloadRoutes;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
@@ -102,6 +103,8 @@ final class AccessServiceProvider extends ServiceProvider
         Route::bind('import', static function (): never {
             abort(404);
         });
+        // The package's own authentication runs before the binders and would answer a guest 401.
+        Route::middlewareGroup('filament.actions', [CloseFilamentDownloadRoutes::class, 'web']);
 
         // The package models have no policy attribute of their own: Phase 2 closes
         // them to Partners. Later phases replace the registration deliberately.
