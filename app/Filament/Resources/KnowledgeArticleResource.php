@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources;
 
+use App\Domain\Knowledge\Actions\SharingHiddenReason;
 use App\Domain\Knowledge\Enums\ArticleKind;
 use App\Domain\Knowledge\Guard\Severity;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
@@ -241,6 +242,7 @@ final class KnowledgeArticleResource extends Resource
                     'sensitive' => $record->sensitive,
                     'archived' => $record->trashed(),
                     'shared' => $record->client_visible,
+                    'sharedHiddenReason' => $record->client_visible ? SharingHiddenReason::of($record)?->label() : null,
                     ...self::classificationMeta($record),
                 ]),
             Section::make()

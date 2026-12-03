@@ -701,6 +701,13 @@ function phase23KnowledgeCopy(): array
         'sharing.archive_description' => 'Archivovaný článek zmizí ze seznamu, ale zůstane uložený i s historií. Půjde ho obnovit. Klient ho po archivaci přestane vidět.',
         'sharing.restore_heading' => 'Obnovit článek?',
         'sharing.restore_description' => 'Článek byl sdílený s klientem. Po obnovení ho Partner klienta hned zase uvidí. Sdílení pak můžete ukončit na obrazovce článku.',
+        'sharing.hidden_reason.client_archived' => 'klient je archivovaný',
+        'sharing.hidden_reason.project_archived' => 'propojený projekt je archivovaný',
+        'sharing.hidden_reason.project_hidden' => 'propojený projekt není viditelný pro klienta',
+        'sharing.share_description_hidden' => 'Sdílení se zapne, ale Partner klienta :client článek zatím neuvidí: :reason. Jakmile tato překážka pomine, uvidí ho bez dalšího schvalování.',
+        'sharing.badge_hidden' => 'Sdíleno s klientem, zatím ho nevidí: :reason',
+        'sharing.restore_description_hidden' => 'Článek byl sdílený s klientem. Ani po obnovení ho Partner klienta zatím neuvidí: :reason. Sdílení můžete ukončit na obrazovce článku.',
+        'sharing.version_restore_hidden' => 'Článek je sdílený s klientem, ale Partner ho zatím nevidí: :reason.',
 
         'export.action' => 'Kopírovat jako Markdown pro AI',
         'export.heading' => 'Markdown pro AI',

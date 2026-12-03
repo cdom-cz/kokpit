@@ -787,6 +787,16 @@ return [
         'archive_description' => 'Archivovaný článek zmizí ze seznamu, ale zůstane uložený i s historií. Půjde ho obnovit. Klient ho po archivaci přestane vidět.',
         'restore_heading' => 'Obnovit článek?',
         'restore_description' => 'Článek byl sdílený s klientem. Po obnovení ho Partner klienta hned zase uvidí. Sdílení pak můžete ukončit na obrazovce článku.',
+        // Sharing is allowed while the client or the project hides the article: the screens say why it is not seen yet.
+        'hidden_reason' => [
+            'client_archived' => 'klient je archivovaný',
+            'project_archived' => 'propojený projekt je archivovaný',
+            'project_hidden' => 'propojený projekt není viditelný pro klienta',
+        ],
+        'share_description_hidden' => 'Sdílení se zapne, ale Partner klienta :client článek zatím neuvidí: :reason. Jakmile tato překážka pomine, uvidí ho bez dalšího schvalování.',
+        'badge_hidden' => 'Sdíleno s klientem, zatím ho nevidí: :reason',
+        'restore_description_hidden' => 'Článek byl sdílený s klientem. Ani po obnovení ho Partner klienta zatím neuvidí: :reason. Sdílení můžete ukončit na obrazovce článku.',
+        'version_restore_hidden' => 'Článek je sdílený s klientem, ale Partner ho zatím nevidí: :reason.',
     ],
 
     // AI-01, AI-02, D-16, D-17: the copy of an article as Markdown with a YAML header, for pasting into an AI tool.

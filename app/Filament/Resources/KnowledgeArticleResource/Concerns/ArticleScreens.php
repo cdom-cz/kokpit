@@ -10,6 +10,7 @@ use App\Domain\Knowledge\Actions\ArchiveArticle;
 use App\Domain\Knowledge\Actions\ArticleClassification;
 use App\Domain\Knowledge\Actions\RestoreArticle;
 use App\Domain\Knowledge\Actions\ShareArticle;
+use App\Domain\Knowledge\Actions\SharingHiddenReason;
 use App\Domain\Knowledge\Actions\StopSharingArticle;
 use App\Domain\Knowledge\Exceptions\RetrospectiveAlreadyLive;
 use App\Domain\Knowledge\Exceptions\SensitiveArticleNotExportable;
@@ -441,9 +442,15 @@ trait ArticleScreens
             ->modalWidth(Width::Large)
             ->modalIcon(Heroicon::OutlinedShare)
             ->modalHeading(__('knowledge.sharing.share_heading'))
-            ->modalDescription(static fn (Model $record): string => trans()->string('knowledge.sharing.share_description', [
-                'client' => static::sharingClientName($record),
-            ]))
+            // A hidden project or an archived client does not forbid sharing; the dialog then says why nothing shows yet.
+            ->modalDescription(static function (Model $record): string {
+                $reason = $record instanceof KnowledgeArticle ? SharingHiddenReason::of($record) : null;
+                $client = static::sharingClientName($record);
+
+                return $reason === null
+                    ? trans()->string('knowledge.sharing.share_description', ['client' => $client])
+                    : trans()->string('knowledge.sharing.share_description_hidden', ['client' => $client, 'reason' => $reason->label()]);
+            })
             ->modalSubmitActionLabel(__('knowledge.sharing.share_submit'))
             ->successNotificationTitle(__('knowledge.sharing.shared'))
             ->visible(static fn (Model $record): bool => $record instanceof KnowledgeArticle
@@ -630,8 +637,9 @@ trait ArticleScreens
     /**
      * The restore action of a row and of the view header (KB-07, D-13): no confirmation, because nothing is lost, except
      * for an article that is still shared: its flag stays, so the client sees it again at once, and the dialog says so
-     * (D-05). The heading and the description are null for an unshared article, so no dialog opens for it. It is
-     * offered for an archived article only. The caller adds `iconButton()` for a row; the header shows the label.
+     * (D-05), or says why the client still will not see it (SharingHiddenReason). The heading and the description are
+     * null for an unshared article, so no dialog opens for it. It is offered for an archived article only. The caller
+     * adds `iconButton()` for a row; the header shows the label.
      */
     public static function restoreAction(): Action
     {
@@ -644,9 +652,17 @@ trait ArticleScreens
             ->modalHeading(static fn (Model $record): ?string => $record instanceof KnowledgeArticle && $record->client_visible
                 ? trans()->string('knowledge.sharing.restore_heading')
                 : null)
-            ->modalDescription(static fn (Model $record): ?string => $record instanceof KnowledgeArticle && $record->client_visible
-                ? trans()->string('knowledge.sharing.restore_description')
-                : null)
+            ->modalDescription(static function (Model $record): ?string {
+                if (! $record instanceof KnowledgeArticle || ! $record->client_visible) {
+                    return null;
+                }
+
+                $reason = SharingHiddenReason::of($record);
+
+                return $reason === null
+                    ? trans()->string('knowledge.sharing.restore_description')
+                    : trans()->string('knowledge.sharing.restore_description_hidden', ['reason' => $reason->label()]);
+            })
             ->modalSubmitActionLabel(__('knowledge.actions.restore'))
             ->modalIcon(Heroicon::OutlinedArrowUturnLeft)
             ->successNotificationTitle(__('knowledge.notifications.restored'))
