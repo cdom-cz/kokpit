@@ -3,12 +3,15 @@
 declare(strict_types=1);
 
 use App\Domain\Identity\Models\User;
+use App\Domain\Knowledge\Actions\ArticleInput;
 use App\Domain\Knowledge\Actions\RedactVersion;
+use App\Domain\Knowledge\Actions\SaveArticle;
 use App\Domain\Knowledge\Enums\IncidentSeverity;
 use App\Domain\Knowledge\Enums\IncidentStatus;
 use App\Domain\Knowledge\Enums\RedactionScope;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Knowledge\Models\KnowledgeArticleVersion;
+use App\Domain\Knowledge\Notifications\ArticleSharingWithdrawnNotification;
 use App\Domain\Knowledge\Support\MarkdownNormaliser;
 use App\Domain\Knowledge\Support\RetrospectiveSections;
 use App\Domain\Shared\Auth\PartnerContext;
@@ -17,6 +20,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Tests\Support\ApiFixtures;
+use Tests\Support\Canary;
 use Tests\Support\KnowledgeFixtures;
 use Tests\Support\McpHttp;
 use Tests\Support\SecretFixtures;
@@ -290,26 +294,116 @@ it('changes the folder, the client and the project of a general article, keeps o
         ->and(updateArticleToolTags($id))->toBe(['Postup', 'Ukázka']);
 });
 
-it('withdraws the sharing of a shared article when the client changes and keeps it when only the body changes', function (): void {
+/**
+ * The sharing notifications a user holds in the bell, as their stored data.
+ *
+ * @return list<array<string, mixed>>
+ */
+function updateArticleToolBell(User $user): array
+{
+    return DB::table('notifications')
+        ->where('type', ArticleSharingWithdrawnNotification::class)
+        ->where('notifiable_id', $user->getKey())
+        ->pluck('data')
+        ->map(static fn (mixed $data): array => (array) json_decode((string) $data, true))
+        ->values()
+        ->all();
+}
+
+/**
+ * A shared general article of a fresh client.
+ */
+function updateArticleToolShared(): KnowledgeArticle
+{
+    return KnowledgeFixtures::shared(ApiFixtures::client()->getKey(), [
+        'title' => 'Ukázkový sdílený postup',
+        'body_md' => updateArticleToolBody('Původní text.'),
+    ]);
+}
+
+it('ends the sharing and notifies every Admin once when the title or the body of a shared article changes', function (string $field): void {
+    [$admin, $token] = updateArticleToolToken();
+    $otherAdmin = ApiFixtures::admin();
+    $article = updateArticleToolShared();
+    $id = (string) $article->getKey();
+    $partner = Canary::partnerFor($article->client_id);
+
+    $response = updateArticleToolCall($token, $article, [$field => 'Text zapsaný přes MCP.']);
+    $bell = updateArticleToolBell($admin);
+
+    expect(McpHttp::isError($response))->toBeFalse()
+        ->and(updateArticleToolStored($id)->client_visible)->toBeFalse()
+        ->and(updateArticleToolStored($id)->version_no)->toBe(2)
+        ->and($bell)->toHaveCount(1)
+        ->and($bell[0]['title'])->toBe('Zápis přes MCP ukončil sdílení článku')
+        ->and($bell[0]['body'])->toBe('Název nebo text článku se změnil přes MCP. Zkontrolujte ho a pak ho případně sdílejte znovu.')
+        ->and($bell[0]['duration'])->toBe('persistent')
+        ->and($bell[0]['actions'][0]['url'])->toContain($id)
+        ->and(json_encode($bell[0], JSON_UNESCAPED_UNICODE))->not->toContain('Ukázkový sdílený postup')
+        ->and(updateArticleToolBell($otherAdmin))->toHaveCount(1)
+        ->and(updateArticleToolBell($partner))->toBe([]);
+})->with(['title', 'body']);
+
+it('answers an update of a shared article exactly like one of an unshared article and never names the sharing', function (): void {
     [, $token] = updateArticleToolToken();
-    $client = ApiFixtures::client();
-    $otherClient = ApiFixtures::client();
-    $article = KnowledgeFixtures::shared($client->getKey(), ['title' => 'Ukázkový sdílený postup', 'body_md' => updateArticleToolBody('Původní text.')]);
+    $shared = updateArticleToolShared();
+    $unshared = KnowledgeFixtures::article(['title' => 'Ukázkový postup', 'body_md' => updateArticleToolBody('Původní text.')]);
+
+    $ofShared = updateArticleToolCall($token, $shared, ['body' => 'Změněný text.']);
+    $ofUnshared = updateArticleToolCall($token, $unshared, ['body' => 'Změněný text.']);
+
+    $withoutId = static fn (TestResponse $response): array => array_diff_key(McpHttp::structured($response), ['article_id' => null]);
+
+    expect($withoutId($ofShared))->toBe($withoutId($ofUnshared))
+        ->and(McpHttp::structured($ofShared))->not->toHaveKey('client_visible')
+        ->and(McpHttp::text($ofShared))->not->toContain('client_visible')
+        ->and(McpHttp::text($ofShared))->not->toContain('sdílen');
+});
+
+it('notifies the Admin when the sensitive mark or a changed client ends the sharing', function (string $change, string $reason): void {
+    [$admin, $token] = updateArticleToolToken();
+    $article = updateArticleToolShared();
+    $changes = $change === 'sensitive' ? ['mark_sensitive' => true] : ['client_id' => ApiFixtures::client()->getKey()];
+
+    $response = updateArticleToolCall($token, $article, $changes);
+    $bell = updateArticleToolBell($admin);
+
+    expect(McpHttp::isError($response))->toBeFalse()
+        ->and(updateArticleToolStored((string) $article->getKey())->client_visible)->toBeFalse()
+        ->and($bell)->toHaveCount(1)
+        ->and($bell[0]['title'])->toBe('Zápis přes MCP ukončil sdílení článku')
+        ->and($bell[0]['body'])->toBe($reason)
+        ->and(McpHttp::structured($response))->not->toHaveKey('client_visible')
+        ->and(McpHttp::text($response))->not->toContain('client_visible');
+})->with([
+    'sensitive mark' => ['sensitive', 'Článek je označený jako citlivý, citlivý článek nejde sdílet s klientem.'],
+    'changed client' => ['client', 'Článek už není propojený s tímto klientem. Sdílení se nepřenáší na jiného klienta.'],
+]);
+
+it('keeps the sharing and stays silent when an MCP update changes neither the title, the body, the client nor the mark', function (): void {
+    [$admin, $token] = updateArticleToolToken();
+    $article = updateArticleToolShared();
     $id = (string) $article->getKey();
 
-    $bodyOnly = updateArticleToolCall($token, $article, ['body' => 'Změněný text sdíleného postupu.']);
-    $keptShared = updateArticleToolStored($id)->client_visible;
+    $same = updateArticleToolCall($token, $article, ['title' => 'Ukázkový sdílený postup', 'body' => 'Původní text.']);
+    $tagged = updateArticleToolCall($token, $article, ['tags' => ['Ukázka']]);
 
-    $moved = updateArticleToolCall($token, $article, ['client_id' => $otherClient->getKey()]);
-    $stored = updateArticleToolStored($id);
+    expect(McpHttp::structured($same)['outcome'])->toBe('unchanged')
+        ->and(McpHttp::structured($tagged)['outcome'])->toBe('classification_changed')
+        ->and(updateArticleToolStored($id)->client_visible)->toBeTrue()
+        ->and(updateArticleToolBell($admin))->toBe([]);
+});
 
-    expect(McpHttp::isError($bodyOnly))->toBeFalse()
-        ->and($keptShared)->toBeTrue()
-        ->and(McpHttp::isError($moved))->toBeFalse()
-        ->and($stored->client_id)->toBe($otherClient->getKey())
-        ->and($stored->client_visible)->toBeFalse()
-        ->and(McpHttp::structured($moved))->not->toHaveKey('client_visible')
-        ->and(McpHttp::text($moved))->not->toContain('client_visible');
+it('keeps the sharing and sends no bell notification when the same change is saved outside MCP', function (): void {
+    $admin = ApiFixtures::admin();
+    $article = updateArticleToolShared();
+    $this->actingAs($admin);
+
+    $result = app(SaveArticle::class)->update($admin, $article, ArticleInput::from('Změněný název', 'Změněný text.', false), 1, 0);
+
+    expect($result->withdrawn)->toBeNull()
+        ->and(updateArticleToolStored((string) $article->getKey())->client_visible)->toBeTrue()
+        ->and(updateArticleToolBell($admin))->toBe([]);
 });
 
 it('changes the client, the project and the tags of an incident hub and refuses a folder', function (): void {

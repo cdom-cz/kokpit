@@ -784,6 +784,10 @@ return [
         'withdrawn_title' => 'Sdílení článku bylo ukončeno',
         'withdrawn_sensitive' => 'Článek je označený jako citlivý, citlivý článek nejde sdílet s klientem.',
         'withdrawn_client' => 'Článek už není propojený s tímto klientem. Sdílení se nepřenáší na jiného klienta.',
+        // A write over MCP has no screen: the Admin gets a bell notification with one of the three reason lines.
+        'withdrawn_mcp_title' => 'Zápis přes MCP ukončil sdílení článku',
+        'withdrawn_mcp_content' => 'Název nebo text článku se změnil přes MCP. Zkontrolujte ho a pak ho případně sdílejte znovu.',
+        'withdrawn_open' => 'Otevřít článek',
         'archive_description' => 'Archivovaný článek zmizí ze seznamu, ale zůstane uložený i s historií. Půjde ho obnovit. Klient ho po archivaci přestane vidět.',
         'restore_heading' => 'Obnovit článek?',
         'restore_description' => 'Článek byl sdílený s klientem. Po obnovení ho Partner klienta hned zase uvidí. Sdílení pak můžete ukončit na obrazovce článku.',

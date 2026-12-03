@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Domain\Knowledge\Actions;
 
+use App\Domain\Audit\ActivitySource;
+use App\Domain\Audit\ActivitySourceLabel;
 use App\Domain\Clients\Models\Client;
 use App\Domain\Identity\Models\User;
 use App\Domain\Knowledge\Exceptions\ArticleWriteFailed;
@@ -15,6 +17,7 @@ use App\Domain\Knowledge\Guard\Severity;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Knowledge\Models\KnowledgeArticleVersion;
 use App\Domain\Knowledge\Models\KnowledgeFolder;
+use App\Domain\Knowledge\Notifications\KnowledgeNotifier;
 use App\Domain\Knowledge\Support\MarkdownNormaliser;
 use App\Domain\Projects\Models\Project;
 use App\Domain\Shared\Models\Tag;
@@ -71,6 +74,12 @@ use PDOException;
  * version (D-02, D-04, D-16). A reference to an unknown or deleted image is skipped, so a restore never fails on it
  * (D-18). The no-op, classification-only and sensitivity-only branches write no version and run no image step.
  *
+ * Writes over MCP (review WR-03): the model hook also ends the sharing when the title or the body changes while an MCP
+ * request runs. Every withdrawal such a write causes, for that reason, for the sensitive flag or for a changed client,
+ * sends the Admin a persistent notification inside the same transaction, because there is no screen to say it on. The
+ * result is the same as for any other caller, so an MCP tool must not pass the withdrawal on to the client (the share
+ * flag stays invisible to MCP). A write on the panel sends nothing here; the screens report the result.
+ *
  * What is logged: the model writes metadata-only activity through the allowlist of KnowledgeArticle. This class calls
  * no logger and puts neither the title nor the body into any message, context or exception property. The title is
  * never scanned for secrets (D-02).
@@ -85,6 +94,8 @@ final class SaveArticle
         private readonly MarkdownNormaliser $normaliser,
         private readonly SecretScanner $scanner,
         private readonly BindArticleImages $images,
+        private readonly ActivitySource $source,
+        private readonly KnowledgeNotifier $notifier,
     ) {}
 
     /**
@@ -177,7 +188,7 @@ final class SaveArticle
     ): SaveResult {
         Gate::forUser($actor)->authorize('update', $article);
 
-        $result = $this->inTransaction(function () use ($actor, $article, $input, $expectedVersion, $expectedRedactionNo, $acknowledge, $restoredFromVersionNo): SaveResult {
+        $write = function () use ($actor, $article, $input, $expectedVersion, $expectedRedactionNo, $acknowledge, $restoredFromVersionNo): SaveResult {
             // The scoped query: an archived article is a ModelNotFoundException.
             $locked = KnowledgeArticle::query()->whereKey($article->getKey())->lockForUpdate()->firstOrFail();
 
@@ -185,6 +196,7 @@ final class SaveArticle
 
             // D-04: the model hook withdraws the sharing in the write below; this only remembers it was shared.
             $wasShared = $locked->client_visible;
+            $sharedClientId = $locked->client_id;
 
             if ($locked->version_no !== $expectedVersion) {
                 throw new StaleArticle($locked->version_no);
@@ -219,16 +231,16 @@ final class SaveArticle
                     $locked->forceFill($columns)->save();
                     $this->syncKnowledgeTags($locked, $classification->tags);
 
-                    return new SaveResult(SaveOutcome::ClassificationChanged, $locked, false, $this->withdrawalOf($wasShared, $locked));
+                    return new SaveResult(SaveOutcome::ClassificationChanged, $locked, false, $this->withdrawalOf($wasShared, $sharedClientId, $locked));
                 }
 
                 if ($sensitive === $locked->sensitive) {
-                    return new SaveResult(SaveOutcome::Unchanged, $locked, false, $this->withdrawalOf($wasShared, $locked));
+                    return new SaveResult(SaveOutcome::Unchanged, $locked, false, $this->withdrawalOf($wasShared, $sharedClientId, $locked));
                 }
 
                 $locked->forceFill(['sensitive' => $sensitive])->save();
 
-                return new SaveResult(SaveOutcome::SensitivityChanged, $locked, false, $this->withdrawalOf($wasShared, $locked));
+                return new SaveResult(SaveOutcome::SensitivityChanged, $locked, false, $this->withdrawalOf($wasShared, $sharedClientId, $locked));
             }
 
             $rules = $this->acknowledgedRules($body, $acknowledge);
@@ -252,7 +264,14 @@ final class SaveArticle
             $this->writeAcknowledgment($locked, $actor, $rules);
             $this->writeRestoreMarker($locked, $actor, $restoredFromVersionNo);
 
-            return new SaveResult(SaveOutcome::Updated, $locked, $rules !== [], $this->withdrawalOf($wasShared, $locked));
+            return new SaveResult(SaveOutcome::Updated, $locked, $rules !== [], $this->withdrawalOf($wasShared, $sharedClientId, $locked));
+        };
+
+        $result = $this->inTransaction(function () use ($write): SaveResult {
+            $result = $write();
+            $this->notifyWithdrawalOverMcp($result);
+
+            return $result;
         });
 
         // The caller's instance shows the stored value, whatever it showed before.
@@ -262,17 +281,34 @@ final class SaveArticle
     }
 
     /**
-     * The sharing withdrawal a save caused (D-04), for the screens to report: null unless the row was shared before the
-     * save and is no longer shared on the locked row after it. The sensitive reason comes before the client reason,
-     * the order of the UI-SPEC table, so a save that does both reports one line. The model hook does the withdrawal.
+     * The sharing withdrawal a save caused (D-04), for the screens and the MCP notification to report: null unless the
+     * row was shared before the save and is no longer shared on the locked row after it. The sensitive reason comes
+     * before the client reason, the order of the UI-SPEC table, so a save that does both reports one line. A withdrawal
+     * with neither is the content change over MCP. The model hook does the withdrawal.
      */
-    private function withdrawalOf(bool $wasShared, KnowledgeArticle $locked): ?SharingWithdrawal
+    private function withdrawalOf(bool $wasShared, ?string $sharedClientId, KnowledgeArticle $locked): ?SharingWithdrawal
     {
         if (! $wasShared || $locked->client_visible) {
             return null;
         }
 
-        return $locked->sensitive ? SharingWithdrawal::Sensitive : SharingWithdrawal::ClientChanged;
+        if ($locked->sensitive) {
+            return SharingWithdrawal::Sensitive;
+        }
+
+        return $locked->client_id === $sharedClientId ? SharingWithdrawal::ContentChangedOverMcp : SharingWithdrawal::ClientChanged;
+    }
+
+    /**
+     * The Admin's notification of a withdrawal that an MCP write caused; nothing for a write of any other source.
+     */
+    private function notifyWithdrawalOverMcp(SaveResult $result): void
+    {
+        if ($result->withdrawn === null || $this->source->current() !== ActivitySourceLabel::Mcp) {
+            return;
+        }
+
+        $this->notifier->sharingWithdrawn($result->article, $result->withdrawn);
     }
 
     /**

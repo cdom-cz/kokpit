@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Domain\Knowledge\Models;
 
+use App\Domain\Audit\ActivitySource;
+use App\Domain\Audit\ActivitySourceLabel;
 use App\Domain\Audit\LoggedAttributes;
 use App\Domain\Audit\LogsAllowlistedActivity;
 use App\Domain\Clients\Models\Client;
@@ -132,6 +134,11 @@ final class KnowledgeArticle extends KokpitModel implements PartnerIsolated
      * the two CHECK constraints (a shared row needs a client, a sensitive row is never shared) stay the backstop and
      * are never the error path, and the activity row of the save logs the flag next to the change that caused it.
      *
+     * A title or body written while an MCP request runs ends the sharing too (review WR-03): no Admin has read that
+     * text, and the Partner would see it at once. The request is recognised by the execution context
+     * ({@see ActivitySource}), never by an argument, so no tool can leave it out. A write on the panel keeps the
+     * sharing (D-06).
+     *
      * It covers every writer of an existing row: the four write branches of `SaveArticle::update()`, the incident
      * entry Actions that set `sensitive`, fixtures and future code. A new row is never touched, so a row written
      * shared in one insert stays shared. There is no kind branch: the trigger `knowledge_articles_kind_frozen` refuses
@@ -144,10 +151,19 @@ final class KnowledgeArticle extends KokpitModel implements PartnerIsolated
                 return;
             }
 
-            if ($article->sensitive || $article->isDirty('client_id')) {
+            if ($article->sensitive || $article->isDirty('client_id') || self::isRewrittenOverMcp($article)) {
                 $article->client_visible = false;
             }
         });
+    }
+
+    /**
+     * Whether this write changes the title or the body while an MCP request runs.
+     */
+    private static function isRewrittenOverMcp(self $article): bool
+    {
+        return $article->isDirty(['title', 'body_md'])
+            && app(ActivitySource::class)->current() === ActivitySourceLabel::Mcp;
     }
 
     /**

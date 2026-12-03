@@ -40,6 +40,10 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  * The article is resolved through {@see ArticleReader}, so a sensitive, archived, unknown or malformed id answers the one
  * not-found text (D-14). The secret-guard acknowledgment is a constant false and no argument maps to it (D-15); the
  * manual clear of the sensitive flag is never offered and the share flag is never named or returned (D-11).
+ *
+ * A change of the title or the body of an article a client reads ends that sharing, as do the sensitive mark and a
+ * changed client; the domain does it and notifies the Admin (review WR-03). The answer is the same for a shared and an
+ * unshared article, so the client of this server learns nothing about it.
  */
 #[Name('update_article')]
 #[Description('Change a knowledge article. Read it with get_article first and send its version as base_version and its redaction_no as base_redaction_no. Omitted fields keep their stored values. A stale version is refused: read the article again and retry. A body that looks like it contains a secret refuses the whole save.')]

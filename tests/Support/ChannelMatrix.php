@@ -39,6 +39,7 @@ use App\Domain\Knowledge\Models\KnowledgeArticleVersionImage;
 use App\Domain\Knowledge\Models\KnowledgeFolder;
 use App\Domain\Knowledge\Models\KnowledgeVersionRedaction;
 use App\Domain\Knowledge\Models\RetrospectiveTimeOverview;
+use App\Domain\Knowledge\Notifications\ArticleSharingWithdrawnNotification;
 use App\Domain\Operations\Alerts\OperationalAlert;
 use App\Domain\Payments\Models\CardPayment;
 use App\Domain\Payments\Models\PaymentLink;
@@ -238,6 +239,7 @@ final class ChannelMatrix
             ReportExportFailedNotification::class => $admin('tells the Admin that a report export failed'),
             InvoiceEmailFailedNotification::class => $admin('tells the Admin that sending an invoice e-mail failed; invoices are finance'),
             CardPaymentMatchedNotification::class => $admin('tells the Admin that a card payment was matched; payments are finance'),
+            ArticleSharingWithdrawnNotification::class => $admin('tells the Admin that an MCP write ended the sharing of an article; a Partner is never told'),
             LongRunningTimerNotification::class => $admin('tells the Admin that a timer runs long; measured time is closed to a Partner'),
             OperationalAlert::class => $admin('operational alert for the Admin'),
         ];
