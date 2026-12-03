@@ -5,19 +5,19 @@ titles: json
 findings:
   - id: WR-01
     severity: warning
-    disposition: open
+    disposition: fixed
     title: "Sharing reports success although the Partner cannot see the article"
   - id: WR-02
     severity: warning
-    disposition: open
+    disposition: fixed
     title: "A Partner can still fetch images that were removed or redacted from a shared article"
   - id: WR-03
     severity: warning
-    disposition: open
+    disposition: fixed
     title: "MCP writes to a shared article reach the client at once, and a withdrawal over MCP is silent"
   - id: WR-04
     severity: warning
-    disposition: open
+    disposition: fixed
     title: "The panel exports a sub-page of a sensitive incident, which MCP refuses"
   - id: IN-01
     severity: info
@@ -35,7 +35,7 @@ findings:
     severity: info
     disposition: open
     title: "The app-wide error pages carry one generic wording and are duplicated"
-open: 8
+open: 4
 total: 8
 recorded: 2026-12-03T13:15:13.177Z
 ---
@@ -44,10 +44,10 @@ recorded: 2026-12-03T13:15:13.177Z
 
 | Finding | Severity | Disposition | Source |
 |---------|----------|-------------|--------|
-| WR-01 | warning | open | - |
-| WR-02 | warning | open | - |
-| WR-03 | warning | open | - |
-| WR-04 | warning | open | - |
+| WR-01 | warning | fixed | c0a5440b |
+| WR-02 | warning | fixed | e02bd2dc |
+| WR-03 | warning | fixed | 3364408d |
+| WR-04 | warning | fixed | quick 261203-n0y: 87001629a0428caaf6e3c97c5c27cd9391c9ecc6, fd437c22 |
 | IN-01 | info | open | - |
 | IN-02 | info | open | - |
 | IN-03 | info | open | - |
