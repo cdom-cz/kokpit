@@ -6,10 +6,10 @@ current_phase: 24
 current_phase_name: Knowledge Center MCP Server
 status: verifying
 stopped_at: Phase 23 complete, ready to verify Phase 24
-last_updated: "2026-12-03T16:31:49.787Z"
+last_updated: "2026-12-03T19:17:09.325Z"
 last_activity: 2026-12-03
 last_activity_desc: Phase 23 complete, transitioned to Phase 24
-state_head: c80377f7182ddd2729b9f6a00156fd97e515f033
+state_head: 1e71e22116b7bbefc682fe26efa7d75e14030f6b
 progress:
   total_phases: 7
   completed_phases: 6
@@ -32,7 +32,7 @@ See: .planning/PROJECT.md (updated 2026-12-03)
 Phase: 24 — Knowledge Center MCP Server
 Plan: 15
 Status: Phase complete — ready for verification
-Last activity: 2026-12-03 - Completed quick task 261203-n0y: confirmed AI copy of sensitive content and explained MCP refusal
+Last activity: 2026-12-03 - Completed quick task 261203-r7s: enforce PKCE S256 on the MCP OAuth authorize endpoint
 
 Progress: [█████████░] 86%
 
@@ -963,6 +963,7 @@ Housekeeping: `.planning/codebase/` was committed before hygiene tooling and is 
 | 16 | Show article and task markdown export fields in a monospace font | 2026-12-02 | 59599fee | — |
 | 261202-ueo | Switch MCP sign-in from bearer token to OAuth (Laravel Passport) and update the MCP connection guide | 2026-12-02 | e2bcdcdb | [261202-ueo-switch-mcp-authentication-from-bearer-to](./quick/261202-ueo-switch-mcp-authentication-from-bearer-to/) |
 | 261203-n0y | Admin copies sensitive content for AI after a warning; MCP explains the refusal (closes 23 WR-04) | 2026-12-03 | c80377f7 | [261203-n0y-allow-admin-copy-of-sensitive-content-af](./quick/261203-n0y-allow-admin-copy-of-sensitive-content-af/) |
+| 261203-r7s | Enforce PKCE S256 on the MCP OAuth authorize endpoint (closes T-261202-ueo-04) | 2026-12-03 | 1e71e221 | [261203-r7s-enforce-pkce-s256-on-mcp-oauth-authorize](./quick/261203-r7s-enforce-pkce-s256-on-mcp-oauth-authorize/) |
 
 ### Roadmap Evolution
 
