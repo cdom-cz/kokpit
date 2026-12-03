@@ -53,7 +53,7 @@ The milestone is built schema and write seam first, guard before content, sharin
 - [x] **Phase 21: Incidents and Retrospectives** - Numbered incident hubs with causes, timeline, follow-ups and hidden sub-pages, and one fixed-format retrospective per project with an Admin-only time overview (completed 2026-12-01)
 - [x] **Phase 22: Knowledge Search** - Dedicated diacritics-insensitive full-text search with ranking, safe snippets, filters and the viewer's visibility rules (completed 2026-12-01)
 - [x] **Phase 23: Client Sharing and AI Export** - Per-article client sharing, read-only Partner view proven by the Partner audit, and the canonical AI-readable export with Copy as Markdown for AI (completed 2026-12-03)
-- [ ] **Phase 24: Knowledge Center MCP Server** - Admin-only MCP server that searches, reads, creates and updates knowledge articles of every kind (with knowledge tags) and reads clients, projects and tasks, creates and updates tasks and writes internal task comments, under the same visibility, sensitivity, secret-guard and Partner-isolation rules as the panel
+- [x] **Phase 24: Knowledge Center MCP Server** - Admin-only MCP server that searches, reads, creates and updates knowledge articles of every kind (with knowledge tags) and reads clients, projects and tasks, creates and updates tasks and writes internal task comments, under the same visibility, sensitivity, secret-guard and Partner-isolation rules as the panel (completed 2026-12-03)
 
 **Mapping notes** (how the 45 v1.1 requirements were assigned, each to exactly one phase):
 
@@ -328,7 +328,7 @@ v1 phases (1-17.1) are complete; their progress is in [milestones/v1-ROADMAP.md]
 **Amendment (2026-12-03, quick 261203-n0y):** sensitive content is still never exposed; a request that names it by id answers a fixed Czech message that points to the confirmed panel copy (24-CONTEXT D-14 amendment).
 **Requirements**: MCP-01, MCP-02, MCP-03, MCP-04, MCP-05, MCP-06, MCP-07, MCP-08
 **Depends on:** Phase 23
-**Plans:** 10/15 plans executed (6 waves; one /mcp endpoint with per-tool abilities by owner decision; the phase merges as one pull request; the only migration is the activity source CHECK of 24-04, run after the merge of wave 3 in DDEV; every Composer install, Pest, PHPStan and license run happens through DDEV after the merge of its wave into the HEAD branch, one process at a time, never `--parallel`; then 2 gap closure waves: 24-11 closes the 24-VERIFICATION.md gap (open_retrospective existence oracle, review WR-02) and 24-12 to 24-15 close review warnings WR-01, WR-03, WR-05 and WR-04 by owner instruction; 24-11 and 24-15 carry the owner decisions answered in chat on 2026-12-02 (same-answer and expose-text), and 24-12 records accept-rest-window; no migration)
+**Plans:** 15/15 plans complete (6 waves; one /mcp endpoint with per-tool abilities by owner decision; the phase merges as one pull request; the only migration is the activity source CHECK of 24-04, run after the merge of wave 3 in DDEV; every Composer install, Pest, PHPStan and license run happens through DDEV after the merge of its wave into the HEAD branch, one process at a time, never `--parallel`; then 2 gap closure waves: 24-11 closes the 24-VERIFICATION.md gap (open_retrospective existence oracle, review WR-02) and 24-12 to 24-15 close review warnings WR-01, WR-03, WR-05 and WR-04 by owner instruction; 24-11 and 24-15 carry the owner decisions answered in chat on 2026-12-02 (same-answer and expose-text), and 24-12 records accept-rest-window; no migration)
 
 Plans:
 **Wave 1**
@@ -354,10 +354,10 @@ Plans:
 - [x] 24-10-PLAN.md — Tracer: Partner matrix rows of all twenty-two tools, the MCP access and canary audits (sub-pages of sensitive hubs included), the MCP seam and error-hygiene tests, idempotency under real concurrency; phase gate (wave 6)
 
 **Gap closure wave 1** *(from 24-VERIFICATION.md gap D-14 and 24-REVIEW.md WR-01, WR-03, WR-05; the four plans are independent)*
-- [ ] 24-11-PLAN.md — Owner decision, then open_retrospective answers a project with a sensitive live retrospective without revealing it; oracle test replaced, canary audit adjusted (gap, WR-02)
-- [ ] 24-12-PLAN.md — Idempotent MCP creates: work and claim completion in one transaction, a taken-over call rolls back, exact guarantee in the class comment, real-process takeover proof; REST unchanged (WR-01)
-- [ ] 24-13-PLAN.md — update_incident_row reads and merges under the hub lock taken through the visibility base; real-process lost-update proof (WR-03)
-- [ ] 24-14-PLAN.md — update_article tags null removes all tags like an empty list; schema, description and docblocks agree (WR-05)
+- [x] 24-11-PLAN.md — Owner decision, then open_retrospective answers a project with a sensitive live retrospective without revealing it; oracle test replaced, canary audit adjusted (gap, WR-02)
+- [x] 24-12-PLAN.md — Idempotent MCP creates: work and claim completion in one transaction, a taken-over call rolls back, exact guarantee in the class comment, real-process takeover proof; REST unchanged (WR-01)
+- [x] 24-13-PLAN.md — update_incident_row reads and merges under the hub lock taken through the visibility base; real-process lost-update proof (WR-03)
+- [x] 24-14-PLAN.md — update_article tags null removes all tags like an empty list; schema, description and docblocks agree (WR-05)
 
 **Gap closure wave 2** *(blocked on gap closure wave 1: 24-15 changes the get_task answer that the canary audit of 24-11 scans)*
-- [ ] 24-15-PLAN.md — Owner decision, then task description writes go through the panel's fingerprint-guarded UpdateTaskDescription; get_task, the CRM read tests and MCP-05 follow the chosen contract (WR-04)
+- [x] 24-15-PLAN.md — Owner decision, then task description writes go through the panel's fingerprint-guarded UpdateTaskDescription; get_task, the CRM read tests and MCP-05 follow the chosen contract (WR-04)

@@ -20,7 +20,7 @@ Tracked time turns into an issued, payable invoice in one pass, with no unbilled
 - Own full-text search, separate from the Filament global search
 - Special sections: Incidents (hub with sub-pages, sub-pages hidden from the listing but searchable) and Project retrospectives (created by a button, fixed format, time overview from tracked time)
 - New left-menu group "Znalosti" with General knowledge, Incidents, Retrospectives
-- Secret/sensitive-data guard on save; AI-friendly storage format (API and MCP are out of this milestone)
+- Secret/sensitive-data guard on save; AI-friendly storage format (REST API stays out of this milestone; MCP was added as Phase 24)
 
 ## Requirements
 
@@ -41,6 +41,7 @@ Tracked time turns into an issued, payable invoice in one pass, with no unbilled
 - ✓ Unified HTML e-mail layout and payment confirmations — v1
 - ✓ Partner-view audit: automated leak and client-isolation tests across all screens and API — v1
 - ✓ Client sharing of general knowledge articles (read-only Partner view, proven by the Partner audit) and canonical Markdown export for AI; sensitive articles are never shared or exported (amended 2026-12-03, quick 261203-n0y: the Admin may copy sensitive content for AI after confirming a warning; it is still never shared) — v1.1, Phase 23
+- ✓ Admin-only MCP server for knowledge, CRM lookups, tasks and internal comments, with OAuth sign-in and PKCE S256 — v1.1, Phase 24
 
 ### Active
 
@@ -135,4 +136,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-12-03 after Phase 23*
+*Last updated: 2026-12-03 after Phase 24*
