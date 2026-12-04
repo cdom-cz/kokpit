@@ -567,6 +567,7 @@ return [
             'blocking_heading' => 'Text obsahuje tajný údaj a nejde uložit',
             'ambiguous_heading' => 'Text může obsahovat tajný údaj',
             'ambiguous_body' => 'Zkontrolujte nálezy. Pokud text uložíte i tak, incident se označí jako citlivý.',
+            'ambiguous_refused_body' => 'Úkol v projektu, který vidí klient, nejde s tímto nálezem vytvořit. Upravte text, nebo zvolte jiný projekt.',
             'finding' => ':field: :rule — řádek :line',
             'acknowledge' => 'Uložit i tak a označit incident jako citlivý',
         ],

@@ -29,6 +29,7 @@ use App\Filament\Resources\IncidentResource\RelationManagers\IncidentFollowUpsRe
 use App\Filament\Resources\KnowledgeArticleResource\Pages\CreateKnowledgeArticle;
 use App\Filament\Resources\KnowledgeArticleResource\Pages\ListKnowledgeArticles;
 use Carbon\CarbonImmutable;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Validation\ValidationException;
 use Livewire\Features\SupportTesting\Testable;
@@ -220,9 +221,9 @@ function guardGapsPanelModalText(Testable $component): string
  *
  * @return array{hub: KnowledgeArticle, project: Project, followUp: IncidentFollowUp, manager: Testable}
  */
-function guardGapsPanelFollowUp(): array
+function guardGapsPanelFollowUp(bool $clientVisible = true): array
 {
-    $project = guardGapsPanelSystem(static fn (): Project => Project::factory()->create(['client_visible' => true]));
+    $project = guardGapsPanelSystem(static fn (): Project => Project::factory()->create(['client_visible' => $clientVisible]));
     $hub = KnowledgeFixtures::incident(['client_id' => $project->client_id, 'project_id' => $project->getKey()]);
 
     $actor = auth()->user();
@@ -259,6 +260,9 @@ beforeEach(function (): void {
 
 it('refuses a Blocking finding in the affected system on the create screen and consumes no number', function (): void {
     Livewire::test(CreateIncident::class)->fillForm(guardGapsPanelIncidentForm(['title' => 'Example first outage']))->call('create')->assertHasNoFormErrors();
+
+    // The notification of the first create must not satisfy or break the assertion on the refused one.
+    session()->forget('filament.notifications');
 
     $before = guardGapsPanelCounts();
     $secret = SecretFixtures::stripeLiveSecret();
@@ -532,7 +536,7 @@ it('creates no task from a follow-up when the typed title holds a Blocking secre
         'title' => 'Example '.$secret,
         'description' => 'Example details',
         'due_date' => null,
-    ])->assertTableActionHalted('createTask')->assertNotNotified();
+    ])->assertActionMounted(TestAction::make('createTask')->table($followUp))->assertNotNotified();
 
     $findings = $manager->instance()->entryGuardFindings;
     $html = guardGapsPanelModalText($manager);
@@ -550,8 +554,33 @@ it('creates no task from a follow-up when the typed title holds a Blocking secre
     }
 });
 
-it('creates the task of an Ambiguous description only through the toggle and marks the incident sensitive', function (): void {
+it('refuses an Ambiguous finding for a client-visible project and offers no acknowledgment', function (): void {
     ['hub' => $hub, 'project' => $project, 'followUp' => $followUp, 'manager' => $manager] = guardGapsPanelFollowUp();
+    $description = "Example note\n".SecretFixtures::passwordAssignment();
+
+    $manager->callTableAction('createTask', $followUp, [
+        'project_id' => $project->getKey(),
+        'title' => 'Example rotate keys',
+        'description' => $description,
+        'due_date' => null,
+    ])->assertActionMounted(TestAction::make('createTask')->table($followUp));
+
+    expect($manager->instance()->refusedEntryHash)->toBeNull()
+        ->and(guardGapsPanelModalText($manager))->toContain(__('knowledge.incident_entries.guard.ambiguous_refused_body'))
+        ->and(guardGapsPanelModalText($manager))->not->toContain(__('knowledge.incident_entries.guard.acknowledge'));
+
+    // The domain refuses it too, whatever the flag says.
+    expect(fn (): mixed => app(CreateTaskFromFollowUp::class)->handle(auth()->user(), $hub, $followUp->getKey(), $project->getKey(), 'Example rotate keys', $description, null, acknowledge: true))
+        ->toThrow(IncidentEntryGuardRefused::class);
+
+    expect(guardGapsPanelTasks($project))->toBe([])
+        ->and(guardGapsPanelTaskId($followUp))->toBeNull()
+        ->and(guardGapsPanelStored($hub)->sensitive)->toBeFalse()
+        ->and(guardGapsPanelEvents($hub, 'secret_acknowledged'))->toBe([]);
+});
+
+it('creates the task of an Ambiguous description only through the toggle and marks the incident sensitive', function (): void {
+    ['hub' => $hub, 'project' => $project, 'followUp' => $followUp, 'manager' => $manager] = guardGapsPanelFollowUp(clientVisible: false);
     $secret = SecretFixtures::passwordAssignment();
 
     $manager->callTableAction('createTask', $followUp, [
@@ -559,7 +588,7 @@ it('creates the task of an Ambiguous description only through the toggle and mar
         'title' => 'Example rotate keys',
         'description' => "Example note\n".$secret,
         'due_date' => null,
-    ])->assertTableActionHalted('createTask');
+    ])->assertActionMounted(TestAction::make('createTask')->table($followUp));
 
     expect(guardGapsPanelTasks($project))->toBe([])
         ->and($manager->instance()->refusedEntryHash)->not->toBeNull()

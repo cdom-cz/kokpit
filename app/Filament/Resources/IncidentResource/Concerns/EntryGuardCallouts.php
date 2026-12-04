@@ -138,7 +138,11 @@ trait EntryGuardCallouts
             ->visible(fn (): bool => $this->hasEntryFindings($severity));
 
         if ($body !== null) {
-            $callout->description(trans()->string('knowledge.incident_entries.guard.'.$body));
+            // Without a hash and without a Blocking finding the write refused an acknowledgment altogether, so the text
+            // must not offer one.
+            $callout->description(fn (): string => trans()->string('knowledge.incident_entries.guard.'.(
+                $this->refusedEntryHash === null && ! $this->hasEntryFindings(Severity::Blocking) ? 'ambiguous_refused_body' : $body
+            )));
         }
 
         return $callout;

@@ -451,6 +451,7 @@ function phase21KnowledgeCopy(): array
         'knowledge.incident_entries.guard.blocking_heading' => 'Text obsahuje tajný údaj a nejde uložit',
         'knowledge.incident_entries.guard.ambiguous_heading' => 'Text může obsahovat tajný údaj',
         'knowledge.incident_entries.guard.ambiguous_body' => 'Zkontrolujte nálezy. Pokud text uložíte i tak, incident se označí jako citlivý.',
+        'knowledge.incident_entries.guard.ambiguous_refused_body' => 'Úkol v projektu, který vidí klient, nejde s tímto nálezem vytvořit. Upravte text, nebo zvolte jiný projekt.',
         'knowledge.incident_entries.guard.finding' => ':field: :rule — řádek :line',
         'knowledge.incident_entries.guard.acknowledge' => 'Uložit i tak a označit incident jako citlivý',
 

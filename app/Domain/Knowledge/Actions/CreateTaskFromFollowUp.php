@@ -92,7 +92,7 @@ final class CreateTaskFromFollowUp
             }
 
             // The plain text as typed, not the escaped HTML, so a finding names the line the Admin sees.
-            $rules = $this->guard->check(['title' => $data['title'], 'description' => $data['description_text']], $acknowledge);
+            $rules = $this->guardTexts($project, ['title' => $data['title'], 'description' => $data['description_text']], $acknowledge);
 
             $task = app(CreateTask::class)->handle($actor, $project, [
                 'title' => $data['title'],
@@ -134,6 +134,31 @@ final class CreateTaskFromFollowUp
 
             return FollowUpTaskResult::created($task);
         });
+    }
+
+    /**
+     * The guard of the copied texts. The task of a client-visible project is read by the client's users and carries no
+     * sensitive mark, so there every finding refuses and no acknowledgment passes it. The flag is read again here, inside
+     * the transaction.
+     *
+     * @param  array<string, string|null>  $fields
+     * @return list<string> the acknowledged rule keys, empty when clean
+     *
+     * @throws IncidentEntryGuardRefused
+     */
+    private function guardTexts(Project $project, array $fields, bool $acknowledge): array
+    {
+        $clientVisible = Project::query()->whereKey($project->getKey())->where('client_visible', true)->exists();
+
+        try {
+            return $this->guard->check($fields, $acknowledge && ! $clientVisible);
+        } catch (IncidentEntryGuardRefused $refused) {
+            if (! $clientVisible) {
+                throw $refused;
+            }
+
+            throw new IncidentEntryGuardRefused($refused->findings, $refused->textHash, allowsAcknowledgment: false);
+        }
     }
 
     /**
