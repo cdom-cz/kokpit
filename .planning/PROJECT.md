@@ -2,25 +2,19 @@
 
 ## What This Is
 
-Kokpit is an open-source (AGPL-3.0) web CRM/ERP for a freelancer or small company, replacing a hosted tool such as Caflou. It covers the whole flow: client -> project -> task -> tracked time -> billing -> invoice -> payment -> income. One instance serves one company; the primary user is a single admin, secondary users are client accounts (role Partner) with a restricted view in the same panel.
+Kokpit is an open-source (AGPL-3.0) web CRM/ERP for a freelancer or small company, replacing a hosted tool such as Caflou. It covers the whole flow: client -> project -> task -> tracked time -> billing -> invoice -> payment -> income, and keeps the company knowledge (articles, incidents, retrospectives). One instance serves one company; the primary user is a single admin, secondary users are client accounts (role Partner) with a restricted view in the same panel.
 
 ## Core Value
 
 Tracked time turns into an issued, payable invoice in one pass, with no unbilled time or unpaid invoice ever slipping through unnoticed.
 
-## Current Milestone: v1.1 Knowledge Center
+## Current State
 
-**Goal:** A company "second brain" inside Kokpit: general and project/client knowledge, organised in folders and tags, versioned, full-text searchable and stored in a form that AI tools can read.
+Shipped v1 (2026-10-30) and v1.1 Knowledge Center (2026-12-04): Markdown knowledge articles with folders, tags, versions and images, incidents and retrospectives, own search, client sharing, AI export and an Admin-only MCP server.
 
-**Target features:**
-- Knowledge articles in canonical Markdown with copyable code blocks, a separate view and a separate edit screen per article
-- Folders (tree) plus tags; link to a client or project; per-client/project switch that grants the client access
-- Image-only attachments on private storage; text always lives inside the article
-- Version history with restore
-- Own full-text search, separate from the Filament global search
-- Special sections: Incidents (hub with sub-pages, sub-pages hidden from the listing but searchable) and Project retrospectives (created by a button, fixed format, time overview from tracked time)
-- New left-menu group "Znalosti" with General knowledge, Incidents, Retrospectives
-- Secret/sensitive-data guard on save; AI-friendly storage format (REST API stays out of this milestone; MCP was added as Phase 24)
+## Next Milestone Goals
+
+Not defined yet; start with `/gsd-new-milestone`. Candidates are listed under Active.
 
 ## Requirements
 
@@ -40,12 +34,17 @@ Tracked time turns into an issued, payable invoice in one pass, with no unbilled
 - ✓ Stripe: payment links, signed idempotent webhooks, automatic matching, duplicate and unmatched payment handling — v1
 - ✓ Unified HTML e-mail layout and payment confirmations — v1
 - ✓ Partner-view audit: automated leak and client-isolation tests across all screens and API — v1
+- ✓ Knowledge articles in canonical Markdown with a hardened renderer, secret guard, optimistic locking and immutable versions — v1.1
+- ✓ Folder tree, knowledge tags, client and project links, version diff, restore and redaction — v1.1
+- ✓ Private image attachments without metadata, with reference-aware cleanup — v1.1
+- ✓ Incidents with sub-pages and per-project retrospectives with a time overview, Admin only — v1.1
+- ✓ Own diacritics-insensitive knowledge search — v1.1
 - ✓ Client sharing of general knowledge articles (read-only Partner view, proven by the Partner audit) and canonical Markdown export for AI; sensitive articles are never shared or exported (amended 2026-12-03, quick 261203-n0y: the Admin may copy sensitive content for AI after confirming a warning; it is still never shared) — v1.1, Phase 23
 - ✓ Admin-only MCP server for knowledge, CRM lookups, tasks and internal comments, with OAuth sign-in and PKCE S256 — v1.1, Phase 24
 
 ### Active
 
-Milestone v1.1 requirements are defined in `REQUIREMENTS.md`. Candidates carried over from the v1 audit (`milestones/v1-MILESTONE-AUDIT.md`), not part of v1.1 unless scoped in:
+Candidates carried over from the v1 and v1.1 audits (`milestones/*-MILESTONE-AUDIT.md`):
 
 - [ ] API timer endpoints (AP-03, backlog 999.1)
 - [ ] G1b: release time held by an unpaid issued proforma
@@ -54,6 +53,7 @@ Milestone v1.1 requirements are defined in `REQUIREMENTS.md`. Candidates carried
 - [ ] Human UAT and verification of phases 10.1, 11, 12, 13 and 14
 - [ ] Fix the PHPStan error in `ResetAdminTwoFactorCommand.php:39`
 - [ ] Redesign the unreadable time report layout (todo 2026-10-14)
+- [ ] Open v1.1 review warnings (phases 19, 21, 22, 24), missing `21-SECURITY.md`, Nyquist validation of phases 18-24
 
 ### Out of Scope
 
@@ -64,12 +64,15 @@ Milestone v1.1 requirements are defined in `REQUIREMENTS.md`. Candidates carried
 - Custom theme — default Filament UI
 - Multi-tenancy — one instance per company
 - In-app backups — handled by the database service
+- Real-time co-editing, WYSIWYG editor, non-image attachments, secrets vault, folder-level permissions, public share links — see `milestones/v1.1-REQUIREMENTS.md`
+- Sharing incidents and retrospectives with clients — internal details and time must not reach a Partner
 - Import from the previous tool — done manually outside the app; the import must set the counters, which are `number_sequences` rows (`task:<project uuid>` for task numbers)
 - VAT-payer mode calculations and PDF template — data model prepared, implemented later
 
 ## Context
 
 - Shipped v1 on 2026-10-30: 20 phases, 325 plans, about 84k lines of PHP in `app/` and about 142k in `tests/`; archives in `.planning/milestones/`.
+- Shipped v1.1 on 2026-12-04: 7 phases, 88 plans; now about 113k lines of PHP in `app/` and about 194k in `tests/`.
 - Repository is public from the first commit; anything committed is treated as published. All seeds, factories, tests, docs and planning files use fictional data only (`example.com`, non-existent company IDs).
 - Language: code, DB, enums, routes, tests, comments, commit messages in English; all user-facing text in Czech via `lang/cs` (default locale `cs`); invoice and invoice email follow `clients.invoice_language` (`cs`/`en`).
 - Money: bigint minor units plus ISO 4217 currency; time stored UTC (`timestamptz`), shown in `Europe/Prague`; durations in integer seconds, never rounded.
@@ -117,6 +120,10 @@ Milestone v1.1 requirements are defined in `REQUIREMENTS.md`. Candidates carried
 | The Partner audit is an `Audit` Pest suite excluded from `composer test` and the main CI Pest step, run by `composer partner-audit`, by `composer ci` and by its own CI step `Partner audit` (Phase 12, D-10, R-12-01-4) | A failing audit names its own step in the pull request, and `composer ci` stays the one local gate | — Pending |
 | The unused Filament export and import download routes stay registered and are closed with 404 by explicit route binders, declared as closed routes, instead of creating their tables (Phase 12, R-12-02-3) | The application uses no export or import action, so the routes must answer the same to everyone and never 500 | Approved 2026-10-24 |
 | A guest without an `Accept` header is redirected to the panel login route, so an unauthenticated `/api/v1` request answers a JSON 401 instead of a 500 (Phase 12, R-12-02-2) | The missing `login` route made the guest redirect throw; the audit walk of every route exposed it | Approved 2026-10-24 |
+| Knowledge source is canonical Markdown, written through one save path (version check, secret guard, version row in one transaction) (v1.1) | AI-readable and no unguarded write, panel or MCP | ✓ Good |
+| Own PostgreSQL full-text search with the `kokpit_cs` configuration, separate from the Filament global search (Phase 22) | Czech without diacritics, no extra service | ✓ Good |
+| Sensitive content is never shared or served to MCP; the Admin may copy it for AI after confirming a warning (quick 261203-n0y) | Leak protection without blocking the owner | — Pending |
+| MCP signs in with OAuth and PKCE S256, Admin only (Phase 24, quick tasks 261202-ueo, 261203-r7s) | Replaces pasted bearer tokens | — Pending |
 
 ## Evolution
 
@@ -136,4 +143,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-12-03 after Phase 24*
+*Last updated: 2026-12-04 after v1.1 milestone*

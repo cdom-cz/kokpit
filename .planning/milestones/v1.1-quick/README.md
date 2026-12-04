@@ -1,0 +1,15 @@
+# Archived Quick Tasks
+
+- [261030-s2z-check-and-if-appropriate-update-php-libr](261030-s2z-check-and-if-appropriate-update-php-libr/261030-s2z-SUMMARY.md)
+- [261030-u20-use-the-supplier-company-name-from-setti](261030-u20-use-the-supplier-company-name-from-setti/261030-u20-SUMMARY.md)
+- [261104-e31-adapt-databasenotifications-bell-tests-t](261104-e31-adapt-databasenotifications-bell-tests-t/261104-e31-SUMMARY.md)
+- [261104-weo-make-the-system-page-failed-jobs-indicat](261104-weo-make-the-system-page-failed-jobs-indicat/261104-weo-SUMMARY.md)
+- [261111-s6e-contacts-birth-date-dashboard-birthdays-](261111-s6e-contacts-birth-date-dashboard-birthdays-/261111-s6e-SUMMARY.md)
+- [261202-7yg-from-the-task-detail-link-through-to-the](261202-7yg-from-the-task-detail-link-through-to-the/261202-7yg-SUMMARY.md)
+- [261202-7zq-show-only-unfinished-projects-in-the-def](261202-7zq-show-only-unfinished-projects-in-the-def/261202-7zq-SUMMARY.md)
+- [261202-new-fix-mcp-review-warnings-nullable-task-up](261202-new-fix-mcp-review-warnings-nullable-task-up/261202-new-SUMMARY.md)
+- [261202-sgz-add-mcp-connection-setup-guide-modal-on-](261202-sgz-add-mcp-connection-setup-guide-modal-on-/261202-sgz-SUMMARY.md)
+- [261202-ueo-switch-mcp-authentication-from-bearer-to](261202-ueo-switch-mcp-authentication-from-bearer-to/261202-ueo-SUMMARY.md)
+- [261203-n0y-allow-admin-copy-of-sensitive-content-af](261203-n0y-allow-admin-copy-of-sensitive-content-af/261203-n0y-SUMMARY.md)
+- [261203-r7s-enforce-pkce-s256-on-mcp-oauth-authorize](261203-r7s-enforce-pkce-s256-on-mcp-oauth-authorize/261203-r7s-SUMMARY.md)
+- [261204-7sg-close-the-secret-guard-gaps-from-the-v1-](261204-7sg-close-the-secret-guard-gaps-from-the-v1-/261204-7sg-SUMMARY.md)

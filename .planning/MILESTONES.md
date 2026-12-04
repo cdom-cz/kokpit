@@ -1,5 +1,35 @@
 # Milestones
 
+## v1.1 Knowledge Center (Shipped: 2026-12-04)
+
+**Phases completed:** 7 phases (18-24), 88 plans, 97 tasks
+**Requirements:** 53/53 satisfied
+**Code:** about 113k lines of PHP in `app/`, about 194k lines in `tests/` (whole project)
+**Tests:** full suite at close: 10709 passed, 3 skipped
+**Closeout type:** override_closeout (see Known verification overrides)
+
+**Delivered:** A company knowledge center inside Kokpit: Markdown articles, folders and tags, version history, images, incidents and retrospectives, own search, client sharing, AI export and an MCP server.
+
+**Key accomplishments:**
+
+1. One save path for every knowledge article: optimistic version check, secret guard, immutable version and content-free activity row in one transaction (Phase 18).
+2. Folder tree, knowledge tags, client and project links, and version history with diff, restore and redaction (Phase 19).
+3. Private image attachments, re-encoded without metadata, served only through an authorised route, with reference-aware cleanup (Phase 20).
+4. Numbered incident hubs with blameless post-mortem sections and sub-pages, and one retrospective per project with a time overview (Phase 21).
+5. Diacritics-insensitive full-text search, client sharing proven by the Partner audit, and a canonical AI-readable Markdown export (Phases 22-23).
+6. An Admin-only MCP server (22 tools) for knowledge, CRM lookups, tasks and internal comments, under the same rules as the panel (Phase 24).
+
+**Known gaps (tech debt, see `milestones/v1.1-MILESTONE-AUDIT.md`):**
+
+- Open review warnings in phases 19, 21, 22 and 24; no `20-REVIEW` disposition file and no `21-SECURITY.md`.
+- Nyquist validation not run for phases 18-24.
+- Values stored before quick task 261204-7sg are not rescanned for secrets.
+- Backlog: API timer (999.1).
+
+**Known verification overrides:** 5 newly acknowledged, 13 carried forward from a prior close (see STATE.md Deferred Items). All seven phases showed a stale verification status at close because later changes touched covered files; no re-verification was run.
+
+---
+
 ## v1 (Shipped: 2026-10-30)
 
 **Phases completed:** 20 phases (1-17.1, including inserted 9.1, 10.1 and 17.1), 325 plans, 691 tasks
