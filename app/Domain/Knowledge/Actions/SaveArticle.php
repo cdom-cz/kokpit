@@ -67,6 +67,10 @@ use PDOException;
  * the rule keys and the new version number only (D-03, D-04). The acknowledgment is a per-call argument and is never
  * stored. A save without a content change is not scanned (nothing new was typed).
  *
+ * The kind's own free texts of a create (the affected system of an incident, ArticleKindColumns::guardedTexts()) are
+ * scanned by FieldSecretGuard before the body. Any finding there, Ambiguous included, is a field error that no
+ * acknowledgment passes: the acknowledgment of a call is for the body alone. The title stays unscanned (D-02).
+ *
  * Phase 20 appends one step to that order, only in a save that writes a version (a new article, a content change, a
  * restore): after the guard decision the image rows the body references are locked, and a reference to an image of
  * another article, or to a pending image of another user, refuses the save with a field error on `body`; after the
@@ -96,6 +100,7 @@ final class SaveArticle
         private readonly BindArticleImages $images,
         private readonly ActivitySource $source,
         private readonly KnowledgeNotifier $notifier,
+        private readonly FieldSecretGuard $fieldGuard,
     ) {}
 
     /**
@@ -113,14 +118,15 @@ final class SaveArticle
      * Creates an article of any kind as version 1 together with its version row (Phase 21). The kind and its own
      * columns come from {@see ArticleKindColumns}, built from typed objects only. The order is the one of the
      * general article and is never changed: authorise, the classification rule of the kind, the classification
-     * targets, normalise, the secret guard, the image lock, then the kind columns (an incident number is allocated
-     * here, after every refusable step and before the insert, so a refused save consumes no number), the insert, the
-     * tags, the version row, the image bind and the acknowledgment.
+     * targets, the secret scan of the kind's own texts (no acknowledgment passes it), normalise, the secret guard of
+     * the body, the image lock, then the kind columns (an incident number is allocated here, after every refusable
+     * step and before the insert, so a refused save consumes no number), the insert, the tags, the version row, the
+     * image bind and the acknowledgment.
      *
      * @throws AuthorizationException
      * @throws SecretGuardRefused
-     * @throws ValidationException a folder, client or project of the classification that does not exist, or a folder
-     *                             given to an incident
+     * @throws ValidationException a folder, client or project of the classification that does not exist, a folder
+     *                             given to an incident, or a secret finding in one of the kind's own texts
      * @throws ArticleWriteFailed
      */
     public function createOfKind(User $actor, ArticleKindColumns $kind, ArticleInput $input, bool $acknowledge = false): SaveResult
@@ -134,6 +140,11 @@ final class SaveArticle
 
             if ($classification !== null) {
                 $this->assertClassificationTargets($classification);
+            }
+
+            // Never with the acknowledgment of this call: that one is for the body the Admin was shown (PD-A).
+            foreach ($kind->guardedTexts() as $field => $text) {
+                $this->fieldGuard->assertClean($field, [$text]);
             }
 
             $body = $this->normaliser->normalise($input->body);
