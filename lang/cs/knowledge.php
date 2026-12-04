@@ -195,6 +195,7 @@ return [
         'ambiguous_body' => 'Zkontrolujte uvedené řádky. Pokud je to v pořádku, uložte i přesto. Článek se pak označí jako citlivý.',
         'finding' => ':rule — řádek :line',
         'finding_without_line' => ':rule',
+        'field_refused' => 'Text obsahuje možný tajný údaj (:findings). Odstraňte ho a uložte znovu.',
 
         // One label per case of App\Domain\Knowledge\Guard\SecretRule, keyed by its value.
         'rules' => [
@@ -515,6 +516,8 @@ return [
             'due_date' => 'Termín',
             'status' => 'Stav',
             'task' => 'Úkol v Kokpitu',
+            'affected_system' => 'Dotčený systém',
+            'description' => 'Popis úkolu',
         ],
 
         'actions' => [

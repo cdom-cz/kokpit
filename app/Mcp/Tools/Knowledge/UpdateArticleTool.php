@@ -95,7 +95,7 @@ final class UpdateArticleTool extends KokpitTool
                 acknowledge: false,
             );
 
-            $changed = $details !== null && app(UpdateIncidentDetails::class)->handle($actor, $result->article->refresh(), $details);
+            $changed = $details !== null && app(UpdateIncidentDetails::class)->handle($actor, $result->article->refresh(), $details, acknowledge: false);
 
             return [$result, $changed];
         });

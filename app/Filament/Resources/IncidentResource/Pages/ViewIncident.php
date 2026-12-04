@@ -13,6 +13,7 @@ use App\Domain\Knowledge\Exceptions\ArticleWriteFailed;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Filament\Resources\IncidentPageResource;
 use App\Filament\Resources\IncidentResource;
+use App\Filament\Resources\IncidentResource\Concerns\EntryGuardCallouts;
 use App\Filament\Resources\IncidentResource\RelationManagers\IncidentActionsRelationManager;
 use App\Filament\Resources\IncidentResource\RelationManagers\IncidentCausesRelationManager;
 use App\Filament\Resources\IncidentResource\RelationManagers\IncidentFollowUpsRelationManager;
@@ -45,6 +46,8 @@ use Livewire\Attributes\On;
  */
 final class ViewIncident extends ViewKnowledgeArticle
 {
+    use EntryGuardCallouts;
+
     protected static string $resource = IncidentResource::class;
 
     /**
@@ -124,7 +127,9 @@ final class ViewIncident extends ViewKnowledgeArticle
     /**
      * The metadata of the incident corrected in a dialog on the hub (R-21-11-6; D-02, D-03, planning decision PD-4). It
      * writes no version and leaves the description alone; an archived incident has no such action. The time is entered
-     * as the wall-clock time of the chosen zone, as on the create screen.
+     * as the wall-clock time of the chosen zone, as on the create screen. The affected system is guarded like the text
+     * of an incident row (21 WR-02): a refusal keeps the dialog open with the callouts, and only the toggle for exactly
+     * the refused text passes an Ambiguous finding.
      */
     private function editDetailsAction(): Action
     {
@@ -141,6 +146,8 @@ final class ViewIncident extends ViewKnowledgeArticle
                 return $record instanceof KnowledgeArticle && $record->trashed();
             })
             ->fillForm(function (): array {
+                $this->clearEntryGuard();
+
                 $record = $this->getRecord();
                 assert($record instanceof KnowledgeArticle);
 
@@ -153,7 +160,7 @@ final class ViewIncident extends ViewKnowledgeArticle
                     'affected_system' => $record->affected_system,
                 ];
             })
-            ->schema(IncidentResource::metadataFields())
+            ->schema([...IncidentResource::metadataFields(), ...$this->entryGuardComponents()])
             ->action(function (array $data, Action $action): void {
                 // The Livewire endpoint is public: the Admin check is repeated in the body.
                 abort_unless(IncidentResource::canAccess(), 403);
@@ -165,13 +172,20 @@ final class ViewIncident extends ViewKnowledgeArticle
                 assert($record instanceof KnowledgeArticle);
 
                 try {
-                    $changed = app(UpdateIncidentDetails::class)->handle($actor, $record, IncidentDetails::from(
+                    $details = IncidentDetails::from(
                         $data['occurred_at'] ?? null,
                         $data['occurred_timezone'] ?? null,
                         $data['severity'] ?? null,
                         $data['incident_status'] ?? null,
                         $data['affected_system'] ?? null,
-                    ));
+                    );
+
+                    $changed = $this->runEntryGuarded(
+                        static fn (bool $acknowledge): bool => app(UpdateIncidentDetails::class)->handle($actor, $record, $details, acknowledge: $acknowledge),
+                        ['affected_system' => is_string($data['affected_system'] ?? null) ? $data['affected_system'] : null],
+                        $action,
+                        (bool) ($data['acknowledge_secret'] ?? false),
+                    );
                 } catch (ValidationException $invalid) {
                     $messages = [];
 
@@ -193,6 +207,11 @@ final class ViewIncident extends ViewKnowledgeArticle
 
                     $action->halt();
 
+                    return;
+                }
+
+                // Refused by the guard: the dialog stays open with the callouts.
+                if ($changed === null) {
                     return;
                 }
 

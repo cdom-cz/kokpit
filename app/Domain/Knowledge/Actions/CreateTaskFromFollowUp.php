@@ -6,6 +6,7 @@ namespace App\Domain\Knowledge\Actions;
 
 use App\Domain\Identity\Models\User;
 use App\Domain\Knowledge\Enums\ArticleKind;
+use App\Domain\Knowledge\Exceptions\IncidentEntryGuardRefused;
 use App\Domain\Knowledge\Models\IncidentFollowUp;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Projects\Models\Project;
@@ -28,6 +29,13 @@ use Illuminate\Validation\ValidationException;
  * Partner of a client-visible project reads nothing of the incident through the task (planning decision PD-3). The
  * dialog warns about client-visible projects; this Action never adds context on its own.
  *
+ * The secret guard (21 WR-03): the title and the plain description the caller typed are scanned by IncidentEntryGuard
+ * before any task exists, because a Partner of a client-visible project may read the task. A Blocking finding refuses,
+ * an Ambiguous one refuses unless this one call passes `$acknowledge`; a refusal creates no task and leaves the
+ * follow-up unlinked. An acknowledged finding marks the incident hub sensitive (the task has no such flag) and writes
+ * one `secret_acknowledged` activity row on the hub with the rule keys and ids only. A follow-up that already has its
+ * task is answered before the scan: nothing is copied then.
+ *
  * Exactly once: inside one transaction the hub row is locked through the scoped incident query (an archived or unknown
  * hub is a ModelNotFoundException, planning decision PD-4), then the follow-up row, re-read by its incident. A second
  * caller blocks on the follow-up lock and, after the first commit, finds `task_id` set and gets the same task back as
@@ -39,14 +47,20 @@ use Illuminate\Validation\ValidationException;
  * No other code takes these in another order.
  *
  * Refused before any task is created: a Partner (AuthorizationException), a project that is not selectable and open
- * (field error `project_id`), a follow-up id that does not belong to this incident (field error `entry`).
+ * (field error `project_id`), a follow-up id that does not belong to this incident (field error `entry`), a secret
+ * finding in the title or the description (IncidentEntryGuardRefused).
  */
 final class CreateTaskFromFollowUp
 {
+    public function __construct(private readonly IncidentEntryGuard $guard) {}
+
     /**
+     * @param  bool  $acknowledge  passes the Ambiguous findings of the title and description for this one call
+     *
      * @throws AuthorizationException
      * @throws ModelNotFoundException an archived or unknown incident
      * @throws ValidationException
+     * @throws IncidentEntryGuardRefused
      */
     public function handle(
         User $actor,
@@ -56,13 +70,14 @@ final class CreateTaskFromFollowUp
         mixed $title,
         mixed $description,
         mixed $dueDate,
+        bool $acknowledge = false,
     ): FollowUpTaskResult {
         Gate::forUser($actor)->authorize('update', $hub);
 
         $project = $this->project($projectId);
         $data = $this->data($title, $description, $dueDate);
 
-        return DB::transaction(function () use ($actor, $hub, $followUpId, $project, $data): FollowUpTaskResult {
+        return DB::transaction(function () use ($actor, $hub, $followUpId, $project, $data, $acknowledge): FollowUpTaskResult {
             // The scoped incident query: an archived hub is a ModelNotFoundException.
             $lockedHub = KnowledgeArticle::query()
                 ->where('kind', ArticleKind::Incident->value)
@@ -75,6 +90,9 @@ final class CreateTaskFromFollowUp
             if ($followUp->task_id !== null) {
                 return FollowUpTaskResult::alreadyLinked($this->linkedTask($followUp->task_id));
             }
+
+            // The plain text as typed, not the escaped HTML, so a finding names the line the Admin sees.
+            $rules = $this->guard->check(['title' => $data['title'], 'description' => $data['description_text']], $acknowledge);
 
             $task = app(CreateTask::class)->handle($actor, $project, [
                 'title' => $data['title'],
@@ -96,6 +114,23 @@ final class CreateTaskFromFollowUp
                     'task_id' => $task->getKey(),
                 ])
                 ->log('follow_up_task_created');
+
+            if ($rules !== []) {
+                $lockedHub->forceFill(['sensitive' => true])->save();
+
+                activity()
+                    ->useLog($lockedHub->getMorphClass())
+                    ->performedOn($lockedHub)
+                    ->causedBy($actor)
+                    ->event('secret_acknowledged')
+                    ->withProperties([
+                        'rules' => $rules,
+                        'entry' => 'follow_up',
+                        'entry_id' => $followUp->getKey(),
+                        'task_id' => $task->getKey(),
+                    ])
+                    ->log('secret_acknowledged');
+            }
 
             return FollowUpTaskResult::created($task);
         });
@@ -121,7 +156,7 @@ final class CreateTaskFromFollowUp
      * The copied texts. The description arrives as plain text and becomes escaped paragraphs; CreateTask cleans it once
      * more through RichText. Errors are keyed `title`, `description` and `due_date`, like CreateTask's own.
      *
-     * @return array{title: string, description: string|null, due_date: string|null}
+     * @return array{title: string, description: string|null, description_text: string|null, due_date: string|null}
      *
      * @throws ValidationException
      */
@@ -150,6 +185,7 @@ final class CreateTaskFromFollowUp
         return [
             'title' => $title,
             'description' => $this->paragraphs($description),
+            'description_text' => $description,
             'due_date' => $this->day($dueDate),
         ];
     }

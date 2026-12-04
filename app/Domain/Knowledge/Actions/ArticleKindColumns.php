@@ -31,6 +31,9 @@ use InvalidArgumentException;
  * The classification rule per kind (`assertClassificationFor`): a general article takes any classification, an
  * incident takes client, project and tags but no folder (PD-4), and a sub-page or a retrospective takes none at all
  * (their links come from the kind, not from a form).
+ *
+ * `guardedTexts()` names the kind's own free texts (the affected system of an incident). SaveArticle scans them for
+ * secrets before `resolve()`, so a refused create consumes no number (21 WR-02).
  */
 final class ArticleKindColumns
 {
@@ -76,6 +79,22 @@ final class ArticleKindColumns
             'client_id' => $project->client_id,
             'project_id' => $project->getKey(),
         ]);
+    }
+
+    /**
+     * The free texts of this kind that the save must scan for secrets, by their field name.
+     *
+     * @return array<string, string|null>
+     */
+    public function guardedTexts(): array
+    {
+        if ($this->kind !== ArticleKind::Incident) {
+            return [];
+        }
+
+        $system = $this->columns['affected_system'] ?? null;
+
+        return ['affected_system' => is_string($system) ? $system : null];
     }
 
     /**
