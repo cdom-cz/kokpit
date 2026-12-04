@@ -19,7 +19,9 @@ use Illuminate\Validation\ValidationException;
 /**
  * Creates a knowledge folder, a root folder or a subfolder (ORG-01, D-03).
  *
- * The actor needs the `create` ability (the Admin only). The name goes through FolderName. Inside one transaction,
+ * The actor needs the `create` ability (the Admin only). The name goes through FolderName and is then scanned for
+ * secrets by FieldSecretGuard (quick task 261204-7sg, PD-B): any finding is a field error on `name` that names the
+ * rule and the line only, with no way to acknowledge it. Inside one transaction,
  * under the same advisory lock the database tree trigger takes, the parent must exist and be shallow enough
  * (`KnowledgeFolder::MAX_DEPTH`, never a literal) and no sibling may have the same name regardless of case, so two
  * saves racing for one name cannot both pass the check. The database stays the backstop: a unique violation
@@ -34,6 +36,8 @@ final class CreateFolder
 
     private const string TREE_GUARD = 'KP003';
 
+    public function __construct(private readonly FieldSecretGuard $fieldGuard) {}
+
     /**
      * @throws AuthorizationException
      * @throws ValidationException a field error on `name`
@@ -44,6 +48,7 @@ final class CreateFolder
         Gate::forUser($actor)->authorize('create', KnowledgeFolder::class);
 
         $name = FolderName::from($name);
+        $this->fieldGuard->assertClean('name', [$name]);
 
         if ($parentId !== null && ! Str::isUuid($parentId)) {
             throw (new ModelNotFoundException)->setModel(KnowledgeFolder::class, [$parentId]);

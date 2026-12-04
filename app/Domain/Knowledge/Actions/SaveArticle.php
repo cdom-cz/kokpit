@@ -55,7 +55,11 @@ use PDOException;
  * The classification (ORG-03, ORG-04, D-04, D-06): when the input carries one, the folder, client, project and
  * knowledge tags are written inside the same transaction, after the stale checks and the guard decision, so a refused
  * save changes none of them. A change of the classification alone writes no version and leaves the edit time as it
- * was (ClassificationChanged). A null classification keeps the stored one. Only knowledge tags are touched.
+ * was (ClassificationChanged). A null classification keeps the stored one. Only knowledge tags are touched. A tag name
+ * that would create a new knowledge tag is scanned for secrets by FieldSecretGuard before anything is written or a
+ * number is allocated: any finding is a field error on `tags` that no acknowledgment passes. A tag that already exists
+ * (matched as it is attached, ignoring case) is not scanned, so an article that carries it stays savable (quick task
+ * 261204-7sg, PD-B).
  *
  * A restore (D-11, VER-03) goes through `update()` with `$restoredFromVersionNo`: the new version row records the
  * version it copied, and one `version_restored` activity row holds the two version numbers only. Restoring the text
@@ -126,7 +130,8 @@ final class SaveArticle
      * @throws AuthorizationException
      * @throws SecretGuardRefused
      * @throws ValidationException a folder, client or project of the classification that does not exist, a folder
-     *                             given to an incident, or a secret finding in one of the kind's own texts
+     *                             given to an incident, or a secret finding in one of the kind's own texts or in a new
+     *                             tag name
      * @throws ArticleWriteFailed
      */
     public function createOfKind(User $actor, ArticleKindColumns $kind, ArticleInput $input, bool $acknowledge = false): SaveResult
@@ -140,6 +145,7 @@ final class SaveArticle
 
             if ($classification !== null) {
                 $this->assertClassificationTargets($classification);
+                $this->assertNewTagNames($classification);
             }
 
             // Never with the acknowledgment of this call: that one is for the body the Admin was shown (PD-A).
@@ -185,7 +191,8 @@ final class SaveArticle
      * @throws ModelNotFoundException an archived or unknown article
      * @throws StaleArticle the stored version or redaction number differs from the expected one
      * @throws SecretGuardRefused
-     * @throws ValidationException a folder, client or project of the classification that does not exist
+     * @throws ValidationException a folder, client or project of the classification that does not exist, or a secret
+     *                             finding in a new tag name
      * @throws ArticleWriteFailed
      */
     public function update(
@@ -225,6 +232,7 @@ final class SaveArticle
 
             if ($classification !== null) {
                 $this->assertClassificationTargets($classification);
+                $this->assertNewTagNames($classification);
             }
 
             $body = $this->normaliser->normalise($input->body);
@@ -396,15 +404,51 @@ final class SaveArticle
      */
     private function syncKnowledgeTags(KnowledgeArticle $article, array $names): void
     {
+        $spelling = $this->knowledgeTagSpelling();
+
+        $mapped = array_map(static fn (string $name): string => $spelling[mb_strtolower($name)] ?? $name, $names);
+
+        $article->syncTagsWithType($mapped, TagType::Knowledge->value);
+    }
+
+    /**
+     * The secret scan of the names that would create a new knowledge tag (PD-B). "Existing" is what
+     * {@see self::syncKnowledgeTags()} attaches by, so an existing tag is never scanned.
+     *
+     * @throws ValidationException a field error on `tags`
+     */
+    private function assertNewTagNames(ArticleClassification $classification): void
+    {
+        if ($classification->tags === []) {
+            return;
+        }
+
+        $spelling = $this->knowledgeTagSpelling();
+
+        $new = array_values(array_filter(
+            $classification->tags,
+            static fn (string $name): bool => ! isset($spelling[mb_strtolower($name)]),
+        ));
+
+        if ($new !== []) {
+            $this->fieldGuard->assertClean('tags', $new);
+        }
+    }
+
+    /**
+     * The stored spelling of every knowledge tag, keyed by its lowercase name; the first one wins.
+     *
+     * @return array<string, string>
+     */
+    private function knowledgeTagSpelling(): array
+    {
         $spelling = [];
 
         foreach (Tag::getWithType(TagType::Knowledge->value)->pluck('name') as $name) {
             $spelling[mb_strtolower((string) $name)] ??= (string) $name;
         }
 
-        $mapped = array_map(static fn (string $name): string => $spelling[mb_strtolower($name)] ?? $name, $names);
-
-        $article->syncTagsWithType($mapped, TagType::Knowledge->value);
+        return $spelling;
     }
 
     /**

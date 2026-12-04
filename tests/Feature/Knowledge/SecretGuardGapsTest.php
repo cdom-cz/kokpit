@@ -2,19 +2,29 @@
 
 declare(strict_types=1);
 
+use App\Domain\Knowledge\Actions\ArticleClassification;
 use App\Domain\Knowledge\Actions\ArticleInput;
 use App\Domain\Knowledge\Actions\ArticleKindColumns;
+use App\Domain\Knowledge\Actions\CreateFolder;
 use App\Domain\Knowledge\Actions\IncidentDetails;
+use App\Domain\Knowledge\Actions\RenameFolder;
 use App\Domain\Knowledge\Actions\SaveArticle;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Knowledge\Models\KnowledgeArticleVersion;
+use App\Domain\Knowledge\Models\KnowledgeFolder;
+use App\Domain\Knowledge\Support\MarkdownNormaliser;
 use App\Domain\Shared\Auth\PartnerContext;
 use App\Domain\Shared\Models\Activity;
+use App\Domain\Shared\Models\Tag;
+use App\Domain\Shared\Tags\TagType;
 use App\Filament\Resources\IncidentResource\Pages\CreateIncident;
+use App\Filament\Resources\KnowledgeArticleResource\Pages\CreateKnowledgeArticle;
+use App\Filament\Resources\KnowledgeArticleResource\Pages\ListKnowledgeArticles;
 use Filament\Facades\Filament;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Tests\Support\Canary;
+use Tests\Support\KnowledgeFixtures;
 use Tests\Support\SecretFixtures;
 
 /*
@@ -78,6 +88,57 @@ function guardGapsPanelIncidentForm(array $overrides = []): array
         'sensitive' => false,
         ...$overrides,
     ];
+}
+
+/**
+ * The names of every folder, sorted.
+ *
+ * @return list<string>
+ */
+function guardGapsPanelFolderNames(): array
+{
+    return guardGapsPanelSystem(static function (): array {
+        $names = KnowledgeFolder::query()->pluck('name')->map(static fn (mixed $name): string => (string) $name)->all();
+        sort($names);
+
+        return array_values($names);
+    });
+}
+
+/**
+ * The knowledge tag names of the given article, or of every knowledge tag, sorted.
+ *
+ * @return list<string>
+ */
+function guardGapsPanelTagNames(?KnowledgeArticle $article = null): array
+{
+    return guardGapsPanelSystem(static function () use ($article): array {
+        $tags = $article === null
+            ? Tag::query()->where('type', TagType::Knowledge->value)->get()
+            : KnowledgeArticle::query()->findOrFail($article->getKey())->tagsWithType(TagType::Knowledge->value);
+
+        $names = $tags->map(static fn (Tag $tag): string => (string) $tag->name)->all();
+        sort($names);
+
+        return array_values($names);
+    });
+}
+
+/**
+ * The field errors of the ValidationException the callback throws; empty when it throws none.
+ *
+ * @param  Closure(): mixed  $callback
+ * @return array<string, list<string>>
+ */
+function guardGapsPanelErrors(Closure $callback): array
+{
+    try {
+        $callback();
+    } catch (ValidationException $refused) {
+        return $refused->errors();
+    }
+
+    return [];
 }
 
 beforeEach(function (): void {
@@ -166,4 +227,99 @@ it('refuses a finding in the affected system in the domain even when the call ac
 
     expect($fields)->toBe(['affected_system'])
         ->and(guardGapsPanelCounts())->toBe($before);
+});
+
+it('refuses a secret in the name of a new folder on the list screen', function (): void {
+    $secret = SecretFixtures::awsAccessKey();
+
+    $page = Livewire::test(ListKnowledgeArticles::class)
+        ->callAction('createFolder', ['name' => 'Example '.$secret])
+        ->assertHasActionErrors(['name']);
+
+    expect(guardGapsPanelFolderNames())->toBe([]);
+
+    foreach (SecretFixtures::needles($secret) as $needle) {
+        expect(json_encode($page->errors()->toArray()))->not->toContain($needle);
+    }
+});
+
+it('refuses a secret in a folder name on create under a parent and on rename', function (): void {
+    $parent = KnowledgeFixtures::folder('Example ops');
+    $folder = KnowledgeFixtures::folder('Example servers');
+    $actor = Canary::admin();
+
+    $entropy = SecretFixtures::highEntropyString();
+    $created = guardGapsPanelErrors(static fn (): mixed => app(CreateFolder::class)->handle($actor, $entropy, (string) $parent->getKey()));
+
+    $token = SecretFixtures::githubToken();
+    $renamed = guardGapsPanelErrors(static fn (): mixed => app(RenameFolder::class)->handle($actor, (string) $folder->getKey(), $token));
+
+    expect(array_keys($created))->toBe(['name'])
+        ->and($created['name'][0])->toContain(__('knowledge.guard.rules.high_entropy_string'))
+        ->and(array_keys($renamed))->toBe(['name'])
+        ->and($renamed['name'][0])->toContain(__('knowledge.guard.rules.github_token'))
+        ->and(guardGapsPanelFolderNames())->toBe(['Example ops', 'Example servers']);
+
+    foreach ([...SecretFixtures::needles($entropy), ...SecretFixtures::needles($token)] as $needle) {
+        expect(json_encode([$created, $renamed]))->not->toContain($needle);
+    }
+});
+
+it('refuses a secret in a new tag name on the article create screen and stores nothing', function (): void {
+    $secret = SecretFixtures::awsAccessKey();
+    $before = guardGapsPanelCounts();
+
+    $page = Livewire::test(CreateKnowledgeArticle::class)
+        ->fillForm(['title' => 'Example tagged article', 'body' => 'Example text.', 'tags' => ['Example ops', $secret]])
+        ->call('create')
+        ->assertHasFormErrors(['tags']);
+
+    expect(guardGapsPanelCounts())->toBe($before)
+        ->and(guardGapsPanelTagNames())->toBe([])
+        ->and((string) $page->errors()->first('data.tags'))->toContain(__('knowledge.guard.rules.aws_access_key'));
+
+    foreach (SecretFixtures::needles($secret) as $needle) {
+        expect(json_encode($page->errors()->toArray()))->not->toContain($needle);
+    }
+});
+
+it('still attaches an existing knowledge tag, whatever its name looks like', function (): void {
+    $name = SecretFixtures::passwordAssignment();
+    guardGapsPanelSystem(static fn (): mixed => Tag::findOrCreate($name, TagType::Knowledge->value));
+
+    $result = app(SaveArticle::class)->create(Canary::admin(), ArticleInput::from(
+        'Example article',
+        'Example text.',
+        false,
+        classification: ArticleClassification::from(null, null, null, [mb_strtoupper($name)]),
+    ));
+
+    expect(guardGapsPanelTagNames($result->article))->toBe([$name])
+        ->and(guardGapsPanelTagNames())->toBe([$name]);
+});
+
+it('refuses a classification-only change that adds a secret-shaped tag', function (): void {
+    $body = app(MarkdownNormaliser::class)->normalise('Example text.');
+    $article = KnowledgeFixtures::taggedArticle(['Example ops'], ['body_md' => $body]);
+    $stored = guardGapsPanelSystem(static fn (): KnowledgeArticle => KnowledgeArticle::query()->findOrFail($article->getKey()));
+    $actor = Canary::admin();
+    $secret = SecretFixtures::awsAccessKey();
+    $before = guardGapsPanelCounts();
+
+    $errors = guardGapsPanelErrors(static fn (): mixed => app(SaveArticle::class)->update(
+        $actor,
+        $stored,
+        ArticleInput::from($stored->title, $body, false, classification: ArticleClassification::from(null, null, null, ['Example ops', $secret])),
+        $stored->version_no,
+        $stored->redaction_no,
+    ));
+
+    expect(array_keys($errors))->toBe(['tags'])
+        ->and(guardGapsPanelCounts())->toBe($before)
+        ->and(guardGapsPanelTagNames($article))->toBe(['Example ops'])
+        ->and(guardGapsPanelTagNames())->toBe(['Example ops']);
+
+    foreach (SecretFixtures::needles($secret) as $needle) {
+        expect(json_encode($errors))->not->toContain($needle);
+    }
 });
