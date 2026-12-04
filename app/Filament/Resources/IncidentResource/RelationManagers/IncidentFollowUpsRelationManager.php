@@ -7,6 +7,7 @@ namespace App\Filament\Resources\IncidentResource\RelationManagers;
 use App\Domain\Identity\Models\User;
 use App\Domain\Knowledge\Actions\ChangeIncidentFollowUps;
 use App\Domain\Knowledge\Actions\CreateTaskFromFollowUp;
+use App\Domain\Knowledge\Actions\FollowUpTaskResult;
 use App\Domain\Knowledge\Enums\FollowUpStatus;
 use App\Domain\Knowledge\Models\IncidentFollowUp;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
@@ -51,7 +52,8 @@ use Illuminate\Validation\ValidationException;
  *
  * A follow-up becomes a Kokpit task through a dialog (INC-05; D-12, D-13, D-14): its title, details and due date are the
  * only defaults (planning decision PD-3: nothing of the incident is copied), the dialog warns while the chosen project is
- * visible to the client, and the task column then shows the link, the archived state or the deleted state. Admin only,
+ * visible to the client, and the task column then shows the link, the archived state or the deleted state. The typed
+ * title and description pass the entry secret guard before a task exists (21 WR-03). Admin only,
  * and read-only while the incident is archived (PD-4).
  */
 #[AccessRule(Audience::AdminOnly, reason: 'The follow-ups of an incident are part of its internal post-mortem; a Partner never sees them.')]
@@ -182,6 +184,8 @@ final class IncidentFollowUpsRelationManager extends RelationManager
             ->fillForm(function (Model $record): array {
                 assert($record instanceof IncidentFollowUp);
 
+                $this->clearEntryGuard();
+
                 // Only the follow-up's own texts; nothing of the incident (PD-3).
                 return [
                     'project_id' => $this->incidentProjectId(),
@@ -214,6 +218,7 @@ final class IncidentFollowUpsRelationManager extends RelationManager
                     ->maxLength(IncidentFollowUp::MAX_DETAILS_LENGTH),
                 DatePicker::make('due_date')
                     ->label(__('knowledge.follow_up_task.fields.due_date')),
+                ...$this->entryGuardComponents(),
             ])
             ->action(function (array $data, Action $action, Model $record): void {
                 abort_unless(IncidentResource::canAccess(), 403);
@@ -221,15 +226,30 @@ final class IncidentFollowUpsRelationManager extends RelationManager
                 $actor = auth()->user();
                 assert($actor instanceof User);
 
+                $hub = $this->incident();
+                $title = $data['title'] ?? null;
+                $description = $data['description'] ?? null;
+                $acknowledged = false;
+
                 try {
-                    $result = app(CreateTaskFromFollowUp::class)->handle(
-                        $actor,
-                        $this->incident(),
-                        $record->getKey(),
-                        $data['project_id'] ?? null,
-                        $data['title'] ?? null,
-                        $data['description'] ?? null,
-                        $data['due_date'] ?? null,
+                    $result = $this->runEntryGuarded(
+                        static function (bool $acknowledge) use ($actor, $hub, $record, $data, $title, $description, &$acknowledged): FollowUpTaskResult {
+                            $acknowledged = $acknowledge;
+
+                            return app(CreateTaskFromFollowUp::class)->handle(
+                                $actor,
+                                $hub,
+                                $record->getKey(),
+                                $data['project_id'] ?? null,
+                                $title,
+                                $description,
+                                $data['due_date'] ?? null,
+                                acknowledge: $acknowledge,
+                            );
+                        },
+                        ['title' => is_string($title) ? $title : null, 'description' => is_string($description) ? $description : null],
+                        $action,
+                        (bool) ($data['acknowledge_secret'] ?? false),
                     );
                 } catch (ValidationException $invalid) {
                     $this->refuseEntry($action, $invalid);
@@ -239,6 +259,16 @@ final class IncidentFollowUpsRelationManager extends RelationManager
                     $this->failEntry($action, trans()->string('knowledge.incidents.errors.archived'));
 
                     return;
+                }
+
+                // Refused by the guard: the dialog stays open with the callouts.
+                if (! $result instanceof FollowUpTaskResult) {
+                    return;
+                }
+
+                if ($acknowledged && $result->created) {
+                    // The hub is marked sensitive by an acknowledged finding; the page above re-reads its metadata block.
+                    $this->dispatch('incident-hub-changed');
                 }
 
                 $notification = Notification::make()

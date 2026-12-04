@@ -417,6 +417,9 @@ function phase21KnowledgeCopy(): array
         'knowledge.incident_entries.fields.due_date' => 'Termín',
         'knowledge.incident_entries.fields.status' => 'Stav',
         'knowledge.incident_entries.fields.task' => 'Úkol v Kokpitu',
+        // Quick task 261204-7sg: the field labels of the guard lines of the details and follow-up to task dialogs.
+        'knowledge.incident_entries.fields.affected_system' => 'Dotčený systém',
+        'knowledge.incident_entries.fields.description' => 'Popis úkolu',
         'knowledge.incident_entries.actions.add_cause' => 'Přidat příčinu',
         'knowledge.incident_entries.actions.add_timeline' => 'Přidat záznam',
         'knowledge.incident_entries.actions.add_action' => 'Přidat krok',

@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Domain\Identity\Models\User;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Shared\Auth\PartnerContext;
+use App\Domain\Shared\Models\Activity;
 use App\Domain\Shared\Models\Tag;
 use App\Domain\Shared\Tags\TagType;
 use Tests\Support\ApiFixtures;
@@ -199,3 +200,37 @@ it('refuses update_article that adds an Ambiguous new tag and keeps the article 
         expect($refused->getContent())->not->toContain($needle);
     }
 });
+
+it('refuses update_article with a secret in the affected system and stores neither the version nor the metadata', function (string $secret, string $rule): void {
+    [, $token] = guardGapsMcpToken();
+
+    $created = McpHttp::structured(McpHttp::call($token, 'create_incident', guardGapsMcpIncident()));
+    $id = (string) $created['article_id'];
+    $stored = guardGapsMcpStored($id);
+
+    $refused = McpHttp::call($token, 'update_article', [
+        'article_id' => $id,
+        'base_version' => $created['version'],
+        'base_redaction_no' => $created['redaction_no'],
+        'body' => "Doplněný popis ukázkového výpadku.\n",
+        'affected_system' => 'Example system '.$secret,
+    ]);
+
+    $after = guardGapsMcpStored($id);
+    $acknowledged = guardGapsMcpSystem(static fn (): int => Activity::query()->where('subject_id', $id)->where('event', 'secret_acknowledged')->count());
+
+    expect(McpHttp::isError($refused))->toBeTrue()
+        ->and(McpHttp::errorText($refused))->toContain(__('knowledge.guard.rules.'.$rule))
+        ->and($after->version_no)->toBe($stored->version_no)
+        ->and($after->body_md)->toBe($stored->body_md)
+        ->and($after->affected_system)->toBe('Ukázkový systém')
+        ->and($after->sensitive)->toBeFalse()
+        ->and($acknowledged)->toBe(0);
+
+    foreach (SecretFixtures::needles($secret) as $needle) {
+        expect($refused->getContent())->not->toContain($needle);
+    }
+})->with(fn (): array => [
+    'a Blocking finding' => [SecretFixtures::awsAccessKey(), 'aws_access_key'],
+    'an Ambiguous finding' => [SecretFixtures::passwordAssignment(), 'password_assignment'],
+]);

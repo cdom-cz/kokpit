@@ -516,6 +516,8 @@ return [
             'due_date' => 'Termín',
             'status' => 'Stav',
             'task' => 'Úkol v Kokpitu',
+            'affected_system' => 'Dotčený systém',
+            'description' => 'Popis úkolu',
         ],
 
         'actions' => [
