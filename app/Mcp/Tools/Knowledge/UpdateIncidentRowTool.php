@@ -23,6 +23,10 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  * update_incident_row (Phase 24, MCP-03, D-09, D-14, D-15, PD-24-13, PD-24-15): changes one cause, timeline entry, action
  * or follow-up of a visible incident hub through the row Action of the panel (by way of {@see IncidentRows}).
  *
+ * Live sensitive content named as the hub is answered with the fixed sensitive text and anything else that does not
+ * resolve with not found ({@see ToolErrors::hiddenArticle()}, owner decision of 2026-12-03); a row id that is no row of
+ * the hub stays not found.
+ *
  * A field that is omitted keeps its stored value. The stored row is read through the hub's own relation, so the row of
  * another incident is not found. The task a follow-up was turned into is never touched or returned. No idempotency key
  * is needed: a repeated change leaves the same state. The acknowledgment of the secret guard is a constant false (D-15).
@@ -79,7 +83,7 @@ final class UpdateIncidentRowTool extends KokpitTool
         $hub = IncidentRows::visibleHub($validated['hub_id']);
 
         if (! $hub instanceof KnowledgeArticle) {
-            return ToolErrors::notFound();
+            return ToolErrors::hiddenArticle($validated['hub_id']);
         }
 
         $list = (string) $validated['list'];

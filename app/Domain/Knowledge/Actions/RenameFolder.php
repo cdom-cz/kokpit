@@ -20,7 +20,9 @@ use Illuminate\Validation\ValidationException;
  * Renames a knowledge folder (ORG-01).
  *
  * The actor needs the `update` ability (the Admin only). The ability is checked before the folder is looked up, so a
- * caller without it learns nothing about which ids exist. The name goes through FolderName and must differ from the
+ * caller without it learns nothing about which ids exist. The name goes through FolderName and is then scanned for
+ * secrets by FieldSecretGuard (quick task 261204-7sg, PD-B): any finding is a field error on `name` that names the
+ * rule and the line only, with no way to acknowledge it. The name must differ from the
  * names of the siblings regardless of case, the folder itself left out, so a change of case alone is a rename. The
  * folder row is locked while the name is checked and written; a unique violation (23505) of two racing saves
  * becomes the same name error. An unchanged name returns the folder without a write.
@@ -30,6 +32,8 @@ use Illuminate\Validation\ValidationException;
 final class RenameFolder
 {
     private const string DUPLICATE_NAME = '23505';
+
+    public function __construct(private readonly FieldSecretGuard $fieldGuard) {}
 
     /**
      * @throws AuthorizationException
@@ -41,6 +45,7 @@ final class RenameFolder
         Gate::forUser($actor)->authorize('update', new KnowledgeFolder);
 
         $name = FolderName::from($name);
+        $this->fieldGuard->assertClean('name', [$name]);
 
         if (! Str::isUuid($folderId)) {
             throw (new ModelNotFoundException)->setModel(KnowledgeFolder::class, [$folderId]);

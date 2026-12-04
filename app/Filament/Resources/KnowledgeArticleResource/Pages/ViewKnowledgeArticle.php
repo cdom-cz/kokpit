@@ -10,15 +10,24 @@ use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Support\Components\Attributes\Unexposed;
+use Livewire\Attributes\Locked;
 
 /**
  * The own screen of one article: the title as heading, the meta line and the body rendered by the one renderer.
  * The edit button comes first in the header, then the share switch, the AI copy action, the archive and restore buttons; an archived article has no edit button.
  * The screen carries the AI copy action, so every non-Admin is refused with 404 on every request (D-18, owner resolution of 2026-11-29); the incident, sub-page and retrospective screens inherit that.
+ * On sensitive content that action first shows a warning; its confirm button opens a second modal, the preview, which the page resolves by copyMarkdownForAiConfirmedAction() (D-17 as amended 2026-12-03).
  */
 class ViewKnowledgeArticle extends ViewRecord
 {
     protected static string $resource = KnowledgeArticleResource::class;
+
+    /**
+     * The export text of sensitive content on its way from the confirm step to the preview. Only the confirm step sets
+     * it, the preview fill consumes it in the same request, and the client can never write it.
+     */
+    #[Locked]
+    public ?string $sensitiveExportMarkdown = null;
 
     /**
      * Every non-Admin is refused with 404 before the record is looked up, for every id: this page carries the AI copy
@@ -52,6 +61,15 @@ class ViewKnowledgeArticle extends ViewRecord
         assert($record instanceof KnowledgeArticle);
 
         return $record->title;
+    }
+
+    /**
+     * The preview of sensitive content after the confirmed warning. Filament resolves the action through this method on
+     * all four view screens; it is not a header action.
+     */
+    public function copyMarkdownForAiConfirmedAction(): Action
+    {
+        return static::getResource()::copyMarkdownForAiConfirmedAction();
     }
 
     /**

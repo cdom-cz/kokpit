@@ -2,45 +2,42 @@
 gsd_state_version: "1.0"
 milestone: v1.1
 milestone_name: Knowledge Center
-current_phase: 24
-current_phase_name: Knowledge Center MCP Server
-status: executing
-stopped_at: Phase 24 context gathered
-last_updated: "2026-12-02T21:05:54.129Z"
-last_activity: 2026-12-02
-last_activity_desc: Phase 24 execution resumed (wave continue)
-state_head: 59599fee8e622c22b5e88f07e9d85886c229412e
+status: Awaiting next milestone
+stopped_at: Milestone v1.1 archived
+last_updated: "2026-12-04T08:10:12.900Z"
+last_activity: 2026-12-04
+last_activity_desc: Milestone v1.1 completed and archived
+state_head: c7e7e22e8b7175c942c6c937f1adcea4820c0095
 progress:
   total_phases: 7
-  completed_phases: 5
+  completed_phases: 7
   total_plans: 88
-  completed_plans: 83
-  percent: 71
+  completed_plans: 88
+  percent: 100
+current_phase: 24
 ---
 
 # Project State
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-11-25)
+See: .planning/PROJECT.md (updated 2026-12-04)
 
 **Core value:** Tracked time turns into an issued, payable invoice in one pass, with no unbilled time or unpaid invoice ever slipping through unnoticed.
-**Current focus:** Phase 24 — Knowledge Center MCP Server
+**Current focus:** Planning the next milestone
 
 ## Current Position
 
-Phase: 24 (Knowledge Center MCP Server) — EXECUTING
-Plan: 1 of 10
-Status: Executing Phase 24
-Last activity: 2026-12-02 - Completed quick task 261202-ueo: Switch MCP sign-in to OAuth
-
-Progress: [███████░░░] 71%
+Phase: Milestone v1.1 complete
+Plan: —
+Status: Awaiting next milestone
+Last activity: 2026-12-04 — Milestone v1.1 completed and archived
 
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 318
+- Total plans completed: 343
 - Average duration: - min
 - Total execution time: 0.0 hours
 
@@ -68,6 +65,8 @@ Progress: [███████░░░] 71%
 | 20 | 12 | - | - |
 | 21 | 16 | - | - |
 | 22 | 6 | - | - |
+| 23 | 10 | - | - |
+| 24 | 15 | - | - |
 
 **Recent Trend:**
 - Last 5 plans: -
@@ -944,23 +943,6 @@ Housekeeping: `.planning/codebase/` was committed before hygiene tooling and is 
 
 | # | Description | Date | Commit | Directory |
 |---|-------------|------|--------|-----------|
-| 261030-s2z | Check openspout/openspout and chillerlan/php-qrcode updates: no-op, new majors blocked by Filament 5.11.0 | 2026-10-30 | 6778e5e | [261030-s2z-check-and-if-appropriate-update-php-libr](./quick/261030-s2z-check-and-if-appropriate-update-php-libr/) |
-| 261030-u20 | Supplier company name as From name of invoice, document and payment e-mails | 2026-10-30 | 95cc781 | [261030-u20-use-the-supplier-company-name-from-setti](./quick/261030-u20-use-the-supplier-company-name-from-setti/) |
-| 3 | Allow raised Livewire max_nesting_depth in UploadConfigTest config guard | 2026-10-30 | e1b6c76 | — |
-| 4 | Handle nullable Filament::getPanel() return type (PHPStan level 8 CI fix) | 2026-11-04 | 9e3a9ad | — |
-| 5 | Adapt DatabaseNotifications bell tests to Filament lazy isOpen rendering | 2026-11-04 | 038dc46 | — |
-| 261104-weo | Make the System page Failed jobs indicator count failures from Horizon on a Redis queue, else from failed_jobs | 2026-11-04 | 17e8c85 | [261104-weo-make-the-system-page-failed-jobs-indicat](./quick/261104-weo-make-the-system-page-failed-jobs-indicat/) |
-| 261111-s6e | Contacts: birth date, dashboard birthdays card with modal, API for today's birthdays | 2026-11-11 | 5975e23 | [261111-s6e-contacts-birth-date-dashboard-birthdays-](./quick/261111-s6e-contacts-birth-date-dashboard-birthdays-/) |
-| 6 | Fix contact birth year rejected as integral float; birthday fieldset spans full width | 2026-11-12 | 57d9325 | — |
-| 261202-7zq | Show only unfinished projects in the default filter of the admin projects list | 2026-12-02 | e82c017d | [261202-7zq-show-only-unfinished-projects-in-the-def](./quick/261202-7zq-show-only-unfinished-projects-in-the-def/) |
-| 261202-7yg | Link task detail to its project and show project/task codes in breadcrumbs | 2026-12-02 | f4d3ac80 | [261202-7yg-from-the-task-detail-link-through-to-the](./quick/261202-7yg-from-the-task-detail-link-through-to-the/) |
-| 261202-new | MCP review WR-01/WR-03: nullable update_task schema fields, link targets and list numbers in task description reads | 2026-12-02 | 620bd998 | [261202-new-fix-mcp-review-warnings-nullable-task-up](./quick/261202-new-fix-mcp-review-warnings-nullable-task-up/) |
-| 12 | MCP review WR-02: get_task marks a non-empty task description as untrusted data (description_notice) | 2026-12-02 | ab105652 | — |
-| 13 | Correct the stale PartnerMatrix reason for the get_task MCP tool | 2026-12-02 | 121e46e3 | — |
-| 261202-sgz | Add MCP connection setup guide modal on the API Tokens page | 2026-12-02 | 32d493af | [261202-sgz-add-mcp-connection-setup-guide-modal-on-](./quick/261202-sgz-add-mcp-connection-setup-guide-modal-on-/) |
-| 15 | Show the one-time API token in a monospace font | 2026-12-02 | 1f56043c | — |
-| 16 | Show article and task markdown export fields in a monospace font | 2026-12-02 | 59599fee | — |
-| 261202-ueo | Switch MCP sign-in from bearer token to OAuth (Laravel Passport) and update the MCP connection guide | 2026-12-02 | e2bcdcdb | [261202-ueo-switch-mcp-authentication-from-bearer-to](./quick/261202-ueo-switch-mcp-authentication-from-bearer-to/) |
 
 ### Roadmap Evolution
 
@@ -983,6 +965,11 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 | Category | Item | Status | Deferred At | Milestone |
 |----------|------|--------|-------------|-----------|
+| debug_sessions | image-upload-failed | diagnosed | 2026-12-04 | v1.1 |
+| debug_sessions | knowledge-copy-in-modal | resolved-diagnosed | 2026-12-04 | v1.1 |
+| debug_sessions | knowledge-folders-panel-alignment | diagnosed | 2026-12-04 | v1.1 |
+| debug_sessions | knowledge-history-collapsed | diagnosed | 2026-12-04 | v1.1 |
+| debug_sessions | knowledge-nav-group-order | diagnosed | 2026-12-04 | v1.1 |
 | quick_tasks | 261012-sig-port-the-signal-planner-as-its-own-menu-section | complete-pending-ci | 2026-10-30 | v1 |
 | quick_tasks | 261012-tsk-task-list-priority-due-order-hide-done | unknown | 2026-10-30 | v1 |
 | quick_tasks | 261018-mic-add-an-external-identifier-column-to-tra | complete | 2026-10-30 | v1 |
@@ -1002,11 +989,11 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-02T04:16:56.440Z
-Stopped at: Phase 24 context gathered
-Resume file: .planning/phases/24-knowledge-center-mcp-server/24-CONTEXT.md
+Last session: 2026-12-03T13:45:00.000Z
+Stopped at: Milestone v1.1 archived
+Resume file: None
 
 ## Operator Next Steps
 
-- Review and approve the v1.1 roadmap (ROADMAP.md, phases 18-23)
-- Then start Phase 18 with /gsd-discuss-phase 18 (research flag: renderer and sanitiser configuration)
+
+- Start the next milestone with /gsd-new-milestone

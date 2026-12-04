@@ -198,7 +198,7 @@ it('stores a sensitive article when mark_sensitive is true and then hides it fro
     expect($structured['sensitive'])->toBeTrue()
         ->and(createArticleToolStored($id)->sensitive)->toBeTrue()
         ->and(McpHttp::isError($read))->toBeTrue()
-        ->and(McpHttp::errorText($read))->toBe(__('api.errors.not_found'));
+        ->and(McpHttp::errorText($read))->toBe(__('mcp.errors.sensitive', ['action' => __('knowledge.export.action')]));
 });
 
 it('never sets the share flag and never returns it, whatever the arguments say', function (): void {

@@ -8,6 +8,7 @@ use App\Domain\Knowledge\Exceptions\ArticleWriteFailed;
 use App\Domain\Knowledge\Exceptions\IncidentEntryGuardRefused;
 use App\Domain\Knowledge\Exceptions\InvalidRetrospectiveSection;
 use App\Domain\Knowledge\Exceptions\SecretGuardRefused;
+use App\Domain\Knowledge\Exceptions\SensitiveArticleNotExportable;
 use App\Domain\Knowledge\Exceptions\StaleArticle;
 use App\Domain\Knowledge\Guard\SecretFinding;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -20,14 +21,21 @@ use Throwable;
  * The one mapper of an exception to the Czech error of an MCP tool (Phase 24, D-20, D-14, PD-24-6).
  *
  * The message of an exception never reaches the response: it may name a value, a table or a hidden record. A missing,
- * malformed, archived, sensitive or otherwise hidden reference gets the one not-found text, so the answer is no oracle
- * for what exists. A field error is the Czech text of the Action or of lang/cs/validation.php. Anything else is
- * reported to the log and answered with a general failure text.
+ * malformed, archived or otherwise hidden reference gets the one not-found text, so the answer is no oracle for what
+ * exists. Sensitive content named by id gets the one fixed sensitive text, which tells the user how to bring it into the
+ * conversation from the panel. It is the single deliberate exception to "no oracle", by owner decision of 2026-12-03,
+ * and it names no field or value. A field error is the Czech text of the Action or of lang/cs/validation.php. Anything
+ * else is reported to the log and answered with a general failure text.
  */
 final class ToolErrors
 {
     public static function from(Throwable $e): Response
     {
+        // Before the not-found branch: the exporter's refusal is an AuthorizationException too.
+        if ($e instanceof SensitiveArticleNotExportable || $e instanceof SensitiveContentRefused) {
+            return self::sensitive();
+        }
+
         if ($e instanceof ModelNotFoundException || $e instanceof AuthorizationException) {
             return self::notFound();
         }
@@ -67,11 +75,30 @@ final class ToolErrors
     }
 
     /**
-     * The answer for a reference that is unknown, malformed, archived, sensitive or hidden (one text for all of them).
+     * The answer for a reference that is unknown, malformed, archived or otherwise hidden (one text for all of them).
+     * Sensitive content named by id is answered by {@see self::sensitive()} instead.
      */
     public static function notFound(): Response
     {
         return Response::error(__('api.errors.not_found'));
+    }
+
+    /**
+     * The one fixed answer for sensitive content named by id: this client has no access, and the Admin can paste it into
+     * the conversation after the confirmed copy in the panel. It quotes the label of that panel action and no field.
+     */
+    public static function sensitive(): Response
+    {
+        return Response::error(__('mcp.errors.sensitive', ['action' => __('knowledge.export.action')]));
+    }
+
+    /**
+     * The answer for an article or hub id that did not resolve: the sensitive text when it names live sensitive content,
+     * not found otherwise.
+     */
+    public static function hiddenArticle(mixed $id): Response
+    {
+        return app(ArticleReader::class)->sensitive($id) ? self::sensitive() : self::notFound();
     }
 
     /**

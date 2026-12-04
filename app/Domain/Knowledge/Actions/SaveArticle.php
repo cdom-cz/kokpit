@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Domain\Knowledge\Actions;
 
+use App\Domain\Audit\ActivitySource;
+use App\Domain\Audit\ActivitySourceLabel;
 use App\Domain\Clients\Models\Client;
 use App\Domain\Identity\Models\User;
 use App\Domain\Knowledge\Exceptions\ArticleWriteFailed;
@@ -15,6 +17,7 @@ use App\Domain\Knowledge\Guard\Severity;
 use App\Domain\Knowledge\Models\KnowledgeArticle;
 use App\Domain\Knowledge\Models\KnowledgeArticleVersion;
 use App\Domain\Knowledge\Models\KnowledgeFolder;
+use App\Domain\Knowledge\Notifications\KnowledgeNotifier;
 use App\Domain\Knowledge\Support\MarkdownNormaliser;
 use App\Domain\Projects\Models\Project;
 use App\Domain\Shared\Models\Tag;
@@ -52,7 +55,11 @@ use PDOException;
  * The classification (ORG-03, ORG-04, D-04, D-06): when the input carries one, the folder, client, project and
  * knowledge tags are written inside the same transaction, after the stale checks and the guard decision, so a refused
  * save changes none of them. A change of the classification alone writes no version and leaves the edit time as it
- * was (ClassificationChanged). A null classification keeps the stored one. Only knowledge tags are touched.
+ * was (ClassificationChanged). A null classification keeps the stored one. Only knowledge tags are touched. A tag name
+ * that would create a new knowledge tag is scanned for secrets by FieldSecretGuard before anything is written or a
+ * number is allocated: any finding is a field error on `tags` that no acknowledgment passes. A tag that already exists
+ * (matched as it is attached, ignoring case) is not scanned, so an article that carries it stays savable (quick task
+ * 261204-7sg, PD-B).
  *
  * A restore (D-11, VER-03) goes through `update()` with `$restoredFromVersionNo`: the new version row records the
  * version it copied, and one `version_restored` activity row holds the two version numbers only. Restoring the text
@@ -64,12 +71,22 @@ use PDOException;
  * the rule keys and the new version number only (D-03, D-04). The acknowledgment is a per-call argument and is never
  * stored. A save without a content change is not scanned (nothing new was typed).
  *
+ * The kind's own free texts of a create (the affected system of an incident, ArticleKindColumns::guardedTexts()) are
+ * scanned by FieldSecretGuard before the body. Any finding there, Ambiguous included, is a field error that no
+ * acknowledgment passes: the acknowledgment of a call is for the body alone. The title stays unscanned (D-02).
+ *
  * Phase 20 appends one step to that order, only in a save that writes a version (a new article, a content change, a
  * restore): after the guard decision the image rows the body references are locked, and a reference to an image of
  * another article, or to a pending image of another user, refuses the save with a field error on `body`; after the
  * version row the Admin's pending images are bound to the article and every referenced image is indexed for that
  * version (D-02, D-04, D-16). A reference to an unknown or deleted image is skipped, so a restore never fails on it
  * (D-18). The no-op, classification-only and sensitivity-only branches write no version and run no image step.
+ *
+ * Writes over MCP (review WR-03): the model hook also ends the sharing when the title or the body changes while an MCP
+ * request runs. Every withdrawal such a write causes, for that reason, for the sensitive flag or for a changed client,
+ * sends the Admin a persistent notification inside the same transaction, because there is no screen to say it on. The
+ * result is the same as for any other caller, so an MCP tool must not pass the withdrawal on to the client (the share
+ * flag stays invisible to MCP). A write on the panel sends nothing here; the screens report the result.
  *
  * What is logged: the model writes metadata-only activity through the allowlist of KnowledgeArticle. This class calls
  * no logger and puts neither the title nor the body into any message, context or exception property. The title is
@@ -85,6 +102,9 @@ final class SaveArticle
         private readonly MarkdownNormaliser $normaliser,
         private readonly SecretScanner $scanner,
         private readonly BindArticleImages $images,
+        private readonly ActivitySource $source,
+        private readonly KnowledgeNotifier $notifier,
+        private readonly FieldSecretGuard $fieldGuard,
     ) {}
 
     /**
@@ -102,14 +122,16 @@ final class SaveArticle
      * Creates an article of any kind as version 1 together with its version row (Phase 21). The kind and its own
      * columns come from {@see ArticleKindColumns}, built from typed objects only. The order is the one of the
      * general article and is never changed: authorise, the classification rule of the kind, the classification
-     * targets, normalise, the secret guard, the image lock, then the kind columns (an incident number is allocated
-     * here, after every refusable step and before the insert, so a refused save consumes no number), the insert, the
-     * tags, the version row, the image bind and the acknowledgment.
+     * targets, the secret scan of the kind's own texts (no acknowledgment passes it), normalise, the secret guard of
+     * the body, the image lock, then the kind columns (an incident number is allocated here, after every refusable
+     * step and before the insert, so a refused save consumes no number), the insert, the tags, the version row, the
+     * image bind and the acknowledgment.
      *
      * @throws AuthorizationException
      * @throws SecretGuardRefused
-     * @throws ValidationException a folder, client or project of the classification that does not exist, or a folder
-     *                             given to an incident
+     * @throws ValidationException a folder, client or project of the classification that does not exist, a folder
+     *                             given to an incident, or a secret finding in one of the kind's own texts or in a new
+     *                             tag name
      * @throws ArticleWriteFailed
      */
     public function createOfKind(User $actor, ArticleKindColumns $kind, ArticleInput $input, bool $acknowledge = false): SaveResult
@@ -123,6 +145,12 @@ final class SaveArticle
 
             if ($classification !== null) {
                 $this->assertClassificationTargets($classification);
+                $this->assertNewTagNames($classification);
+            }
+
+            // Never with the acknowledgment of this call: that one is for the body the Admin was shown (PD-A).
+            foreach ($kind->guardedTexts() as $field => $text) {
+                $this->fieldGuard->assertClean($field, [$text]);
             }
 
             $body = $this->normaliser->normalise($input->body);
@@ -163,7 +191,8 @@ final class SaveArticle
      * @throws ModelNotFoundException an archived or unknown article
      * @throws StaleArticle the stored version or redaction number differs from the expected one
      * @throws SecretGuardRefused
-     * @throws ValidationException a folder, client or project of the classification that does not exist
+     * @throws ValidationException a folder, client or project of the classification that does not exist, or a secret
+     *                             finding in a new tag name
      * @throws ArticleWriteFailed
      */
     public function update(
@@ -177,7 +206,7 @@ final class SaveArticle
     ): SaveResult {
         Gate::forUser($actor)->authorize('update', $article);
 
-        $result = $this->inTransaction(function () use ($actor, $article, $input, $expectedVersion, $expectedRedactionNo, $acknowledge, $restoredFromVersionNo): SaveResult {
+        $write = function () use ($actor, $article, $input, $expectedVersion, $expectedRedactionNo, $acknowledge, $restoredFromVersionNo): SaveResult {
             // The scoped query: an archived article is a ModelNotFoundException.
             $locked = KnowledgeArticle::query()->whereKey($article->getKey())->lockForUpdate()->firstOrFail();
 
@@ -185,6 +214,7 @@ final class SaveArticle
 
             // D-04: the model hook withdraws the sharing in the write below; this only remembers it was shared.
             $wasShared = $locked->client_visible;
+            $sharedClientId = $locked->client_id;
 
             if ($locked->version_no !== $expectedVersion) {
                 throw new StaleArticle($locked->version_no);
@@ -202,6 +232,7 @@ final class SaveArticle
 
             if ($classification !== null) {
                 $this->assertClassificationTargets($classification);
+                $this->assertNewTagNames($classification);
             }
 
             $body = $this->normaliser->normalise($input->body);
@@ -219,16 +250,16 @@ final class SaveArticle
                     $locked->forceFill($columns)->save();
                     $this->syncKnowledgeTags($locked, $classification->tags);
 
-                    return new SaveResult(SaveOutcome::ClassificationChanged, $locked, false, $this->withdrawalOf($wasShared, $locked));
+                    return new SaveResult(SaveOutcome::ClassificationChanged, $locked, false, $this->withdrawalOf($wasShared, $sharedClientId, $locked));
                 }
 
                 if ($sensitive === $locked->sensitive) {
-                    return new SaveResult(SaveOutcome::Unchanged, $locked, false, $this->withdrawalOf($wasShared, $locked));
+                    return new SaveResult(SaveOutcome::Unchanged, $locked, false, $this->withdrawalOf($wasShared, $sharedClientId, $locked));
                 }
 
                 $locked->forceFill(['sensitive' => $sensitive])->save();
 
-                return new SaveResult(SaveOutcome::SensitivityChanged, $locked, false, $this->withdrawalOf($wasShared, $locked));
+                return new SaveResult(SaveOutcome::SensitivityChanged, $locked, false, $this->withdrawalOf($wasShared, $sharedClientId, $locked));
             }
 
             $rules = $this->acknowledgedRules($body, $acknowledge);
@@ -252,7 +283,14 @@ final class SaveArticle
             $this->writeAcknowledgment($locked, $actor, $rules);
             $this->writeRestoreMarker($locked, $actor, $restoredFromVersionNo);
 
-            return new SaveResult(SaveOutcome::Updated, $locked, $rules !== [], $this->withdrawalOf($wasShared, $locked));
+            return new SaveResult(SaveOutcome::Updated, $locked, $rules !== [], $this->withdrawalOf($wasShared, $sharedClientId, $locked));
+        };
+
+        $result = $this->inTransaction(function () use ($write): SaveResult {
+            $result = $write();
+            $this->notifyWithdrawalOverMcp($result);
+
+            return $result;
         });
 
         // The caller's instance shows the stored value, whatever it showed before.
@@ -262,17 +300,34 @@ final class SaveArticle
     }
 
     /**
-     * The sharing withdrawal a save caused (D-04), for the screens to report: null unless the row was shared before the
-     * save and is no longer shared on the locked row after it. The sensitive reason comes before the client reason,
-     * the order of the UI-SPEC table, so a save that does both reports one line. The model hook does the withdrawal.
+     * The sharing withdrawal a save caused (D-04), for the screens and the MCP notification to report: null unless the
+     * row was shared before the save and is no longer shared on the locked row after it. The sensitive reason comes
+     * before the client reason, the order of the UI-SPEC table, so a save that does both reports one line. A withdrawal
+     * with neither is the content change over MCP. The model hook does the withdrawal.
      */
-    private function withdrawalOf(bool $wasShared, KnowledgeArticle $locked): ?SharingWithdrawal
+    private function withdrawalOf(bool $wasShared, ?string $sharedClientId, KnowledgeArticle $locked): ?SharingWithdrawal
     {
         if (! $wasShared || $locked->client_visible) {
             return null;
         }
 
-        return $locked->sensitive ? SharingWithdrawal::Sensitive : SharingWithdrawal::ClientChanged;
+        if ($locked->sensitive) {
+            return SharingWithdrawal::Sensitive;
+        }
+
+        return $locked->client_id === $sharedClientId ? SharingWithdrawal::ContentChangedOverMcp : SharingWithdrawal::ClientChanged;
+    }
+
+    /**
+     * The Admin's notification of a withdrawal that an MCP write caused; nothing for a write of any other source.
+     */
+    private function notifyWithdrawalOverMcp(SaveResult $result): void
+    {
+        if ($result->withdrawn === null || $this->source->current() !== ActivitySourceLabel::Mcp) {
+            return;
+        }
+
+        $this->notifier->sharingWithdrawn($result->article, $result->withdrawn);
     }
 
     /**
@@ -349,15 +404,51 @@ final class SaveArticle
      */
     private function syncKnowledgeTags(KnowledgeArticle $article, array $names): void
     {
+        $spelling = $this->knowledgeTagSpelling();
+
+        $mapped = array_map(static fn (string $name): string => $spelling[mb_strtolower($name)] ?? $name, $names);
+
+        $article->syncTagsWithType($mapped, TagType::Knowledge->value);
+    }
+
+    /**
+     * The secret scan of the names that would create a new knowledge tag (PD-B). "Existing" is what
+     * {@see self::syncKnowledgeTags()} attaches by, so an existing tag is never scanned.
+     *
+     * @throws ValidationException a field error on `tags`
+     */
+    private function assertNewTagNames(ArticleClassification $classification): void
+    {
+        if ($classification->tags === []) {
+            return;
+        }
+
+        $spelling = $this->knowledgeTagSpelling();
+
+        $new = array_values(array_filter(
+            $classification->tags,
+            static fn (string $name): bool => ! isset($spelling[mb_strtolower($name)]),
+        ));
+
+        if ($new !== []) {
+            $this->fieldGuard->assertClean('tags', $new);
+        }
+    }
+
+    /**
+     * The stored spelling of every knowledge tag, keyed by its lowercase name; the first one wins.
+     *
+     * @return array<string, string>
+     */
+    private function knowledgeTagSpelling(): array
+    {
         $spelling = [];
 
         foreach (Tag::getWithType(TagType::Knowledge->value)->pluck('name') as $name) {
             $spelling[mb_strtolower((string) $name)] ??= (string) $name;
         }
 
-        $mapped = array_map(static fn (string $name): string => $spelling[mb_strtolower($name)] ?? $name, $names);
-
-        $article->syncTagsWithType($mapped, TagType::Knowledge->value);
+        return $spelling;
     }
 
     /**

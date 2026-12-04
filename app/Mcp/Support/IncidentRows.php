@@ -37,7 +37,7 @@ use InvalidArgumentException;
  *
  * The stored row of an update or a removal is always read through the hub's own relation, so a row of another hub is not
  * found. A change keeps the fields it omits: an update reads and merges them under the hub row lock (WR-03), and a hub
- * hidden since its resolution is not found. A read never returns the task a follow-up was turned into (D-22).
+ * hidden since its resolution is refused: as sensitive content when it turned sensitive, as not found otherwise. A read never returns the task a follow-up was turned into (D-22).
  */
 final class IncidentRows
 {
@@ -147,11 +147,13 @@ final class IncidentRows
      * The stored row is read and the omitted fields are merged inside one transaction that holds the hub row lock the row
      * Actions take (hub first, then the row, the order of every panel change), so two parallel changes of different
      * fields of one row both survive (WR-03). The hub is locked through {@see ArticleReader::base()}: a hub that turned
-     * sensitive or archived after the tool resolved it is not found and nothing is written or returned (D-14).
+     * sensitive or archived after the tool resolved it is refused and nothing is written or returned (D-14 as amended
+     * 2026-12-03).
      *
      * @param  array<string, mixed>  $given  the validated fields that were sent
      *
-     * @throws ModelNotFoundException a hub that is no longer visible, a row id that is no row of this hub, or no UUID
+     * @throws SensitiveContentRefused a hub that turned sensitive
+     * @throws ModelNotFoundException a hub that was archived, a row id that is no row of this hub, or no UUID
      */
     public function update(User $actor, KnowledgeArticle $hub, string $list, string $rowId, array $given): Model
     {
@@ -163,7 +165,7 @@ final class IncidentRows
                 ->first();
 
             if (! $locked instanceof KnowledgeArticle) {
-                throw new ModelNotFoundException;
+                throw (new ArticleReader)->sensitive($hub->getKey()) ? new SensitiveContentRefused : new ModelNotFoundException;
             }
 
             $stored = $this->stored($locked, $list, $rowId);
@@ -276,7 +278,8 @@ final class IncidentRows
 
     /**
      * The incident hub the MCP server may see, or null for an unknown, malformed, archived or sensitive hub, for the id
-     * of an article that is no incident hub, and for a sub-page (D-14, PD-24-6, PD-24-15).
+     * of an article that is no incident hub, and for a sub-page (D-14, PD-24-6, PD-24-15). The tool picks the text of
+     * the refusal with {@see ToolErrors::hiddenArticle()}.
      */
     public static function visibleHub(mixed $id): ?KnowledgeArticle
     {

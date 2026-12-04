@@ -18,6 +18,12 @@ use Illuminate\Support\Str;
  * live and not sensitive, even when the sub-page itself is not sensitive. So neither a sensitive hub's id nor its
  * incident reference ever leaves the server through one of its sub-pages.
  *
+ * A refused id is classified by {@see self::sensitive()} (owner decision of 2026-12-03): live sensitive content, which
+ * is a live article that is sensitive itself or a sub-page under a live sensitive hub, is answered with the fixed
+ * sensitive text; everything else with not found. This differs deliberately from the panel predicate
+ * (ArticleMarkdownExport::isSensitiveContent()): this server treats an archived hub as the archive case, so every
+ * sub-page of it is not found, while the panel, which exports archived content, treats such a sub-page as sensitive.
+ *
  * Every tool resolves its article through this class and never queries the table itself. The canonical export reads
  * archived rows too (it is the Phase 23 export), so a tool checks {@see self::visible()} before and after calling it.
  */
@@ -52,5 +58,38 @@ final class ArticleReader
         }
 
         return self::base()->whereKey(strtolower($id))->first();
+    }
+
+    /**
+     * Whether the id names live sensitive content: a live article that is sensitive itself, or a sub-page of a live
+     * sensitive hub. An archived article, a sub-page of an archived hub (sensitive or not), an unknown id and a value
+     * that is not a UUID are not; a malformed value never reaches the database. The answer only picks the refusal text
+     * and never makes anything visible.
+     */
+    public function sensitive(mixed $id): bool
+    {
+        if (! is_string($id) || ! Str::isUuid($id)) {
+            return false;
+        }
+
+        // The soft delete scope stays on, for the article and, inside the existence queries, for its hub.
+        return KnowledgeArticle::query()
+            ->whereKey(strtolower($id))
+            ->where(static function (Builder $query): void {
+                $query
+                    ->where(static function (Builder $article): void {
+                        $article->where('knowledge_articles.kind', '!=', ArticleKind::IncidentPage->value)
+                            ->where('knowledge_articles.sensitive', true);
+                    })
+                    ->orWhere(static function (Builder $page): void {
+                        $page->where('knowledge_articles.kind', ArticleKind::IncidentPage->value)
+                            ->whereHas('parent')
+                            ->where(static function (Builder $either): void {
+                                $either->where('knowledge_articles.sensitive', true)
+                                    ->orWhereHas('parent', static fn (Builder $hub): Builder => $hub->where($hub->qualifyColumn('sensitive'), true));
+                            });
+                    });
+            })
+            ->exists();
     }
 }

@@ -22,15 +22,21 @@ final class IncidentEntryGuardRefused extends RuntimeException
     public function __construct(
         public readonly array $findings,
         public readonly string $textHash,
+        private readonly bool $allowsAcknowledgment = true,
     ) {
         parent::__construct('The secret guard refused the incident entry.');
     }
 
     /**
-     * Whether an acknowledgment can pass the save: at least one finding and no Blocking one (D-01).
+     * Whether an acknowledgment can pass the save: the write allows one at all, there is at least one finding and no
+     * Blocking one (D-01).
      */
     public function isAcknowledgeable(): bool
     {
+        if (! $this->allowsAcknowledgment) {
+            return false;
+        }
+
         $any = false;
 
         foreach ($this->findings as $list) {

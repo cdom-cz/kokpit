@@ -16,7 +16,7 @@ return [
         'title' => 'Název',
         'body' => 'Text článku',
         'sensitive' => 'Citlivý článek',
-        'sensitive_helper' => 'Citlivý článek nepůjde sdílet s klientem ani exportovat. Označte ho, pokud text obsahuje přístupové údaje.',
+        'sensitive_helper' => 'Citlivý článek nepůjde sdílet s klientem a do AI nástroje ho zkopírujete jen po potvrzení upozornění. Označte ho, pokud text obsahuje přístupové údaje.',
     ],
 
     'tabs' => [
@@ -195,6 +195,7 @@ return [
         'ambiguous_body' => 'Zkontrolujte uvedené řádky. Pokud je to v pořádku, uložte i přesto. Článek se pak označí jako citlivý.',
         'finding' => ':rule — řádek :line',
         'finding_without_line' => ':rule',
+        'field_refused' => 'Text obsahuje možný tajný údaj (:findings). Odstraňte ho a uložte znovu.',
 
         // One label per case of App\Domain\Knowledge\Guard\SecretRule, keyed by its value.
         'rules' => [
@@ -515,6 +516,8 @@ return [
             'due_date' => 'Termín',
             'status' => 'Stav',
             'task' => 'Úkol v Kokpitu',
+            'affected_system' => 'Dotčený systém',
+            'description' => 'Popis úkolu',
         ],
 
         'actions' => [
@@ -564,6 +567,7 @@ return [
             'blocking_heading' => 'Text obsahuje tajný údaj a nejde uložit',
             'ambiguous_heading' => 'Text může obsahovat tajný údaj',
             'ambiguous_body' => 'Zkontrolujte nálezy. Pokud text uložíte i tak, incident se označí jako citlivý.',
+            'ambiguous_refused_body' => 'Úkol v projektu, který vidí klient, nejde s tímto nálezem vytvořit. Upravte text, nebo zvolte jiný projekt.',
             'finding' => ':field: :rule — řádek :line',
             'acknowledge' => 'Uložit i tak a označit incident jako citlivý',
         ],
@@ -784,12 +788,27 @@ return [
         'withdrawn_title' => 'Sdílení článku bylo ukončeno',
         'withdrawn_sensitive' => 'Článek je označený jako citlivý, citlivý článek nejde sdílet s klientem.',
         'withdrawn_client' => 'Článek už není propojený s tímto klientem. Sdílení se nepřenáší na jiného klienta.',
+        // A write over MCP has no screen: the Admin gets a bell notification with one of the three reason lines.
+        'withdrawn_mcp_title' => 'Zápis přes MCP ukončil sdílení článku',
+        'withdrawn_mcp_content' => 'Název nebo text článku se změnil přes MCP. Zkontrolujte ho a pak ho případně sdílejte znovu.',
+        'withdrawn_open' => 'Otevřít článek',
         'archive_description' => 'Archivovaný článek zmizí ze seznamu, ale zůstane uložený i s historií. Půjde ho obnovit. Klient ho po archivaci přestane vidět.',
         'restore_heading' => 'Obnovit článek?',
         'restore_description' => 'Článek byl sdílený s klientem. Po obnovení ho Partner klienta hned zase uvidí. Sdílení pak můžete ukončit na obrazovce článku.',
+        // Sharing is allowed while the client or the project hides the article: the screens say why it is not seen yet.
+        'hidden_reason' => [
+            'client_archived' => 'klient je archivovaný',
+            'project_archived' => 'propojený projekt je archivovaný',
+            'project_hidden' => 'propojený projekt není viditelný pro klienta',
+        ],
+        'share_description_hidden' => 'Sdílení se zapne, ale Partner klienta :client článek zatím neuvidí: :reason. Jakmile tato překážka pomine, uvidí ho bez dalšího schvalování.',
+        'badge_hidden' => 'Sdíleno s klientem, zatím ho nevidí: :reason',
+        'restore_description_hidden' => 'Článek byl sdílený s klientem. Ani po obnovení ho Partner klienta zatím neuvidí: :reason. Sdílení můžete ukončit na obrazovce článku.',
+        'version_restore_hidden' => 'Článek je sdílený s klientem, ale Partner ho zatím nevidí: :reason.',
     ],
 
-    // AI-01, AI-02, D-16, D-17: the copy of an article as Markdown with a YAML header, for pasting into an AI tool.
+    // AI-01, AI-02, D-16, D-17: the copy of an article as Markdown with a YAML header, for pasting into an AI tool. Since
+    // the amendment of 2026-12-03 sensitive content is copied only after the Admin confirms the warning below.
     'export' => [
         'action' => 'Kopírovat jako Markdown pro AI',
         'heading' => 'Markdown pro AI',
@@ -798,9 +817,13 @@ return [
         'copy' => 'Kopírovat',
         'copied' => 'Markdown je zkopírovaný do schránky',
         'close' => 'Zavřít',
-        'disabled_tooltip' => 'Citlivé články se do exportů pro AI nezařazují.',
-        'refused_title' => 'Export není možný',
-        'refused_body' => 'Citlivý článek se do exportu pro AI nezařazuje.',
+        'refused_title' => 'Obsah je teď citlivý',
+        'refused_body' => 'Obsah byl mezitím označen jako citlivý. Otevřete akci znovu a potvrďte upozornění.',
+        'sensitive_heading' => 'Kopírovat citlivý obsah do AI nástroje?',
+        'sensitive_warning' => 'Tento obsah je citlivý: je označený jako citlivý, nebo patří k citlivému incidentu. Může obsahovat přístupové údaje nebo jiné důvěrné informace. Po potvrzení se zobrazí celý text pro AI a jeho vložením do AI nástroje opustí Kokpit.',
+        'sensitive_confirm' => 'Rozumím, zobrazit text',
+        'sensitive_cancel' => 'Zrušit',
+        'sensitive_preview_description' => 'Citlivý obsah s metadaty v záhlaví ve formátu YAML. Vložte ho jen do AI nástroje, kterému svěřujete důvěrné informace. Obrázky jsou v textu jen odkazy, jejich obsah se nekopíruje.',
     ],
 
     // SHARE-02, D-07, D-08, PD-23-13: the Partner screens (list, detail, empty and failed states). The empty article

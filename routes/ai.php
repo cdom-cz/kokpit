@@ -25,7 +25,7 @@ use Laravel\Passport\Http\Middleware\CheckTokenForAnyScope;
  * OAuth through Laravel Passport replaces the static bearer token of Phase 24 and the deferred decision PD-24-2 /
  * D-02 (owner decision 2026-12-02). A client given only the URL of /mcp gets a 401 that points at the discovery
  * metadata, registers itself, sends the Admin through the panel login and the consent screen and exchanges the code
- * with PKCE. The REST API (routes/api.php) stays on Sanctum, and a Sanctum token does not open /mcp.
+ * with PKCE S256. The REST API (routes/api.php) stays on Sanctum, and a Sanctum token does not open /mcp.
  *
  * The one route group of the endpoint carries, in this order:
  * - AddWwwAuthenticateHeader first, so it wraps the guard and the 401 carries resource_metadata (laravel/mcp itself
@@ -65,7 +65,8 @@ Route::post('oauth/token', [AccessTokenController::class, 'issueToken'])
 
 // The consent screen runs on the panel's web session, with the same session-hash check as the panel. A guest is sent to
 // the panel login with the intended URL kept. The two Kokpit controllers show the consent on every request (no silent
-// approval) and record an approval.
+// approval) and record an approval. Both refuse an authorization request without PKCE S256 (the plain method, an
+// omitted method or no challenge).
 Route::middleware([
     'web',
     'Filament\Http\Middleware\SetUpPanel:admin',

@@ -136,7 +136,7 @@ it('shows a Partner of the client the shared article in the list and its rendere
         'project_id' => $project->getKey(),
         'edited_at' => partnerKnowledgeScreensMoment('2026-11-20 10:00:00'),
     ]);
-    $image = KnowledgeFixtures::image($article, $this->admin);
+    $image = KnowledgeFixtures::shownImage($article, $this->admin);
     $article->forceFill(['body_md' => "Example paragraph of the guide.\n\n![example screenshot](kokpit-attachment:{$image->getKey()})"]);
     app(PartnerContext::class)->runAsSystem(static fn (): bool => $article->save());
 
@@ -431,8 +431,8 @@ it('renders a hostile body on the Partner detail exactly as on the Admin view', 
 it('loads the images of the shared article and shows the image of another article as its alt text', function (): void {
     $article = KnowledgeFixtures::shared($this->clientA, ['title' => 'Example illustrated guide']);
     $other = KnowledgeFixtures::shared($this->clientA, ['title' => 'Example other guide']);
-    $own = KnowledgeFixtures::image($article, $this->admin);
-    $foreign = KnowledgeFixtures::image($other, $this->admin);
+    $own = KnowledgeFixtures::shownImage($article, $this->admin);
+    $foreign = KnowledgeFixtures::shownImage($other, $this->admin);
 
     app(PartnerContext::class)->runAsSystem(static fn (): bool => $article->forceFill([
         'body_md' => "![own file](kokpit-attachment:{$own->getKey()})\n\n![foreign file](kokpit-attachment:{$foreign->getKey()})",

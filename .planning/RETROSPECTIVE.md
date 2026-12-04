@@ -42,8 +42,44 @@
 - Sessions: not recorded
 - Notable: 1906 commits over 25 days
 
+## Milestone: v1.1 — Knowledge Center
+
+**Shipped:** 2026-12-04
+**Phases:** 7 | **Plans:** 88 | **Tasks:** 97
+
+### What Was Built
+
+- Knowledge center with Markdown articles, folders, tags, versions, images, incidents, retrospectives, search, client sharing, AI export and an MCP server.
+
+### What Worked
+
+- Building the single save path and fail-closed Partner seam before content let later article kinds and MCP reuse the same rules.
+- The milestone audit found secret-guard gaps, closed by a quick task before the close.
+
+### What Was Inefficient
+
+- Verification went stale for all seven phases again, so the close needed an override.
+- Gap closure waves in Phases 18, 20 and 24 followed UAT and verification findings (dead copy button, broken image upload).
+- Debug notes were left in `diagnosed` status after their fixes shipped.
+
+### Patterns Established
+
+- Domain Actions shared by panel and MCP; per-tool ability registries.
+- Browser behaviour needs a real-browser check, not only server-side tests.
+
+### Key Lessons
+
+1. Close debug notes when their fix plan completes.
+2. Phase 24 was added after the backlog section in ROADMAP.md; insert new phases inside the milestone block.
+
+### Cost Observations
+
+- Model mix: not recorded
+- Sessions: not recorded
+
 ## Cross-Milestone Trends
 
 | Milestone | Phases | Plans | Days | Closeout |
 |-----------|--------|-------|------|----------|
 | v1 | 20 | 325 | 25 | override_closeout |
+| v1.1 | 7 | 88 | not recorded | override_closeout |

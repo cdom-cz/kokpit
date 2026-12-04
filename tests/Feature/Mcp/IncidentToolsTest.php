@@ -23,6 +23,7 @@ use App\Domain\Shared\Auth\PartnerContext;
 use App\Domain\Shared\Models\Tag;
 use App\Domain\Tasks\Models\Task;
 use App\Mcp\Support\IncidentRows;
+use App\Mcp\Support\SensitiveContentRefused;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -450,7 +451,7 @@ it('creates one incident for two calls with the same idempotency key and argumen
         ->and(incidentToolsSystem(static fn (): int => IncidentCause::query()->count()))->toBe(2);
 });
 
-it('stores a sensitive incident when mark_sensitive is true and then answers not found for it', function (): void {
+it('stores a sensitive incident when mark_sensitive is true and then refuses to read it', function (): void {
     [, $token] = incidentToolsToken();
 
     $response = McpHttp::call($token, 'create_incident', incidentToolsWithRows() + ['mark_sensitive' => true]);
@@ -459,7 +460,7 @@ it('stores a sensitive incident when mark_sensitive is true and then answers not
 
     expect($structured['sensitive'])->toBeTrue()
         ->and(McpHttp::isError($read))->toBeTrue()
-        ->and(McpHttp::errorText($read))->toBe(__('api.errors.not_found'));
+        ->and(McpHttp::errorText($read))->toBe(__('mcp.errors.sensitive', ['action' => __('knowledge.export.action')]));
 });
 
 /**
@@ -606,7 +607,7 @@ it('does not write a row of a hub that turned sensitive after the tool resolved 
     $stored = incidentToolsRows(IncidentCause::class, $hubId)[0];
 
     expect($hub)->toBeInstanceOf(KnowledgeArticle::class)
-        ->and($update)->toThrow(ModelNotFoundException::class)
+        ->and($update)->toThrow(SensitiveContentRefused::class)
         ->and($stored->text)->toBe('Ukázková původní hypotéza.')
         ->and(incidentToolsActivity($hubId, 'incident_entry_changed'))->toHaveCount(0);
 });
@@ -712,7 +713,7 @@ it('refuses a secret in a row text on add and on update, names the rule, and cha
     }
 });
 
-it('answers not found for every row tool aimed at a hidden hub, a non-hub or a malformed id and changes nothing', function (): void {
+it('refuses every row tool aimed at a hidden hub, a non-hub or a malformed id and changes nothing', function (): void {
     [$admin, $token] = incidentToolsToken();
     $this->actingAs($admin);
     $seed = incidentToolsSeed($admin);
@@ -721,6 +722,7 @@ it('answers not found for every row tool aimed at a hidden hub, a non-hub or a m
     $targets = [
         'sensitive' => (string) KnowledgeFixtures::incident(['sensitive' => true])->getKey(),
         'archived' => (string) KnowledgeFixtures::archived(['kind' => ArticleKind::Incident, 'title' => 'Archivovaný ukázkový incident'])->getKey(),
+        'sub-page of a sensitive hub' => (string) KnowledgeFixtures::incidentPage(KnowledgeFixtures::incident(['sensitive' => true]))->getKey(),
         'general' => (string) KnowledgeFixtures::article(['title' => 'Ukázkový obecný článek'])->getKey(),
         'sub-page' => (string) KnowledgeFixtures::incidentPage($seed['hub'])->getKey(),
         'unknown' => (string) Str::uuid(),
@@ -734,9 +736,13 @@ it('answers not found for every row tool aimed at a hidden hub, a non-hub or a m
             McpHttp::call($token, 'remove_incident_row', ['hub_id' => $hubId, 'list' => 'causes', 'row_id' => $rowId]),
         ];
 
+        $expected = in_array($label, ['sensitive', 'sub-page of a sensitive hub'], true)
+            ? __('mcp.errors.sensitive', ['action' => __('knowledge.export.action')])
+            : __('api.errors.not_found');
+
         foreach ($calls as $call) {
             expect([$label => McpHttp::isError($call)])->toBe([$label => true])
-                ->and([$label => McpHttp::errorText($call)])->toBe([$label => __('api.errors.not_found')]);
+                ->and([$label => McpHttp::errorText($call)])->toBe([$label => $expected]);
         }
     }
 

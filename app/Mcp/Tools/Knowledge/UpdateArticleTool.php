@@ -37,9 +37,14 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  * incident hub its links, tags and incident metadata (stored by {@see UpdateIncidentDetails} in the same transaction as
  * the versioned save), a sub-page its title and body, a retrospective its title and sections. See {@see ArticleWriteInput}.
  *
- * The article is resolved through {@see ArticleReader}, so a sensitive, archived, unknown or malformed id answers the one
- * not-found text (D-14). The secret-guard acknowledgment is a constant false and no argument maps to it (D-15); the
+ * The article is resolved through {@see ArticleReader}. An id that does not resolve changes nothing and is answered by
+ * {@see ToolErrors::hiddenArticle()}: the fixed sensitive text for live sensitive content, the one not-found text for an
+ * archived, unknown or malformed id (D-14 as amended 2026-12-03). The secret-guard acknowledgment is a constant false and no argument maps to it (D-15); the
  * manual clear of the sensitive flag is never offered and the share flag is never named or returned (D-11).
+ *
+ * A change of the title or the body of an article a client reads ends that sharing, as do the sensitive mark and a
+ * changed client; the domain does it and notifies the Admin (review WR-03). The answer is the same for a shared and an
+ * unshared article, so the client of this server learns nothing about it.
  */
 #[Name('update_article')]
 #[Description('Change a knowledge article. Read it with get_article first and send its version as base_version and its redaction_no as base_redaction_no. Omitted fields keep their stored values. A stale version is refused: read the article again and retry. A body that looks like it contains a secret refuses the whole save.')]
@@ -72,7 +77,7 @@ final class UpdateArticleTool extends KokpitTool
         $article = app(ArticleReader::class)->visible($validated['article_id']);
 
         if (! $article instanceof KnowledgeArticle) {
-            return ToolErrors::notFound();
+            return ToolErrors::hiddenArticle($validated['article_id']);
         }
 
         // Every refusal of the kind rules and of the input comes before any write.
@@ -90,7 +95,7 @@ final class UpdateArticleTool extends KokpitTool
                 acknowledge: false,
             );
 
-            $changed = $details !== null && app(UpdateIncidentDetails::class)->handle($actor, $result->article->refresh(), $details);
+            $changed = $details !== null && app(UpdateIncidentDetails::class)->handle($actor, $result->article->refresh(), $details, acknowledge: false);
 
             return [$result, $changed];
         });

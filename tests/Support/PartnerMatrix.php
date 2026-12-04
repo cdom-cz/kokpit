@@ -382,7 +382,7 @@ final class PartnerMatrix
     {
         return [
             // ability knowledge:read
-            'get_article' => ['ability' => 'knowledge:read', 'write' => false, 'admin' => true, 'partner' => false, 'reason' => 'Reads one visible article as Markdown; sensitive and archived articles are not found.'],
+            'get_article' => ['ability' => 'knowledge:read', 'write' => false, 'admin' => true, 'partner' => false, 'reason' => 'Reads one visible article as Markdown; archived articles are not found and sensitive content is refused without any field.'],
             'search_knowledge' => ['ability' => 'knowledge:read', 'write' => false, 'admin' => true, 'partner' => false, 'reason' => 'Full-text search over the visible knowledge.'],
             'list_recent' => ['ability' => 'knowledge:read', 'write' => false, 'admin' => true, 'partner' => false, 'reason' => 'Recently edited visible knowledge.'],
             'list_folders_and_tags' => ['ability' => 'knowledge:read', 'write' => false, 'admin' => true, 'partner' => false, 'reason' => 'Folders and tags with counts of visible articles.'],

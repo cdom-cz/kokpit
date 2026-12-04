@@ -329,6 +329,26 @@ final class KnowledgeFixtures
     }
 
     /**
+     * An image of an article together with the reference from its current version, the state a save leaves behind when
+     * the current text names the image. A Partner can only ever reach such an image of a shared article.
+     *
+     * @param  array<string, mixed>  $attributes  column overrides of image()
+     */
+    public static function shownImage(KnowledgeArticle $article, User $uploader, array $attributes = [], bool $withObject = true): KnowledgeArticleImage
+    {
+        $image = self::image($article, $uploader, $attributes, $withObject);
+
+        $version = app(PartnerContext::class)->runAsSystem(static fn (): KnowledgeArticleVersion => KnowledgeArticleVersion::query()
+            ->where('article_id', $article->getKey())
+            ->where('version_no', $article->version_no)
+            ->firstOrFail());
+
+        self::reference($version, $image);
+
+        return $image;
+    }
+
+    /**
      * One reference row: the stored version names the image. The row carries the article of the version, so the
      * composite keys of the database hold only when both belong to the same article.
      */

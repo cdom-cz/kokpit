@@ -382,11 +382,11 @@ it('returns the sorted unique rule keys of an acknowledged check and nothing for
         ->and(incidentEntryGuardRefusal(fn () => $guard->check(['text' => $text], false)))->toBeInstanceOf(IncidentEntryGuardRefused::class);
 });
 
-it('holds nothing on the refusal but the findings and the text hash', function (): void {
+it('holds nothing on the refusal but the findings, the text hash and whether an acknowledgment is allowed', function (): void {
     $own = array_filter(
         (new ReflectionClass(IncidentEntryGuardRefused::class))->getProperties(),
         static fn (ReflectionProperty $property): bool => $property->getDeclaringClass()->getName() === IncidentEntryGuardRefused::class,
     );
 
-    expect(array_values(array_map(static fn (ReflectionProperty $property): string => $property->getName(), $own)))->toBe(['findings', 'textHash']);
+    expect(array_values(array_map(static fn (ReflectionProperty $property): string => $property->getName(), $own)))->toBe(['findings', 'textHash', 'allowsAcknowledgment']);
 });

@@ -192,7 +192,7 @@ function auditActionsScene(User $admin, User $partnerA, string $clientA, string 
             ->where('client_id', $client)->where('kind', ArticleKind::General->value)->where('title', $canary)->firstOrFail();
         $knowledgeImage = static fn (string $canary): KnowledgeArticleImage => KnowledgeArticleImage::query()->where('file_name', $canary.'.png')->firstOrFail();
         $hiddenArticle = KnowledgeFixtures::article(['title' => Canary::canary('hidden_article'), 'client_id' => $clientA], $admin);
-        $hiddenImage = KnowledgeFixtures::image($hiddenArticle, $admin, ['file_name' => Canary::canary('hidden_image').'.png'], withObject: false);
+        $hiddenImage = KnowledgeFixtures::shownImage($hiddenArticle, $admin, ['file_name' => Canary::canary('hidden_image').'.png'], withObject: false);
 
         return [
             Project::class => ['own_visible' => $projectA, 'own_hidden' => $hiddenProject, 'foreign' => $projectB],

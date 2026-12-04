@@ -78,8 +78,8 @@ it('reads the image of the shared article and answers the image of an unshared a
     $partner = Canary::partnerFor($this->clientA);
     $shared = KnowledgeFixtures::shared($this->clientA);
     $unshared = KnowledgeFixtures::article(['client_id' => $this->clientA]);
-    $sharedImage = KnowledgeFixtures::image($shared, $this->admin);
-    $unsharedImage = KnowledgeFixtures::image($unshared, $this->admin);
+    $sharedImage = KnowledgeFixtures::shownImage($shared, $this->admin);
+    $unsharedImage = KnowledgeFixtures::shownImage($unshared, $this->admin);
     $bytes = (string) Storage::disk('local')->get($sharedImage->storagePath());
 
     $this->actingAs($partner);
@@ -294,11 +294,11 @@ it('keeps versions and folders admin-only and hides the versions of a shared art
 });
 
 it('hides the pending image and every image of a hidden article from a Partner and refuses view of them', function (): void {
-    $shared = KnowledgeFixtures::image(KnowledgeFixtures::shared($this->clientA), $this->admin);
+    $shared = KnowledgeFixtures::shownImage(KnowledgeFixtures::shared($this->clientA), $this->admin);
     $pending = KnowledgeFixtures::image(null, $this->admin);
-    $ofUnshared = KnowledgeFixtures::image(KnowledgeFixtures::article(['client_id' => $this->clientA]), $this->admin);
-    $ofOtherClient = KnowledgeFixtures::image(KnowledgeFixtures::shared($this->clientB), $this->admin);
-    $ofArchived = KnowledgeFixtures::image(KnowledgeFixtures::archived(['client_id' => $this->clientA, 'client_visible' => true]), $this->admin);
+    $ofUnshared = KnowledgeFixtures::shownImage(KnowledgeFixtures::article(['client_id' => $this->clientA]), $this->admin);
+    $ofOtherClient = KnowledgeFixtures::shownImage(KnowledgeFixtures::shared($this->clientB), $this->admin);
+    $ofArchived = KnowledgeFixtures::shownImage(KnowledgeFixtures::archived(['client_id' => $this->clientA, 'client_visible' => true]), $this->admin);
     $partner = Canary::partnerFor($this->clientA);
 
     $this->actingAs($partner);
@@ -319,7 +319,7 @@ it('hides the pending image and every image of a hidden article from a Partner a
 });
 
 it('shows a Partner without a client, a user without a role and a guest no image row', function (): void {
-    KnowledgeFixtures::image(KnowledgeFixtures::shared($this->clientA), $this->admin);
+    KnowledgeFixtures::shownImage(KnowledgeFixtures::shared($this->clientA), $this->admin);
 
     expect(KnowledgeArticleImage::query()->count())->toBe(0);
 
@@ -328,4 +328,31 @@ it('shows a Partner without a client, a user without a role and a guest no image
 
     $this->actingAs(Canary::userWithoutRole($this->clientA));
     expect(KnowledgeArticleImage::query()->count())->toBe(0);
+});
+
+it('shows a Partner only the images that the current version of a shared article references', function (): void {
+    $article = KnowledgeFixtures::articleWithVersions([
+        ['title' => 'Example guide', 'body' => 'Example old body'],
+        ['title' => 'Example guide', 'body' => 'Example current body'],
+    ], ['client_id' => $this->clientA, 'client_visible' => true]);
+    $versions = sharedKnowledgeVisibilitySystem(static fn () => KnowledgeArticleVersion::query()->where('article_id', $article->getKey())->orderBy('version_no')->get()->all());
+
+    $current = KnowledgeFixtures::image($article, $this->admin);
+    $removed = KnowledgeFixtures::image($article, $this->admin);
+    $unreferenced = KnowledgeFixtures::image($article, $this->admin);
+    KnowledgeFixtures::reference($versions[0], $current);
+    KnowledgeFixtures::reference($versions[0], $removed);
+    KnowledgeFixtures::reference($versions[1], $current);
+
+    $partner = Canary::partnerFor($this->clientA);
+    $this->actingAs($partner);
+
+    expect(KnowledgeArticleImage::query()->pluck('id')->all())->toBe([$current->getKey()])
+        ->and(Gate::forUser($partner)->allows('view', $current))->toBeTrue()
+        ->and(Gate::forUser($partner)->allows('view', $removed))->toBeFalse()
+        ->and(Gate::forUser($partner)->allows('view', $unreferenced))->toBeFalse();
+
+    $this->actingAs($this->admin);
+
+    expect(KnowledgeArticleImage::query()->count())->toBe(3);
 });

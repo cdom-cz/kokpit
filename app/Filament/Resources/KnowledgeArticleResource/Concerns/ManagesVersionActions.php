@@ -9,6 +9,7 @@ use App\Domain\Knowledge\Actions\RedactionLines;
 use App\Domain\Knowledge\Actions\RedactVersion;
 use App\Domain\Knowledge\Actions\RestoreVersion;
 use App\Domain\Knowledge\Actions\SaveOutcome;
+use App\Domain\Knowledge\Actions\SharingHiddenReason;
 use App\Domain\Knowledge\Enums\RedactionScope;
 use App\Domain\Knowledge\Exceptions\ArticleWriteFailed;
 use App\Domain\Knowledge\Exceptions\SecretGuardRefused;
@@ -128,10 +129,7 @@ trait ManagesVersionActions
             ->modalWidth(Width::FiveExtraLarge)
             ->modalIcon(Heroicon::OutlinedArrowUturnLeft)
             ->modalHeading(fn (Action $action): string => trans()->string('knowledge.restore.heading', ['from' => $this->chosenVersionNo($action, $versionNo)]))
-            ->modalDescription(fn (Action $action): string => trans()->string('knowledge.restore.description', [
-                'from' => $this->chosenVersionNo($action, $versionNo),
-                'next' => $this->versionActionArticle()->version_no + 1,
-            ]))
+            ->modalDescription(fn (Action $action): string => $this->restoreDescription($this->chosenVersionNo($action, $versionNo)))
             ->modalSubmitActionLabel(fn (): string => trans()->string($this->restoreAcknowledgeableHash !== null ? 'knowledge.restore.submit_anyway' : 'knowledge.restore.submit'))
             ->modalCancelActionLabel(trans()->string('knowledge.restore.cancel'))
             // Nothing to submit when the text is identical or an unambiguous secret refuses the restore (the modal's own
@@ -257,6 +255,20 @@ trait ManagesVersionActions
             ->action(function (array $data, Action $action) use ($versionNo): void {
                 $this->runRedaction($action, $this->chosenVersionNo($action, $versionNo), $data);
             });
+    }
+
+    /**
+     * The text of the restore modal; for a shared article the client cannot see, it also says why.
+     */
+    private function restoreDescription(int $from): string
+    {
+        $article = $this->versionActionArticle();
+        $description = trans()->string('knowledge.restore.description', ['from' => $from, 'next' => $article->version_no + 1]);
+        $reason = $article->client_visible ? SharingHiddenReason::of($article) : null;
+
+        return $reason === null
+            ? $description
+            : $description.' '.trans()->string('knowledge.sharing.version_restore_hidden', ['reason' => $reason->label()]);
     }
 
     /**
